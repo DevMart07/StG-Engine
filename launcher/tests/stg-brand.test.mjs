@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { displayBrand, setLanguage, t } from '../src/i18n.ts'
+import { displayBrand, t } from '../src/i18n.ts'
 
 test('StG labels cover setup, core selection and translated UI copy', async () => {
   const dir = new URL('../src/locales/', import.meta.url)
@@ -9,7 +9,6 @@ test('StG labels cover setup, core selection and translated UI copy', async () =
     const catalog = (await import(new URL(file, dir))).default
     for (const value of Object.values(catalog)) assert.doesNotMatch(displayBrand(value), /VODKA/, file)
   }
-  await setLanguage('en', null)
   assert.equal(t('Set up VODKA'), 'Set up StG Engine')
   assert.equal(t('VODKA core'), 'StG Engine core')
   assert.equal(displayBrand('VODKA: C:\\VODKA\\vodka.exe'), 'StG Engine: C:\\VODKA\\vodka.exe')
