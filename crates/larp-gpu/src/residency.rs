@@ -158,9 +158,13 @@ fn prune(p: &mut Paging, retired: &mut Vec<ID3D12Resource>) {
 /// The lists must be closed, valid for this queue, and their resources
 /// kept alive until the GPU completes the batch.
 pub(crate) unsafe fn execute(queue: &ID3D12CommandQueue, lists: &[Option<ID3D12CommandList>]) {
+    let gate_start = crate::stg::start();
     gate(queue);
+    crate::stg::stop(crate::stg::GATE, gate_start);
+    let send = crate::stg::start();
     // SAFETY: the caller meets ExecuteCommandLists' requirements.
     unsafe { queue.ExecuteCommandLists(lists) };
+    crate::stg::stop(crate::stg::SEND, send);
 }
 
 // A failed queue wait must remain retryable and keep the fence alive until

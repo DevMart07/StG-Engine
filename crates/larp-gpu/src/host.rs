@@ -4032,9 +4032,12 @@ mod closing {
     }
 
     fn native(list: &ID3D12GraphicsCommandList) -> i32 {
+        let at = crate::stg::start();
         // SAFETY: the CAS winner exclusively owns native recording until DONE.
         // The joiner retains the recording lease and cannot reset or send before then.
-        unsafe { list.Close() }.err().map_or(0, |e| e.code().0)
+        let result = unsafe { list.Close() }.err().map_or(0, |e| e.code().0);
+        crate::stg::stop(crate::stg::CLOSE, at);
+        result
     }
 
     fn closer() -> Option<&'static Closer<ID3D12GraphicsCommandList>> {
@@ -4061,7 +4064,9 @@ mod closing {
 
     pub(super) fn join(ticket: &Ticket<ID3D12GraphicsCommandList>, owner: &HostList) {
         let started = std::time::Instant::now();
+        let join = crate::stg::start();
         let (path, hr) = closer().unwrap().join(ticket, native);
+        crate::stg::stop(crate::stg::JOIN, join);
         STATS[0].fetch_add(1, Ordering::Relaxed);
         if path != Joined::Ready {
             STATS[if path == Joined::Stolen { 1 } else { 2 }].fetch_add(1, Ordering::Relaxed);
@@ -13666,7 +13671,12 @@ impl Host {
         let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::Begin);
         // One submission at a time from preparation to copy-back: snapshots
         // and the ranges shaders write are per host copy, not per submission.
-        let mut submitted = submitted.unwrap_or_else(|| self.submitted.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut submitted = submitted.unwrap_or_else(|| {
+            let at = crate::stg::start();
+            let guard = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
+            crate::stg::stop(crate::stg::LOCK, at);
+            guard
+        });
         let locked = std::time::Instant::now();
         crate::cardmem::placeline::mover();
         crate::submitzones::to(crate::submitzones::Place::Plan);
@@ -13681,6 +13691,7 @@ impl Host {
         let mut copies = SUBMIT_COPIES.take();
         prepare_copies(runs, late, &mut copies);
         crate::submitzones::to(crate::submitzones::Place::Blocked);
+        let blocking = crate::stg::start();
         if !late {
             self.settle(&mut submitted, WHY_SYNC);
         } else if let Some(why) = late_blocked(&copies) {
@@ -13697,6 +13708,7 @@ impl Host {
                 self.settle(&mut submitted, why);
             }
         }
+        crate::stg::stop(crate::stg::BLOCK, blocking);
         crate::submitzones::to(crate::submitzones::Place::Sweep);
         tick();
         if crate::poolheap::reset_due() {
@@ -14998,12 +15010,14 @@ impl HostList {
     }
 
     fn close_inline(&self) {
+        let at = crate::stg::start();
         // SAFETY: this recording was never handed to the closer.
         if let Err(e) = unsafe { self.list.Close() } {
             fail_hr(e.code(), format_args!(
                 "a host command list did not close ({e}): a command recorded into it was invalid"
             ));
         }
+        crate::stg::stop(crate::stg::CLOSE, at);
         self.closed_side(LEASE_LIST);
     }
 
@@ -18213,6 +18227,7 @@ struct Meter {
     /// ([`Meter::intervals_line`]).
     presented: Option<std::time::Instant>,
     intervals: Vec<u32>,
+    stg: Option<crate::stg::Window>,
     prep_copies: HitchCopies,
     back_copies: HitchCopies,
     /// The caption the window had, once read.
@@ -18239,6 +18254,7 @@ impl Meter {
             logged: now,
             presented: None,
             intervals: Vec::new(),
+            stg: crate::stg::Window::new(),
             prep_copies: HitchCopies::default(),
             back_copies: HitchCopies::default(),
             caption: None,
@@ -18301,6 +18317,9 @@ impl Meter {
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
+            if let Some(window) = &mut self.stg {
+                window.frame(now, dt_us, h_us);
+            }
             crate::reflex::frame_load(crate::reflex::Load {
                 gpu_wait_us: h_us[HITCH_GPU_WAIT],
                 present_us: h_us[HITCH_PRESENT],

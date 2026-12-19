@@ -615,6 +615,9 @@ struct Job {
     staging: u64,
     queued: Stamp,
     boost: ReadBoost,
+    queue_age: Duration,
+    depth: usize,
+    guard_hit: bool,
 }
 
 // SAFETY: as for `Lane`.
@@ -891,6 +894,79 @@ fn set_worker_priority(priority: i32, burst: bool) -> bool {
     }
 }
 
+// Worker-private wall times. No per-request locks, tracing or shared counters.
+// Service includes the phases below; parallel readers overlap.
+thread_local! {
+    static STG_PHASES: std::cell::Cell<Option<[Duration; 3]>> = const { std::cell::Cell::new(None) };
+}
+
+#[inline]
+fn profile_phase<T>(phase: Phase, f: impl FnOnce() -> T) -> T {
+    let Some(mut times) = STG_PHASES.get() else { return stats::timed(phase, f) };
+    let index = match phase {
+        Phase::Read => 0,
+        Phase::Inflate => 1,
+        Phase::Unpack => 2,
+        _ => return stats::timed(phase, f),
+    };
+    let start = Instant::now();
+    let value = stats::timed(phase, f);
+    times[index] += start.elapsed();
+    STG_PHASES.set(Some(times));
+    value
+}
+
+#[derive(Default)]
+struct ReaderWindow {
+    requests: u64,
+    failed: u64,
+    guard_hits: u64,
+    guard_active: u64,
+    guard_raises: u64,
+    max_depth: usize,
+    wait: Duration,
+    max_wait: Duration,
+    service: Duration,
+    max_service: Duration,
+    execute: Duration,
+}
+
+impl ReaderWindow {
+    fn record(&mut self, job: &Job, failed: bool, active: bool, raised: bool, execute: Duration, service: Duration) {
+        self.requests += 1;
+        self.failed += u64::from(failed);
+        self.guard_hits += u64::from(job.guard_hit);
+        self.guard_active += u64::from(job.guard_hit && active);
+        self.guard_raises += u64::from(job.guard_hit && raised);
+        self.max_depth = self.max_depth.max(job.depth);
+        self.wait += job.queue_age;
+        self.max_wait = self.max_wait.max(job.queue_age);
+        self.service += service;
+        self.max_service = self.max_service.max(service);
+        self.execute += execute;
+    }
+
+    fn report(&self, reader: usize, burst: bool, window: Duration, previous_emit: Duration, seq: u64) {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn QueryPerformanceCounter(value: *mut i64) -> i32;
+        }
+        let mut ticks = 0;
+        // SAFETY: ticks is a writable LARGE_INTEGER-sized stack slot.
+        let qpc = (unsafe { QueryPerformanceCounter(&mut ticks) } != 0).then_some(ticks);
+        let [read, inflate, unpack] = STG_PHASES.replace(Some([Duration::ZERO; 3])).unwrap_or_default();
+        let us = |d: Duration| d.as_micros() as u64;
+        tracing::info!(
+            ?qpc, seq, reader, burst, window_us = us(window), previous_emit_us = us(previous_emit),
+            requests = self.requests, failed = self.failed, guard_hits = self.guard_hits,
+            guard_active = self.guard_active, guard_raises = self.guard_raises, max_depth = self.max_depth,
+            wait_us = us(self.wait), max_wait_us = us(self.max_wait), service_us = us(self.service),
+            max_service_us = us(self.max_service), execute_us = us(self.execute),
+            read_us = us(read), inflate_us = us(inflate), unpack_us = us(unpack), "STG dstorage"
+        );
+    }
+}
+
 /// Run the next read of the most deserving queue.
 fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) {
     crate::modules::placement::bind_background_ecores(true);
@@ -911,6 +987,13 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     let allow_above_normal = crate::modules::placement::effective_frame_threads() > 16;
     let mut current = base;
     let _ = set_worker_priority(base, burst);
+    let mut window = (std::env::var("STG_PROFILE").as_deref() == Ok("1")).then(|| {
+        STG_PHASES.set(Some([Duration::ZERO; 3]));
+        Instant::now()
+    });
+    let mut summary = ReaderWindow::default();
+    let mut previous_emit = Duration::ZERO;
+    let mut seq = 0_u64;
     let mut lanes = scheduler.lock();
     loop {
         let mut job = match lanes.start_for(burst, guard, &scheduler.work) {
@@ -941,12 +1024,17 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             }
         };
         drop(lanes);
+        let start = window.map(|_| Instant::now());
+        let before = current;
         let priority = active_priority(base, burst, adaptive, job.boost, allow_above_normal, reader);
         if priority != current && set_worker_priority(priority, burst) {
             current = priority;
         }
         stats::started(job.queued);
+        let running = current;
+        let exec_start = window.map(|_| Instant::now());
         let result = execute(&job.request, job.into.as_ref());
+        let exec_time = exec_start.map(|at| at.elapsed());
         // Only the shared-core starvation escape ends here. On larger hosts
         // both leading primaries keep their boost through staging and landing.
         if !allow_above_normal && adaptive && current > base && current > THREAD_PRIORITY_NORMAL
@@ -974,11 +1062,31 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         // Release the file handle before taking the scheduler lock and before
         // `Lanes::finish` publishes status completion (larp #5461).
         job.request.release_file();
+        let mut report = None;
+        if let (Some(since), Some(start), Some(exec)) = (window, start, exec_time) {
+            let now = Instant::now();
+            summary.record(&job, result.is_err(), running > base, running > before, exec, now - start);
+            if now - since >= Duration::from_secs(1) {
+                report = Some(since);
+            }
+        }
         lanes = scheduler.lock();
         lanes.finish(&job, result.map(drop));
         scheduler.wake_staging(&mut lanes);
         if lanes.finished_waiters > 0 {
             scheduler.finished.notify_all();
+        }
+        if let Some(since) = report {
+            // Only report after publishing completion. A quiet worker may retain
+            // a partial window until its next job, including at process exit.
+            drop(lanes);
+            let now = Instant::now();
+            seq += 1;
+            summary.report(reader, burst, now - since, previous_emit, seq);
+            previous_emit = now.elapsed();
+            summary = ReaderWindow::default();
+            window = Some(now);
+            lanes = scheduler.lock();
         }
     }
 }
@@ -1101,6 +1209,9 @@ impl Lanes {
         // No other lane can change under the scheduler lock. The queue
         // depth before this pop is exactly one above the published depth.
         let (remaining, stream_yield) = self.publish_pressure();
+        let queue_age = submitted.at.elapsed();
+        let depth = remaining + 1;
+        let boost = ReadBoost::for_read(burst, depth, class, queue_age, stream_yield, guard);
         Some(Job {
             lane: id,
             seq,
@@ -1109,7 +1220,10 @@ impl Lanes {
             into,
             staging,
             queued: submitted.stamp,
-            boost: ReadBoost::for_read(burst, remaining + 1, class, submitted.at.elapsed(), stream_yield, guard),
+            boost,
+            queue_age,
+            depth,
+            guard_hit: guard && !stream_yield && boost == ReadBoost::Urgent,
         })
     }
 
@@ -1892,7 +2006,7 @@ fn unpacked_source(request: &Request, bc: u8) -> Result<SourceBytes<'_>, HRESULT
 /// `tables`, else zlib. Returns the bytes it produced.
 fn unpack(request: &Request, bc: u8, tables: Option<&Tables>, source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     match tables {
-        Some(tables) => stats::timed(Phase::Unpack, || bcpack::decode(bc, source, out, tables))
+        Some(tables) => profile_phase(Phase::Unpack, || bcpack::decode(bc, source, out, tables))
             .map(|()| out.len())
             .map_err(|e| fail(request, INVALID_DATA, &e.to_string())),
         None => inflate(source, out).or_else(|hr| {
@@ -1908,7 +2022,7 @@ fn unpack(request: &Request, bc: u8, tables: Option<&Tables>, source: &[u8], out
 /// nothing says that is required.
 fn inflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: inflate");
-    stats::timed(Phase::Inflate, || inflate_into(source, out))
+    profile_phase(Phase::Inflate, || inflate_into(source, out))
 }
 
 /// Whether `libdeflate` is used for whole-buffer zlib decompression (default ON;
@@ -2084,7 +2198,7 @@ fn read_source(request: &Request) -> Result<SourceBytes<'_>, HRESULT> {
 /// Fills `out` (the source size) from the request's file or memory.
 fn read_into(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: read");
-    stats::timed(Phase::Read, || read_from(request, out))
+    profile_phase(Phase::Read, || read_from(request, out))
 }
 
 fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
