@@ -809,6 +809,7 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
         super::spawn_workers(scope, threads, || {
             let _worker = Close(&queue);
             let mut stubs = VertexStubs::default();
+            let audit = std::env::var("STG_SHADER_AUDIT").as_deref() == Ok("1");
             while let Some((bytes, hash)) = queue.take(&slots) {
                 let size = bytes.capacity();
                 let before = Instant::now();
@@ -848,6 +849,24 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
                         }
                     }
                     pipeline_time = before.elapsed();
+                }
+                if audit && let Err(reason) = &shader {
+                    use larp_shader::{Container, FourCC, native_programs};
+                    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                    let index = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if index < 512 {
+                        let container = Container::parse(&bytes);
+                        let dxil = container.as_ref().ok().and_then(|c| c.part(FourCC::DXIL));
+                        let xdat = dxil.map(|p| p.data.get(24..28) == Some(b"XDAT"));
+                        let programs = dxil.map(|p| native_programs(p.data));
+                        let stages = programs.as_ref().and_then(|v| v.as_ref().ok()).map(|v| {
+                            (v.len(), v.iter().take(16).map(|p| p.stage).collect::<Vec<_>>())
+                        });
+                        eprintln!("STG skip hash={} valid={} dxil={} xdat={xdat:?} stages={stages:?} reason={reason:?}",
+                            hash.to_hex(), container.is_ok(), dxil.is_some());
+                    } else if index == 512 {
+                        eprintln!("STG skip audit capped at 512, see preparation totals");
+                    }
                 }
                 drop(bytes);
                 queue.finish(size);
