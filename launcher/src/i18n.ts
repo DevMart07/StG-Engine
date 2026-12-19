@@ -82,8 +82,13 @@ export function listSeparator(): string {
   return language === 'ar' ? '، ' : /^(zh|ja)/.test(language) ? '、' : ', '
 }
 
+// Translate the upstream key first. Keep filenames, URLs and supplied values intact.
+export function displayBrand(text: string): string {
+  return text.replace(/(?<![A-Za-z0-9_./\\-])VODKA(?![A-Za-z0-9_/\\]|\.[A-Za-z0-9]|-(?:win|linux|launcher|setup|build-id|source))/gi, 'StG Engine')
+}
+
 export function t(source: string, ...args: (string | number)[]): string {
-  const text = Object.hasOwn(messages, source) ? messages[source] : source
+  const text = displayBrand(Object.hasOwn(messages, source) ? messages[source] : source)
   if (!args.length) return text
   // Keep the two operands together in an RTL sentence. The inner isolates
   // still protect each operand (including Arabic digits and localized units).

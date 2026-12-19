@@ -1051,7 +1051,7 @@ fn main() {
             save_import::commands::open_saves_folder,
         ])
         .run(tauri::generate_context!())
-        .expect("VODKA Launcher failed to start");
+        .expect("StG Engine Launcher failed to start");
 }
 
 // Preserve existing installations without selecting a developer-specific drive

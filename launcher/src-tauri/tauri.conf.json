@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "VODKA",
+  "productName": "StG Engine 0.1.0",
   "version": "0.8.1",
-  "identifier": "app.skuza.vodka",
+  "identifier": "community.stg.engine.dev2",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -13,7 +13,7 @@
     "windows": [{
       "label": "main",
       "create": false,
-      "title": "VODKA",
+      "title": "StG Engine 0.1.0",
       "decorations": false,
       "width": 1040,
       "height": 700,
