@@ -1,4 +1,4 @@
-# Package the local unsigned dev.5 runtime only. Never edit the rolling installation.
+# Package the local unsigned dev.6 runtime only. Never edit the rolling installation.
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $PSScriptRoot)
 $exe="$root\build\dev3\x86_64-pc-windows-msvc\release\vodka.exe"
@@ -6,8 +6,8 @@ $icon="$PSScriptRoot\..\launcher\src-tauri\icons\icon.ico"
 if((Get-Item -LiteralPath $exe).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected link'}
 $bytes=[IO.File]::ReadAllBytes($exe)
 $pe=[BitConverter]::ToInt32($bytes,60)
-$id=Get-Content "$root\build\dev5-id.txt"
-if([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt32($bytes,$pe+156) -or [BitConverter]::ToUInt32($bytes,$pe+172) -or ![Text.Encoding]::ASCII.GetString($bytes).Contains("VODKA-BUILD-ID:$id;")){throw 'Expected unbranded, unsigned x64 dev.5 core'}
+$id=Get-Content "$root\build\dev6-id.txt"
+if([BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt32($bytes,$pe+156) -or [BitConverter]::ToUInt32($bytes,$pe+172) -or ![Text.Encoding]::ASCII.GetString($bytes).Contains("VODKA-BUILD-ID:$id;")){throw 'Expected unbranded, unsigned x64 dev.6 core'}
 Add-Type -TypeDefinition @"
 using System;
 using System.IO;

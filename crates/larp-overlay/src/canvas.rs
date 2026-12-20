@@ -28,11 +28,7 @@ impl Picture {
         }
         let radius = self.corner.min(self.width / 2).min(self.height / 2) as f64;
         let dy = radius - y.min(self.height - 1 - y) as f64 - 0.5;
-        let inset = if dy > 0.0 {
-            (radius - (radius * radius - dy * dy).sqrt()).round() as u32
-        } else {
-            0
-        };
+        let inset = if dy > 0.0 { (radius - (radius * radius - dy * dy).sqrt()).round() as u32 } else { 0 };
         inset..self.width - inset
     }
 }
@@ -113,6 +109,15 @@ impl Canvas {
         }
     }
 
+    pub(crate) fn beam(&mut self, rect: Rect, radius: f32, width: f32, accent: Rgb) {
+        let stroke = if width > 0.0 { (width * self.scale).max(1.0) } else { 0.0 };
+        if accent == crate::theme::Theme::EMBER.accent {
+            self.draw_rect::<true>(rect, radius, stroke, 0.0, accent, accent, 255);
+        } else {
+            self.draw_rect::<false>(rect, radius, stroke, 0.0, accent, accent, 255);
+        }
+    }
+
     pub fn scale(&self) -> f32 {
         self.scale
     }
@@ -153,9 +158,7 @@ impl Canvas {
                 let old = self.alpha[i];
                 if old < target {
                     let old = u16::from(old);
-                    self.pixels[i] = self.pixels[i].map(|v| {
-                        ((u16::from(v) * u16::from(target) + old / 2) / old) as u8
-                    });
+                    self.pixels[i] = self.pixels[i].map(|v| ((u16::from(v) * u16::from(target) + old / 2) / old) as u8);
                     self.alpha[i] = target;
                 }
             }
@@ -189,27 +192,36 @@ impl Canvas {
     /// A card, graph background or selected row, at the panel's opacity.
     pub fn surface(&mut self, rect: Rect, radius: f32, colour: Rgb) {
         let colour = Rgb(premultiply(colour, self.opacity));
-        self.draw_rect(rect, radius, 0.0, 0.0, colour, colour, self.opacity);
+        self.draw_rect::<false>(rect, radius, 0.0, 0.0, colour, colour, self.opacity);
     }
 
     pub fn rounded(&mut self, rect: Rect, radius: f32, colour: Rgb) {
-        self.draw_rect(rect, radius, 0.0, 0.0, colour, colour, 255);
+        self.draw_rect::<false>(rect, radius, 0.0, 0.0, colour, colour, 255);
     }
 
     /// A line `width` thick just inside the rectangle's edge.
     pub fn outline(&mut self, rect: Rect, radius: f32, width: f32, colour: Rgb) {
         if width.is_finite() && width > 0.0 {
-            self.draw_rect(rect, radius, (width * self.scale).max(1.0), 0.0, colour, colour, 255);
+            self.draw_rect::<false>(rect, radius, (width * self.scale).max(1.0), 0.0, colour, colour, 255);
         }
     }
 
     /// The launcher's leaning slab: `rect` skewed by [`SLANT`] about its
     /// middle, its corners rounded, shaded from `top` to `bottom`.
     pub fn slab(&mut self, rect: Rect, radius: f32, top: Rgb, bottom: Rgb) {
-        self.draw_rect(rect, radius, 0.0, SLANT, top, bottom, 255);
+        self.draw_rect::<false>(rect, radius, 0.0, SLANT, top, bottom, 255);
     }
 
-    fn draw_rect(&mut self, rect: Rect, radius: f32, stroke: f32, skew: f32, top: Rgb, bottom: Rgb, alpha: u8) {
+    fn draw_rect<const BEAM: bool>(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        stroke: f32,
+        skew: f32,
+        top: Rgb,
+        bottom: Rgb,
+        alpha: u8,
+    ) {
         let s = self.scale;
         let (l, r) = (rect.x * s, rect.right() * s);
         let (t, b) = (rect.y * s, rect.bottom() * s);
@@ -218,8 +230,8 @@ impl Canvas {
         }
         // The outer border follows the same integer dimensions and radius
         // as the final alpha mask, including at fractional scales.
-        let panel = stroke > 0.0 && l == 0.0 && t == 0.0
-            && r.round() == self.width as f32 && b.round() == self.height as f32;
+        let panel =
+            stroke > 0.0 && l == 0.0 && t == 0.0 && r.round() == self.width as f32 && b.round() == self.height as f32;
         let (r, b, radius) = if panel {
             (r.round(), b.round(), self.corner(radius) as f32)
         } else {
@@ -235,11 +247,8 @@ impl Canvas {
             if start >= end {
                 continue;
             }
-            let colour = if top == bottom {
-                top
-            } else {
-                top.mix(bottom, ((py + 0.5 - t) / ((b - t) * 0.6)).clamp(0.0, 1.0))
-            };
+            let colour =
+                if top == bottom { top } else { top.mix(bottom, ((py + 0.5 - t) / ((b - t) * 0.6)).clamp(0.0, 1.0)) };
             let row = y as usize * self.width as usize;
             let pixels = &mut self.pixels[row..row + self.width as usize];
             let alphas = &mut self.alpha[row..row + self.width as usize];
@@ -261,7 +270,20 @@ impl Canvas {
             let a = ((left + side).ceil() as i32).clamp(start, end);
             let z = ((right - side).floor() as i32).clamp(a, end);
             let middle = &mut pixels[a as usize..z as usize];
-            if outer - inner >= 1.0 {
+            let shade = |x: i32| {
+                let t = ((x as f32 + 0.5 - l) / (r - l)).clamp(0.0, 1.0);
+                let violet = Rgb::hex(0x8056ef);
+                if t < 0.5 {
+                    top.mix(violet, ((t - 0.03) / 0.47).max(0.0))
+                } else {
+                    violet.mix(Rgb::hex(0xff087c), ((t - 0.5) / 0.47).min(1.0))
+                }
+            };
+            if BEAM && outer > inner {
+                for (i, (pixel, opacity)) in middle.iter_mut().zip(&mut alphas[a as usize..z as usize]).enumerate() {
+                    paint(pixel, opacity, shade(a + i as i32), alpha, outer - inner);
+                }
+            } else if outer - inner >= 1.0 {
                 middle.fill(colour.0);
                 alphas[a as usize..z as usize].fill(alpha);
             } else if outer > inner {
@@ -282,7 +304,13 @@ impl Canvas {
                 let hole = if hollow { coverage(stroke, inner) } else { 0.0 };
                 // finish applies the outer coverage exactly once.
                 let edge = if panel { 1.0 } else { coverage(0.0, outer) };
-                paint(&mut pixels[x as usize], &mut alphas[x as usize], colour, alpha, edge - hole);
+                paint(
+                    &mut pixels[x as usize],
+                    &mut alphas[x as usize],
+                    if BEAM { shade(x) } else { colour },
+                    alpha,
+                    edge - hole,
+                );
             }
         }
     }
@@ -440,13 +468,7 @@ impl Canvas {
                 }
             }
         }
-        Picture {
-            corner,
-            alpha: self.alpha,
-            width: self.width,
-            height: self.height,
-            pixels: self.pixels,
-        }
+        Picture { corner, alpha: self.alpha, width: self.width, height: self.height, pixels: self.pixels }
     }
 }
 
@@ -460,6 +482,21 @@ mod tests {
 
     fn canvas(scale: f32) -> Canvas {
         Canvas::new(Size::new(64.0, 48.0), scale, BLACK)
+    }
+
+    #[test]
+    fn stg_gradient_respects_clips_and_custom_colours() {
+        let mut c = canvas(1.0);
+        let rect = Rect::new(0.0, 0.0, 64.0, 8.0);
+        let cyan = crate::theme::Theme::EMBER.accent;
+        c.beam(rect, 0.0, 0.0, cyan);
+        assert_eq!(c.pixels[0], cyan.0);
+        assert_eq!(c.pixels[63], Rgb::hex(0xff087c).0);
+        let custom = Rgb::hex(0x55cc77);
+        c.clipped(Rect::new(1.0, 0.0, 62.0, 8.0), |c| c.beam(rect, 0.0, 0.0, custom));
+        assert_eq!(c.pixels[0], cyan.0);
+        assert!(c.pixels[1..63].iter().all(|p| *p == custom.0));
+        assert_eq!(c.pixels[63], Rgb::hex(0xff087c).0);
     }
 
     #[test]
@@ -496,12 +533,18 @@ mod tests {
         check(area, |c| c.slab(BOX, 6.0, WHITE, WHITE));
         check(area - rounded(28.0, 16.0, 4.0), |c| c.outline(BOX, 6.0, 2.0, WHITE));
         check(PI * 81.0, |c| c.circle(Point::new(28.25, 28.75), 9.0, WHITE));
-        check(50.0 * 1.32, |c| c.polygon(&[
-            Point::new(1.0, 3.09), Point::new(51.0, 3.09), Point::new(51.0, 4.41), Point::new(1.0, 4.41),
-        ], WHITE));
-        check(160.0, |c| c.polygon(&[
-            Point::new(4.0, 4.0), Point::new(24.0, 20.0), Point::new(4.0, 20.0), Point::new(24.0, 4.0),
-        ], WHITE));
+        check(50.0 * 1.32, |c| {
+            c.polygon(
+                &[Point::new(1.0, 3.09), Point::new(51.0, 3.09), Point::new(51.0, 4.41), Point::new(1.0, 4.41)],
+                WHITE,
+            )
+        });
+        check(160.0, |c| {
+            c.polygon(
+                &[Point::new(4.0, 4.0), Point::new(24.0, 20.0), Point::new(4.0, 20.0), Point::new(24.0, 4.0)],
+                WHITE,
+            )
+        });
     }
 
     #[test]

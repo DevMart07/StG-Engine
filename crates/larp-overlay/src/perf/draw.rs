@@ -10,9 +10,9 @@ impl Layout<'_> {
             let y = r.center().y;
             match block {
                 Block::Header(version) => {
-                    widgets::logo(&mut canvas, t, Point::new(r.x, r.y), ROW);
+                    widgets::logo(&mut canvas, t, Point::new(r.x + 6.0, r.y), ROW);
                     let brand = TextStyle::new(Face::ItalicBlack, 15.0);
-                    let end = left(&mut canvas, r.x + ROW + 7.0, y, "VODKA", brand, t.fg);
+                    let end = left(&mut canvas, r.x + ROW + 18.0, y, "ENGINE", brand, t.fg);
                     let version = fit(version, VALUE, r.right() - end - 10.0);
                     right(&mut canvas, r.right(), y, &version, VALUE, t.muted);
                 }
@@ -52,6 +52,7 @@ impl Layout<'_> {
             }
         }
         canvas.outline(Rect::new(0.0, 0.0, self.size.width, self.size.height), 10.0, 1.0, t.line);
+        canvas.beam(Rect::new(12.0, 1.0, self.size.width - 24.0, 2.0), 1.0, 0.0, t.accent);
         canvas.finish(10.0)
     }
 }

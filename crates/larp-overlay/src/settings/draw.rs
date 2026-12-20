@@ -17,6 +17,7 @@ pub(super) fn panel(view: &SettingsView, theme: &Theme, scale: f32, opacity: u32
     }
     footer(&mut canvas, theme, view);
     canvas.outline(PANEL, 10.0, 1.0, theme.line);
+    canvas.beam(Rect::new(12.0, 1.0, PANEL.width - 24.0, 2.0), 1.0, 0.0, theme.accent);
     canvas.finish(10.0)
 }
 
@@ -34,7 +35,7 @@ fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     for (i, rect) in tabs(view) {
         let colour = if i == view.tab {
             widgets::accent_slab(c, t, slab(rect));
-            t.on_accent
+            t.fg
         } else if view.hover == Some(Target::Tab(i)) {
             t.fg
         } else {
@@ -125,6 +126,7 @@ fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, set
     let selected = view.selected == i;
     if selected {
         c.surface(rect, 8.0, t.surface);
+        c.beam(rect, 8.0, 1.5, t.accent);
     }
     let y = rect.center().y;
     let control = control_rect(&setting.control, y);
@@ -236,7 +238,7 @@ fn footer(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     c.fill(rule(FOOT.x, FOOT.y, FOOT.right()), t.line);
     let style = TextStyle::new(Face::SemiBold, 14.0);
     let y = FOOT.center().y;
-    let version = fit(&format!("VODKA {}", view.version), style, 240.0);
+    let version = fit(&format!("StG Engine {}", view.version), style, 240.0);
     let left = EDGE + text(c, EDGE, y, &version, style, t.muted) + 22.0;
     let mut x = FOOT.right() - EDGE;
     for hint in view.hints.iter().rev() {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "StG Engine 0.1.0-dev.5",
+  "productName": "StG Engine 0.1.0-dev.6",
   "version": "0.8.1",
   "identifier": "community.stg.engine.dev3",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [{
       "label": "main",
       "create": false,
-      "title": "StG Engine 0.1.0-dev.5",
+      "title": "StG Engine 0.1.0-dev.6",
       "decorations": false,
       "width": 1040,
       "height": 700,

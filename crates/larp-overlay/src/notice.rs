@@ -33,6 +33,10 @@ impl Notice {
         let Size { width, height } = layout.size;
         let mut canvas = Canvas::panel(layout.size, scale, theme.bg, opacity);
         canvas.outline(Rect::new(0.0, 0.0, width, height), 10.0, 1.0, theme.line);
+        canvas.beam(Rect::new(12.0, 1.0, width - 24.0, 2.0), 1.0, 0.0, theme.accent);
+        if matches!(self, Self::Progress { .. }) {
+            crate::widgets::logo(&mut canvas, theme, Point::new(21.0, 11.0), 24.0);
+        }
         if matches!(self, Self::Warning { .. }) {
             warning_icon(&mut canvas, theme, height);
         }
@@ -206,7 +210,7 @@ fn progress(headline: &str, detail: Option<&str>, done: Option<(u64, u64)>, warn
         layout.meter = Some((Rect::new(PAD, y + 10.0, WIDTH, 6.0), ready as f32 / total as f32));
         y += 16.0;
     }
-    layout.line(PAD, 25.0, text::fit(headline, TITLE, title_width), TITLE, Tone::Normal);
+    layout.line(PAD + 46.0, 25.0, text::fit(headline, TITLE, title_width - 46.0), TITLE, Tone::Normal);
     if let Some(warning) = warning {
         y += 6.0;
         paragraph(&mut layout, warning, Tone::Warning, &mut y);
