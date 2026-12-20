@@ -35,7 +35,7 @@ function updateMenu(): string {
   return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"
       aria-label="StG Engine 0.1.0 · ${tx('VODKA version')}"></button>
     <div class="action-menu" popover id="update-menu" role="group" aria-label="${tx('VODKA update')}">
-      <p><strong>StG Engine 0.1.0</strong><br>StG Community · dev.2<br>Upstream · ${tx('Installed v{0}', state.boot.appVersion)}<br>GPL-3.0-or-later</p>
+      <p><strong>StG Engine 0.1.0</strong><br>StG Community · dev.4<br>Upstream · ${tx('Installed v{0}', state.boot.appVersion)}<br>GPL-3.0-or-later</p>
       <p>Upstream updates replace this development build.</p>
       ${state.boot.platform?.updateMode === 'manual' ? `
       <p>${tx('Download {0} and extract it into a new folder.', state.boot.platform.archive)}</p>
@@ -76,7 +76,7 @@ function drawUpdateUi(): void {
     const label = state.updateInstalling ? t('Updating…') : state.updateChecking ? t('Checking…')
       : available ? t('Update v{0}', available.latestVersion) : state.boot.platform?.updateMode === 'manual' ? t('Updates') : t('Check for updates')
     rail.innerHTML = `<bdi dir="ltr" class="rail-update-ver" title="Upstream v${esc(version)}">v0.1.0</bdi><span class="rail-update-label">${esc(label)}</span>`
-    rail.title = `StG Engine 0.1.0 · Upstream v${version} · ${label}`
+    rail.title = `StG Engine 0.1.0-dev.4 · Upstream v${version} · ${label}`
     rail.setAttribute('aria-label', rail.title)
   }
   const review = el<HTMLButtonElement>('menu-update')

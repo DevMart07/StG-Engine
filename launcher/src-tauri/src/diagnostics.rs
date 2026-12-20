@@ -241,7 +241,7 @@ fn report(
     let version = updater::CURRENT_VERSION;
     let runtime = runtime_version(build.as_deref(), launcher_build, version);
     let mut text = format!(
-        "StG Engine 0.1.0 diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
+        "StG Engine 0.1.0-dev.4 diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
          OS: {}\n{}\nLogical cores: {}\n",
         build.as_deref().unwrap_or(UNKNOWN),
         scrub.line(&hw.os),
