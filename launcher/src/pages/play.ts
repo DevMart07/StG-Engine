@@ -179,7 +179,7 @@ function updateFactsBar(): void {
   }
 }
 
-export function graphicsSummary(): string {
+function graphicsParts(): string[] {
   const profile = activeConsoleProfile()
   const up = settingValue('upscaler')
   const provider = up === 'default' ? (isNvidiaGpu() ? 'dlss' : 'fsr') : up
@@ -189,7 +189,11 @@ export function graphicsSummary(): string {
     provider === 'off' ? 'TAAU' :
       formatChoiceLabel(provider) + ' ' + formatChoiceLabel(mode === 'default' ? defaultUpscalerMode(state.config.launch.console) : mode),
     formatChoiceLabel(outputSize(state.config.launch.console, state.config.launch.resolution, state.hardware, state.config.launch.ultrawide)),
-  ].join(listSeparator())
+  ]
+}
+
+export function graphicsSummary(): string {
+  return graphicsParts().join(listSeparator())
 }
 
 function updateQuickGraphics(): void {
@@ -225,7 +229,7 @@ export function launchNotices(): string {
 
 const playPage: Page = {
   render: () => state.firstRunPending ? renderFirstRunSetup() : home(), restoreFocus: true,
-  update: () => state.firstRunPending ? updateFirstRunActions() : refreshHome(graphicsSummary()),
+  update: () => state.firstRunPending ? updateFirstRunActions() : refreshHome(graphicsParts()),
 }
 
 export {

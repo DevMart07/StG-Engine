@@ -11,7 +11,7 @@
 }
 .app-frame {background:radial-gradient(ellipse at 10% 0%,#00bfff0a,transparent 52%),var(--bg)}
 .app-frame .top {padding:20px var(--gutter) 8px; height:84px; border-bottom:1px solid var(--border)}
-.top .brand .brand-mark {width:76px;height:53px;object-fit:contain}
+.top .brand .brand-mark {width:80px;height:54px;transform:scale(1.38);object-fit:contain}
 .top .brand b {font:800 13px/1 var(--font-sans);letter-spacing:.18em;color:var(--fg)}
 .top .nav .nv {font:600 14px/1 var(--font-sans);text-transform:none;gap:8px;padding:0 clamp(10px,1.3vw,26px)}
 .nv svg,.stg-home svg {width:17px;height:17px}
@@ -31,13 +31,13 @@
 .app-frame .btn,.app-frame .segmented,.app-frame .setting-row {border-radius:9px}
 .app-frame .seg-btn[aria-checked=true] {border:1px solid transparent;background:linear-gradient(#203354,#203354) padding-box,var(--beam) border-box;color:white}
 #canvas[data-screen=Play] .canvas-inner {max-width:1510px;margin:auto;padding-block:clamp(14px,2.4vh,36px)}
-.stg-home {display:grid;gap:clamp(12px,2vh,28px);color:var(--fg)}
+.stg-home {display:grid;grid-template-rows:1fr auto;gap:clamp(12px,2vh,28px);color:var(--fg)}
 .stg-hero {position:relative;isolation:isolate;display:grid;justify-items:center;align-content:center;
-  height:clamp(204px,calc(100vh - 405px),590px);overflow:hidden;border-radius:20px;
+  min-height:195px;overflow:hidden;border-radius:20px;
   border:1px solid #37405c;background:radial-gradient(ellipse at 32% 54%,#0066ac66,transparent 52%),radial-gradient(ellipse at 71% 64%,#ad126855,transparent 55%),linear-gradient(115deg,#071522,#100e24 58%,#1f0b22)}
 .stg-hero::before {content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(124deg,transparent 0 39px,#eee1 40px,transparent 41px 88px);mask-image:linear-gradient(90deg,black,transparent 40% 60%,black)}
-.stg-hero img {height:clamp(149px,calc(100vh - 482px),440px);width:100%;object-fit:contain;filter:drop-shadow(0 9px 16px #02041577)}
-.stg-emblem {font:900 clamp(18px,2.6vh,36px)/1.2 Archivo,sans-serif;letter-spacing:.52em;padding-left:.52em;color:#e5efff}
+.stg-hero img {position:absolute;inset:-15% 0 auto;height:115%;width:100%;object-fit:contain;filter:drop-shadow(0 9px 16px #02041577)}
+.stg-emblem {position:absolute;bottom:7%;font:900 clamp(18px,2.6vh,36px)/1.2 Archivo,sans-serif;letter-spacing:.52em;padding-left:.52em;color:#e5efff}
 .stg-grid {position:absolute;z-index:-1;inset:70% -30% -70%;transform:perspective(200px) rotateX(63deg);transform-origin:center top;background:linear-gradient(#9dbaff35 1px,transparent 1px),linear-gradient(90deg,#9dbaff2e 1px,transparent 1px);background-size:50px 24px;mask-image:linear-gradient(transparent,#0009 30%,transparent 75%)}
 .stg-version,.stg-hardware {position:absolute;font:600 12px/1.5 var(--font-sans);color:#c3d6f1}
 .stg-version {top:18px;left:22px;letter-spacing:.14em}
@@ -72,3 +72,22 @@
 .stg-routes {display:flex;flex-wrap:wrap;gap:8px}
 #stg-feedback {white-space:pre-line;overflow-wrap:anywhere}
 .stg-tools button:disabled {opacity:.55;cursor:default}
+.stg-skyline {position:absolute;inset:0 0 29%;background:url('./stg-city.svg?no-inline') center bottom / 100% 100% no-repeat;z-index:-1;mask-image:linear-gradient(90deg,black,transparent 42% 58%,black)}
+.stg-hero {background:radial-gradient(ellipse at 10% 70%,#006cc6a8,transparent 45%),radial-gradient(ellipse at 90% 70%,#bb156ea3,transparent 45%),linear-gradient(115deg,#071522,#100e24 58%,#1f0b22)}
+#canvas[data-screen=Play] .launch-notices:not(:has(> :not([hidden]))) {display:none}
+@media(max-height:740px) {
+  .stg-tools section {padding:14px}
+  .stg-tools p,.stg-tools h2,.stg-tools h3 {margin:5px 0 8px}
+  .stg-tools [role=switch] {padding-block:5px}
+  .stg-tools p {font-size:13px}
+}
+@media(max-height:625px) {
+  .stg-hero {min-height:145px}
+  .stg-home h2 {margin-bottom:8px;font-size:15px}
+  #canvas[data-screen=Play] .canvas-inner {padding-block:9px}
+}
+.looks .look span,.looks .look svg,#row-console .seg-btn > *,.fact-mark svg {transform:none}
+.app-frame .switch input:checked + .switch-track {background:var(--beam)}
+.app-frame .slider-input:not(.is-default)::-webkit-slider-runnable-track {background:var(--beam) left/var(--fill,0%) 100% no-repeat,var(--border-strong)}
+#row-console .seg-btn[aria-checked=true],.looks .look[aria-checked=true],.looks button.look[aria-checked=true]:hover:enabled {color:white;background:linear-gradient(110deg,#064d7a,#4e319f,#831050)}
+#launch-more svg {transform:rotate(180deg)}

@@ -1,3 +1,4 @@
+import './controller-glyphs.css'
 import { renderSubviewLink } from './settings/links'
 import { bindingConflicts } from './settings/bindings'
 import { backendText } from '../backend-text'
@@ -314,6 +315,36 @@ function renderKeybindsTab(bindingsOnly = true): string {
   }
   const b = state.bindingsState
   const aimSliderPct = Math.max(0, Math.min(100, ((b.aimSensitivity - 0.0001) / (0.01 - 0.0001)) * 100))
+  // Use physical positions, never rewrite the binding keys or infer a connected device.
+  function padGlyph(key: string, style: PromptStyle): string {
+    const ps = style === 'playstation'
+    if (!ps && style !== 'xbox') return tx(key)
+    const face: Record<string, [string, string]> = {
+      A: ['Cross', 'M4 4L16 16M16 4L4 16'],
+      B: ['Circle', 'M10 2a8 8 0 1 1 0 16a8 8 0 1 1 0-16'],
+      X: ['Square', 'M3 3H17V17H3Z'],
+      Y: ['Triangle', 'M10 2L19 17H1Z'],
+    }
+    if (Object.hasOwn(face, key)) {
+      const [name, path] = face[key]
+      return ps
+        ? `<svg class="stg-pad-shape pad-${key}" viewBox="0 0 20 20" role="img" aria-label="${name}"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`
+        : `<span class="stg-pad-letter pad-${key}">${key}</span>`
+    }
+    const controls: Record<string, string> = {
+      LB: 'L1', LT: 'L2', RB: 'R1', RT: 'R2', LS: 'L3', RS: 'R3', Menu: 'Options',
+    }
+    if (Object.hasOwn(controls, key)) return `<span class="stg-pad-key">${ps ? controls[key] : key}</span>`
+    if (key === 'LS+RS') return ps ? 'L3 + R3' : 'LS + RS'
+    return tx(key)
+  }
+  function padPreview(style: PromptStyle): string {
+    const devices: PromptStyle[] = style === 'auto' ? ['playstation', 'xbox'] : [style]
+    return devices.filter(d => d === 'playstation' || d === 'xbox').map(d =>
+      `<div class="stg-pad-preview"><strong>${d === 'playstation' ? 'PlayStation' : 'Xbox'}</strong>
+        ${['A','B','X','Y','LB','LT','RB','RT','LS','RS'].map(k => padGlyph(k, d)).join('')}</div>`
+    ).join('')
+  }
   const stickSliderPct = Math.max(0, Math.min(100, ((b.sensitivity - 0.01) / (0.5 - 0.01)) * 100))
 
   const conflicts = bindingConflicts(b.keys, state.boot.singleKeyActions)
@@ -366,7 +397,7 @@ function renderKeybindsTab(bindingsOnly = true): string {
               <div class="setting-info">
                 <div class="setting-label-row">
                   <span class="setting-label">${tx(action.label)}</span>
-                  <span class="kb-pad-tag">${tx(action.pad)}</span>
+                  <span class="kb-pad-tag">${padGlyph(action.pad, b.prompts)}</span>
                 </div>
                 ${action.description ? `<p class="setting-desc">${tx(action.description)}</p>` : ''}
                 ${warnings}
@@ -477,6 +508,7 @@ function renderKeybindsTab(bindingsOnly = true): string {
           <div class="setting-control-cell">
             ${renderChoices('kb-prompts', 'prompts', 'Button icons', b.prompts, promptStyleOptions)}
           </div>
+          ${padPreview(b.prompts)}
         </div>
 
         ${renderBindingSwitch('nativeActions', 'Extra PC keys',

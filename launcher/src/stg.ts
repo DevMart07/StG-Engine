@@ -20,7 +20,7 @@ function workers() {
 export function home() {
   return `<section class="stg-home">
     <div class="stg-hero">
-      <div class="stg-grid"></div>
+      <div class="stg-grid"></div><div class="stg-skyline"></div>
       <img src="${logo}" alt="StG" draggable="false">
       <div class="stg-emblem">ENGINE</div>
       <div class="stg-version">0.1.0 &nbsp;/&nbsp; DEV.5</div>
@@ -42,14 +42,14 @@ function sync(id: string, html: string) {
     box.dataset.last = html
   }
 }
-export function refreshHome(summary: string) {
+export function refreshHome([, mode, size]: string[]) {
   if (!el('stg-console')) return
   const hw = state.hardware
   sync('stg-hardware', esc([compactGpuName(hw?.gpu), hw?.vramBytes && formatBytes(hw.vramBytes) + ' VRAM', hw?.logicalCores && hw.logicalCores + ' threads'].filter(Boolean).join('  ·  ')))
   sync('stg-console', renderConsoleProfileControl())
   sync('stg-worker', workers())
-  sync('stg-display', esc(state.config.launch.resolution || 'Default resolution'))
-  sync('stg-render', state.settingsLoaded ? esc(summary) + '<br>Frame generation · ' + esc(settingValue('frame_generation')) : 'Reading graphics settings…')
+  sync('stg-display', esc(size))
+  sync('stg-render', state.settingsLoaded ? esc(mode) + '<br>Frame generation · ' + esc(settingValue('frame_generation')) : 'Reading graphics settings…')
 }
 
 const switches = {

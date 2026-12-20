@@ -30,7 +30,8 @@ fn playtest_migrates_legacy_launch_settings_like_gui_without_saving() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         let mut cfg = shader_config(root);
-        fs::write(&cfg.paths.larp_exe, b"fixture").unwrap();
+        // Release-mode legacy migration accepts only a matching sibling core.
+        fs::write(&cfg.paths.larp_exe, format!("MZ\0VODKA-BUILD-ID:{};", env!("VODKA_BUILD_ID"))).unwrap();
         cfg.paths.larp_exe = root.join("larp.exe");
         cfg.launch.rt = "off".into();
         cfg.launch.subrender_workers = workers;

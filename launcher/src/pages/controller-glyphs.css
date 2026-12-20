@@ -1,0 +1,29 @@
+.stg-pad-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: -9px 0 6px;
+  font-size: 12px;
+}
+.stg-pad-preview strong { min-width: 84px; }
+.stg-pad-shape, .stg-pad-letter, .stg-pad-key {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #111827;
+  color: #eef4ff;
+  border-radius: 50%;
+}
+.stg-pad-shape { padding: 2px; }
+.stg-pad-key { width: auto; min-width: 28px; padding: 0 5px; border-radius: 7px 7px 4px 4px; }
+.stg-pad-shape.pad-A, .stg-pad-letter.pad-X { color: #70bdff; }
+.stg-pad-shape.pad-B, .stg-pad-letter.pad-B { color: #ff828c; }
+.stg-pad-shape.pad-X { color: #ff92df; }
+.stg-pad-shape.pad-Y, .stg-pad-letter.pad-A { color: #72edbd; }
+.stg-pad-letter.pad-Y { color: #ffde72; }

@@ -463,3 +463,24 @@ test('manual install all shares one manual deadline across IPC calls', async () 
   assert.ok(batches[0] > 0)
   assert.equal(batches[0], batches[1])
 })
+
+test('StG applies session choices before Play and Prepare, and fails closed on a rejected option', async () => {
+  for (const kind of ['play', 'shaders']) {
+    const s = fixture([])
+    s.isTauri = () => true
+    s.session = {profile:'B',engine:true,observe:false,second:false,audit:false,card:false}
+    s.setPlayWhenDone = () => {}
+    s.telemetry = {}
+    const calls = []
+    s.invoke = async (command, args) => calls.push([command,args])
+    await s.launchProcess(kind)
+    assert.deepEqual(calls.map(c => c[0]), ['stg_set_options','start_process'])
+    assert.deepEqual({...calls[0][1]},s.session)
+    assert.equal(calls[1][1].kind,kind)
+    s.invoke = async command => { calls.push([command]); throw Error('options rejected') }
+    await s.launchProcess(kind)
+    assert.equal(calls.length,3)
+    assert.equal(calls[2][0],'stg_set_options')
+    assert.match(String(s.notice.text),/options rejected/)
+  }
+})
