@@ -139,7 +139,7 @@ export function renderSection(section: Section, filtering: boolean): string {
         (state.boot?.platform?.runnerChoices.length ? renderPins() : '')
     case 'version':
       return filtering ? '' : `<div class="version-view">
-        <img width="108" src="${new URL('../../../../branding/StG Logo NOBG.png', import.meta.url).href}" alt="StG"><h2>StG Engine 0.1.0-dev.6</h2><p>StG Community · Based on VODKA v${esc(state.boot.appVersion)} · GPL-3.0-or-later</p>
+        <img width="108" src="${new URL('../../../../branding/StG Logo NOBG.png', import.meta.url).href}" alt="StG"><h2>StG Engine 0.1.0-dev.7</h2><p>StG Community · Based on VODKA v${esc(state.boot.appVersion)} · GPL-3.0-or-later</p>
         ${state.boot.platform?.updateMode === 'manual'
           ? `<button class="btn" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>`
           : `<button class="btn" data-action="check-update">${icons.refresh}${tx('Check for updates')}</button>

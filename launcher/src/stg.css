@@ -122,3 +122,21 @@
 #rail-update-btn .rail-update-ver {white-space:nowrap}
 #update-menu {max-height:calc(100vh - 60px);overflow:auto}
 #stg-component-status {white-space:pre-line;overflow-wrap:anywhere}
+
+/* Input feedback only. Keep the shared Play surface and both click targets stationary. */
+.app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more):focus-visible {
+  outline:2px solid var(--fg);outline-offset:-3px
+}
+@media (prefers-reduced-motion:no-preference) {
+  .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more) {
+    transition:background-color 120ms ease,color 120ms ease,filter 100ms ease
+  }
+  .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more):enabled:hover {filter:brightness(1.12)}
+  .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more):enabled:active {filter:brightness(.86)}
+  .app-frame .progress-track:not(.indeterminate) .progress-fill {transition:width 150ms ease-out}
+  .app-frame .progress-track.indeterminate .progress-fill {animation:stg-arrive 240ms ease-out both}
+}
+@keyframes stg-arrive {from{opacity:.5;transform:scaleX(.88)}to{opacity:1;transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce) {
+  .app-frame .progress-track .progress-fill {animation:none;transition:none}
+}

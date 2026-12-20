@@ -10,7 +10,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
-const VERSION: &str = "0.1.0-dev.6";
+const VERSION: &str = "0.1.0-dev.7";
 const TABS: [&str; 5] = ["Graphics", "Display", "Controls", "Key bindings", "Advanced"];
 
 fn main() -> Result<(), Box<dyn Error>> {
