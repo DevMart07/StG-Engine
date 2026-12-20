@@ -44,6 +44,7 @@ function fixture() {
     runnerLabels: { wine: 'Wine executable', proton: 'Proton folder' },
     invoke: async (key, args) => { calls.push([key, args]) },
   }
+  s.isTauri = () => false
   runInNewContext(script, s)
   return s
 }

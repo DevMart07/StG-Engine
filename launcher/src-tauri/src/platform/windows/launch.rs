@@ -20,13 +20,16 @@ impl LaunchContext {
     pub(crate) fn new(_: &mut Config, _: Kind) -> Result<Self> {
         Ok(Self)
     }
-    pub(crate) fn child(&self, c: &Config, root: &Path, _: Kind) -> Command {
+    pub(crate) fn child(&self, c: &Config, root: &Path, kind: Kind) -> Command {
         let mut cmd = command(&c.paths.larp_exe);
         cmd.current_dir(root);
         for (key, _) in std::env::vars_os() {
             if crate::process::is_managed_larp_env(&key.to_string_lossy().to_ascii_uppercase()) {
                 cmd.env_remove(key);
             }
+        }
+        if kind != Kind::Profile {
+            crate::stg::apply(&mut cmd, &c.launch.console);
         }
         cmd
     }

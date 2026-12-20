@@ -1,4 +1,4 @@
-import { logo } from './stg'
+import { logo, session, tools, syncSession } from './stg'
 import { parents } from './pages/settings/sections'
 import { requiredSetupFailure, syncRunnerControls } from './runner-settings'
 import { actionbar, requestPlayAfterFocus, updateActionbar, updateTopbarLiveChip } from './actionbar'
@@ -74,6 +74,7 @@ const pages: Record<Tab, { label: string; icon: string; page: Page }> = {
   Saves: { label: 'Saves', icon: icons.folder, page: savesPage },
   Mods: { label: 'Mods', icon: icons.mods, page: modsPage },
   System: { label: 'System', icon: icons.setup, page: systemPage },
+  Tools: { label: 'Tools', icon: icons.console, page: { render: () => tools() } },
   Logs: { label: 'Logs', icon: icons.console, page: logsPage },
 }
 
@@ -141,6 +142,7 @@ function getTopbarSubtitle(): string {
   switch (state.tab) {
     case 'Play':
       return playHeading()[1]
+    case 'Tools':
     case 'System':
       return ''
     case 'Settings':
@@ -239,6 +241,7 @@ function updateChrome(): void {
 
   updateCrashCard()
   pages[state.tab].page.update?.()
+  if (state.tab === 'Play' || state.tab === 'Tools') syncSession()
   updateSyncPill()
   drawUpdateUi()
 
@@ -403,7 +406,7 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
   scheduleColorSave()
 }
 
-const primary: Tab[] = ['Play', 'Settings', 'Saves', 'Mods', 'System']
+const primary: Tab[] = ['Play', 'Settings', 'Saves', 'Mods', 'Tools', 'System']
 const subTabs: Partial<Record<Tab, string[]>> = {
   System: ['Health', 'Runtimes', 'Logs'],
 }
@@ -572,6 +575,7 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
       if (requiredSetupFailure() || state.process?.active || state.runtimeBusy || state.setupBusy || state.updateInstalling ||
           edit !== state.cacheEdit || revision !== state.updateRevision || !pathsReady(kind, state.pathStates)) return
     }
+    if (kind !== 'profile' && isTauri()) await invoke<void>('stg_set_options', { ...session })
     if (kind === 'shaders') setPlayWhenDone(playAfter)
     await invoke<void>('start_process', { config: state.config, kind, changes: {} })
   } catch (error) {
@@ -609,6 +613,7 @@ function normalizeTab(value: string): Tab {
     case 'Saves':
     case 'Mods':
     case 'System':
+    case 'Tools':
     case 'Logs': return value
     default: return 'Settings'
   }

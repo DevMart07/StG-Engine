@@ -74,6 +74,7 @@ function fixture(missing = ['streamline']) {
       assert.equal(s.runtimeBusy, false)
     },
   }
+  s.isTauri = () => false
   script.runInNewContext(s)
   s.runtimeAuto = s.createRuntimeAuto()
   s.start = async () => { s.runtimeAuto.start(Promise.resolve()); await tick() }

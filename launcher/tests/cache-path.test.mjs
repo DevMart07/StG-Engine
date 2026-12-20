@@ -51,6 +51,7 @@ function fixture() {
       return check.promise
     },
   }
+  state.isTauri = () => false
   script.runInNewContext(state)
   state.wireEvents()
   function type(value) {

@@ -18,6 +18,7 @@ mod runtimes;
 mod save_import;
 mod settings;
 mod shortcut;
+mod stg;
 mod updater;
 mod window_state;
 
@@ -995,6 +996,8 @@ fn main() {
             window_state::event(window, event);
         })
         .invoke_handler(tauri::generate_handler![
+            stg::stg_set_options,
+            stg::stg_diagnostics,
             bootstrap,
             finish_close,
             platform::check_setup,

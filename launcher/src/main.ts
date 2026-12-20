@@ -107,6 +107,7 @@ import './style.css'
 import './shell.css'
 import './redesign.css'
 import './stg.css'
+import { sessionClick } from './stg'
 import { showRow, stepRow } from './pages/settings/selector'
 
 function wireEvents(): void {
@@ -135,6 +136,7 @@ function wireEvents(): void {
     if (!button || (state.updateInstalling && !button.closest('.win-controls'))) return
 
     try {
+      if (button.dataset.worker || button.dataset.stgSwitch || button.dataset.stgRoute) return await sessionClick(button, renderPane)
       if (button.dataset.rowReset !== undefined) document.querySelector<HTMLButtonElement>('.focused .revert-btn, .focused [data-clear-path]')?.click()
       else if (button.dataset.sub) selectSub(button.dataset.sub)
       else if (button.dataset.use) revealSetting(button.dataset.use)

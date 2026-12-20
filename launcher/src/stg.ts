@@ -52,3 +52,59 @@ export function refreshHome(summary: string) {
   sync('stg-render', state.settingsLoaded ? esc(summary) + '<br>Frame generation · ' + esc(settingValue('frame_generation')) : 'Reading graphics settings…')
 }
 
+const switches = {
+  engine: 'Engine profiling', observe: 'Observe texture reuse',
+  audit: 'Shader skip audit', card: 'GPU card timing',
+  second: 'Second-chance texture retention',
+}
+const routes = {
+  Gameplay: 'Gameplay', City: 'City', RouteStart: 'Start route (+5 s)', Texture: 'Texture',
+  Pedestrian: 'Pedestrian', Stutter: 'Stutter', RouteEnd: 'End marker', Finish: 'Finish & flush',
+}
+let pending = false
+let feedback = ''
+export function tools() {
+  const toggle = (id: keyof typeof switches) => `<button role="switch" aria-checked="${session[id]}" data-stg-switch="${id}">${switches[id]}<i></i></button>`
+  return `<div class="stg-tools">
+    <section><h2>Performance</h2>${workers()}
+      <p>Auto selects B for Series S and A for Series X. These choices apply to the next launch and reset when you close the launcher.</p>
+      <button class="btn" data-jump-settings="advanced">Advanced settings</button></section>
+    <section><h2>VISE &amp; PresentMon</h2>
+      <p>Capture starts through the installed VISE plugin when you play. Allow the PresentMon prompt to record frame intervals.</p>
+      <button class="btn" data-stg-route="Open">Open reports</button> <button class="btn" data-tab="Logs">View logs</button></section>
+    <section><h2>Engine diagnostics</h2>${toggle('engine')}${toggle('observe')}${toggle('audit')}${toggle('card')}
+      <h3>Experimental</h3>${toggle('second')}<small>May increase GPU memory pressure. Leave off for normal play.</small></section>
+    <section><h2>Route markers</h2><p>Use while parked during capture. Finish and flush before closing the game. The end marker alone does not flush telemetry.</p>
+      <div class="stg-routes">${Object.entries(routes).map(([id,label]) => `<button class="btn" data-stg-route="${id}">${label}</button>`).join('')}</div>
+      <small role="status" id="stg-feedback"></small></section>
+    </div>`
+}
+export function syncSession() {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-stg-route]')) {
+    b.disabled = b.dataset.stgRoute !== 'Open' && (pending || !state.process?.active || state.process.kind !== 'play')
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-worker],[data-stg-switch]')) b.disabled = state.starting
+  const label = el('stg-feedback')
+  if (label) label.textContent = feedback
+}
+export async function sessionClick(button: HTMLButtonElement, redraw: () => void) {
+  const { worker: choice, stgSwitch: key, stgRoute: action } = button.dataset
+  if (choice || key) {
+    if (choice && ['A','B','auto'].includes(choice)) session.profile = choice
+    if (key && Object.hasOwn(switches,key)) {
+      const field = key as keyof typeof switches
+      session[field] = !session[field]
+      button.setAttribute('aria-checked', String(session[field]))
+    } else {
+      redraw()
+      document.querySelector<HTMLButtonElement>('[data-worker][aria-pressed=true]')?.focus({preventScroll:true})
+    }
+  } else if (action && !pending) {
+    pending = true
+    feedback = 'Waiting for ' + action + '…'
+    syncSession()
+    try { feedback = await invoke<string>('stg_diagnostics', { action }) }
+    catch (error) { feedback = String(error) }
+    finally { pending = false; syncSession() }
+  }
+}

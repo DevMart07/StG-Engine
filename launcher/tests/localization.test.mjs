@@ -440,7 +440,7 @@ test('Frame Warp and reach show localized requirements and preserve degree choic
 
 test('the shared shell keeps preparation results and cancellation available during setup', () => {
   const render = statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'launchNotices')
-  const state = { tx: esc, icons: {}, updateMenu: () => '' }
+  const state = { logo: 'stg.png', tx: esc, icons: {}, updateMenu: () => '' }
   const bar = statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'actionbar')
   runInNewContext(launcherScript(render.getText().replace(/^export /, '') + '\n' + bar.getText()), state)
   const ok = { state: 'ok' }
