@@ -1,3 +1,4 @@
+import { home, refreshHome, logo } from '../stg'
 import { backendText } from '../backend-text'
 import { defaultUpscalerMode, icons, outputSize } from '../controls'
 import { updateFrameMetrics } from '../frameMetrics'
@@ -206,7 +207,7 @@ export function launchNotices(): string {
       </div>
       <div class="shader-drawer" id="shader-drawer" aria-label="${tx('Shader preparation')}" hidden>
         <div class="shader-drawer-top">
-          <div class="shader-drawer-title">
+          <img width="66" src="${logo}" alt="StG"><div class="shader-drawer-title">
             <span class="shader-drawer-msg" id="shader-msg">${tx('Starting…')}</span>
           </div>
         </div>
@@ -223,7 +224,8 @@ export function launchNotices(): string {
 }
 
 const playPage: Page = {
-  render: renderFirstRunSetup, restoreFocus: true, update: updateFirstRunActions,
+  render: () => state.firstRunPending ? renderFirstRunSetup() : home(), restoreFocus: true,
+  update: () => state.firstRunPending ? updateFirstRunActions() : refreshHome(graphicsSummary()),
 }
 
 export {
