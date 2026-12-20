@@ -66,6 +66,7 @@ fn enqueue(r: &mut Record, new: (u32, u32)) -> &mut Change {
         done: PieceMasks::new(),
         name: Some(Name { first, ..BASE }),
         found: false,
+        repeat: false,
         found_hashes: None,
         hashes: Hashes::new(),
     });

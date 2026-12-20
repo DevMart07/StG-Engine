@@ -358,6 +358,7 @@ type Hashes = BTreeMap<(u32, u32), (u64, Kind, bool)>;
 
 /// A change of a handle's level set ([`hand_out`], [`set_levels`]).
 struct Change {
+    repeat: bool,
     /// Its number in the handle's changes.
     id: u64,
     /// The first title level the handle holds once it is complete.
@@ -782,6 +783,8 @@ fn open_change(store: &mut Store, r: &mut Record, first: u32, new: (u32, u32)) {
         (Some(_), Some(name)) => store.find(name, &r.key, r.range.texinfo),
         _ => None,
     };
+    let repeat = found.is_none() && shape.is_some() && store.retention.0.is_some()
+        && name.is_some_and(|n| !store.by_name.contains_key(&n) && store.retention.request(n, &r.key));
     let (hosted, found, found_hashes) = match found {
         Some((hosted, hashes)) => (Some(hosted), true, hashes),
         None => {
@@ -810,6 +813,7 @@ fn open_change(store: &mut Store, r: &mut Record, first: u32, new: (u32, u32)) {
     r.next_change += 1;
     r.target = first;
     r.changes.push_back(Change {
+        repeat,
         id,
         first,
         new,
@@ -1381,7 +1385,7 @@ pub fn landed(into: Destination, ok: bool) {
     // The buffer, once all its bytes have landed, with what its change
     // needs for the detiling (or, a read for the check, the found texture).
     enum Work {
-        Change { id: u64, shape: Arc<Shape>, hosted: Arc<Hosted>, new: (u32, u32), cpu: bool, image: Image, origin: (Kind, bool) },
+        Change { measure: bool, id: u64, shape: Arc<Shape>, hosted: Arc<Hosted>, new: (u32, u32), cpu: bool, image: Image, origin: (Kind, bool) },
         Check(Box<Check>, Image),
     }
     type Image = Option<(Option<larp_formats::texture::Layout>, u32)>;
@@ -1448,7 +1452,7 @@ pub fn landed(into: Destination, ok: bool) {
         if let (Some(shape), Some(hosted), false) = (c.shape.clone(), c.hosted.clone(), b.failed) {
             let image = (r.range.shifted && c.first > 0).then(|| (shifted_layout(&r.key, c.first), c.first));
             let new = read_levels(r, c, &shape, b.offset, b.memory.len);
-            return Some((b, Work::Change { id, shape, hosted, new, cpu, image, origin }));
+            return Some((b, Work::Change { measure: c.repeat && m.store.retention.observe(), id, shape, hosted, new, cpu, image, origin }));
         }
         // (Nothing to detile: the change goes on without it.)
         r.changes[pos].open -= 1;
@@ -1473,7 +1477,7 @@ pub fn landed(into: Destination, ok: bool) {
     };
     // SAFETY: every byte of it has landed.
     let bytes = unsafe { b.memory.bytes() };
-    let (id, d, shape, new, origin) = match work {
+    let (id, d, shape, new, origin, prep) = match work {
         Work::Check(check, image) => {
             let image = shifted_image(image);
             let d = detile(&check.shape, &check.hosted, check.new, b.offset, bytes, false, image.as_ref(), DETILED_BYTES, true, false);
@@ -1481,13 +1485,14 @@ pub fn landed(into: Destination, ok: bool) {
             compare(&check, handle, &d.hashes);
             return;
         }
-        Work::Change { id, shape, hosted, new, cpu, image, origin } => {
+        Work::Change { measure, id, shape, hosted, new, cpu, image, origin } => {
+            let at = measure.then(std::time::Instant::now);
             let image = shifted_image(image);
             let d = detile(&shape, &hosted, new, b.offset, bytes, cpu, image.as_ref(), DETILED_BYTES, kept_check(), true);
             if d.upload.is_some() || !d.gpu.is_empty() {
                 made_ahead(&hosted);
             }
-            (id, d, shape, new, origin)
+            (id, d, shape, new, origin, at.map(|start| start.elapsed()))
         }
     };
     if d.misplaced {
@@ -1515,6 +1520,9 @@ pub fn landed(into: Destination, ok: bool) {
     let mut pending = None;
     with_mips(|m| {
         let Ok(r) = record_in(&mut m.slots, handle) else { return };
+        if let Some(time) = prep {
+            m.store.retention.queued(d.upload_bytes, time.as_nanos() as u64);
+        }
         // Queued under the handles' lock, before a completion it allows.
         if let Some(upload) = d.upload {
             queue([upload]);
@@ -1957,6 +1965,7 @@ const PLACEMENT: u64 = 512;
 
 /// What a buffer's detiling made.
 struct Detiled {
+    upload_bytes: u64,
     upload: Option<Op>,
     gpu: Vec<Op>,
     /// The upload memory's mapping, from the start of its buffer (the
@@ -2147,6 +2156,7 @@ fn detile(
 ) -> Detiled {
     let _zone = larp_tracy::zone!("mips: detile a read");
     let mut d = Detiled {
+        upload_bytes: 0,
         upload: None,
         gpu: Vec::new(),
         base: std::ptr::null(),
@@ -2230,7 +2240,9 @@ fn detile(
         })();
         if let Some(prepared) = source {
             d.done.push((level, slice));
-            add(count, u64::from(f.Footprint.RowPitch) * u64::from(rows) * u64::from(f.Footprint.Depth));
+            let footprint_bytes = u64::from(f.Footprint.RowPitch) * u64::from(rows) * u64::from(f.Footprint.Depth);
+            d.upload_bytes += footprint_bytes;
+            add(count, footprint_bytes);
             d.gpu.push(Op::GpuUpload { into: hosted.clone(), subresource: sub, prepared });
         } else {
             cpu_parts.push((level, slice, sub, f, rows, row_bytes, n));
@@ -2285,7 +2297,9 @@ fn detile(
                 // the detiling just now.
                 d.hashes.push(((level, slice), unsafe { piece_hash(data, &f, rows, row_bytes) }));
             }
-            add(count, u64::from(f.Footprint.RowPitch) * u64::from(rows) * u64::from(f.Footprint.Depth));
+            let footprint_bytes = u64::from(f.Footprint.RowPitch) * u64::from(rows) * u64::from(f.Footprint.Depth);
+            d.upload_bytes += footprint_bytes;
+            add(count, footprint_bytes);
             let mut f = f;
             f.Offset += at;
             copies.push((sub, f));
@@ -2577,7 +2591,13 @@ fn complete(
     show(handle, r, c.first, shape.clone(), hosted.clone(), ops);
     let hashes = kept_check().then(|| Arc::new(hashes));
     let indexed = match c.name {
-        Some(name) if whole => store.enter(name, r.key, &hosted, hashes.clone()).then_some(name),
+        Some(name) if whole && store.enter(name, r.key, &hosted, hashes.clone()) => {
+            if c.repeat && store.retention.0.as_ref().is_some_and(|t| t.policy)
+                && let Some(s) = store.by_name.get_mut(&name) {
+                s.chance = true;
+            }
+            Some(name)
+        }
         _ => None,
     };
     if let (Some(old_name), Some((_, _, old))) = (r.shown_name, &r.shown) {
@@ -2641,6 +2661,7 @@ const GOING_FRAMES: u64 = 3;
 
 /// A texture of the store.
 struct Stored {
+    chance: bool,
     hosted: Arc<Hosted>,
     /// The description it is of: a name found with another is not taken.
     key: [u32; 14],
@@ -2657,6 +2678,8 @@ struct Stored {
 /// "Kept textures"). Under the handles' lock.
 #[derive(Default)]
 struct Store {
+    retention: retention::Mode,
+    under_pressure: bool,
     by_name: HashMap<Name, Stored>,
     /// The kept side, least recently kept first: by when, the name.
     kept: BTreeMap<u64, Name>,
@@ -2747,7 +2770,7 @@ impl Store {
             self.kept_bytes = self.kept_bytes.saturating_sub(s.bytes);
             add(SUPERSEDED, 1);
         }
-        self.by_name.insert(name, Stored { hosted: hosted.clone(), key, users: 1, since: 0, bytes: 0, hashes });
+        self.by_name.insert(name, Stored { chance: false, hosted: hosted.clone(), key, users: 1, since: 0, bytes: 0, hashes });
         true
     }
 
@@ -2796,6 +2819,7 @@ impl Store {
             self.trim_to_limit(frame);
             return;
         };
+        self.under_pressure = f.budget == 0 || f.used.saturating_add(f.reserve()) > f.target();
         self.limit = kept_limit(f.target(), kept_cap());
         self.trim_to_limit(frame);
         let going: u64 = self.going.iter().map(|g| g.2).sum();
@@ -2813,7 +2837,7 @@ impl Store {
 
     fn trim_to_limit(&mut self, frame: u64) {
         while self.limit == 0 || self.kept_bytes > self.limit {
-            if self.drop_oldest(frame).is_none() {
+            if self.capacity_drop(frame).is_none() {
                 break;
             }
         }
@@ -2901,6 +2925,7 @@ pub(crate) fn submission() {
 }
 
 mod maintenance;
+pub(crate) mod retention;
 
 /// Never queue the submission behind a storage worker just to trim the
 /// cache (the contention described in MrHumanRebel's VODKA #947). A split

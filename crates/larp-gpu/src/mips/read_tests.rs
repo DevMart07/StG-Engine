@@ -18,6 +18,7 @@ fn open_volume() -> u64 {
         done: PieceMasks::new(),
         name: None,
         found: false,
+        repeat: false,
         found_hashes: None,
         hashes: Hashes::new(),
     };
