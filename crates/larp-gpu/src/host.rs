@@ -2877,13 +2877,45 @@ pub(crate) fn amd_test_device() -> windows::core::Result<ID3D12Device> {
 }
 
 #[test]
+fn relay_scan_matches_eager_prefix() {
+    // All sequences of up to five writes/signals, ready and pending flights on either queue.
+    let items = [None, Some((0, 0)), Some((0, 1)), Some((1, 0)), Some((1, 1))];
+    for len in 0..=5 {
+        for mut code in 0..5usize.pow(len) {
+            let line: Vec<_> = (0..len).map(|_| {
+                let item = items[code % 5];
+                code /= 5;
+                item
+            }).collect();
+            for completed in [[0, 0], [1, 0], [0, 1], [1, 1], [u64::MAX, 0], [0, u64::MAX]] {
+                let expected = (!completed.contains(&u64::MAX)).then(|| {
+                    line.iter().position(|f| f.is_some_and(|(q, v)| v > completed[q])).unwrap_or(line.len())
+                });
+                let mut visits = 0;
+                let actual = landable(line.iter().copied().inspect(|_| visits += 1), completed);
+                assert_eq!(actual, expected);
+                assert_eq!(visits, expected.map_or(0, |n| (n + 1).min(line.len())));
+            }
+        }
+    }
+}
+
+#[test]
+fn relay_scan_skips_blocked_tail() {
+    let mut visits = 0;
+    let pending = std::iter::repeat_n(Some((1, 7)), 1024).inspect(|_| visits += 1);
+    assert_eq!(landable(pending, [99, 6]), Some(0));
+    assert_eq!(visits, 1);
+}
+
+#[test]
 fn indirect_budget_rejects_removed_fences_before_landing() {
     let line = [Some((0, 2)), None, Some((1, 5)), Some((0, 2))];
-    assert_eq!(landable(&line, [1, 5]), Some(0));
-    assert_eq!(landable(&line, [2, 4]), Some(2));
-    assert_eq!(landable(&line, [2, 5]), Some(4));
-    assert_eq!(landable(&line, [u64::MAX, 5]), None);
-    assert_eq!(landable(&line, [2, u64::MAX]), None);
+    assert_eq!(landable(line.iter().copied(), [1, 5]), Some(0));
+    assert_eq!(landable(line.iter().copied(), [2, 4]), Some(2));
+    assert_eq!(landable(line.iter().copied(), [2, 5]), Some(4));
+    assert_eq!(landable(line.iter().copied(), [u64::MAX, 5]), None);
+    assert_eq!(landable(line.iter().copied(), [2, u64::MAX]), None);
 }
 
 #[cfg(test)]
@@ -7384,11 +7416,12 @@ fn inflight_tickets_landed(plans: &[&CardPlan]) {
 /// earlier one, whichever queue each ran on, and what follows a flight (its
 /// bottom-of-pipe writes, signals) never before the flight.
 /// A removed device reports MAX, which proves no flight is safe to recycle.
-fn landable(line: &[Option<(usize, u64)>], completed: [u64; 2]) -> Option<usize> {
+fn landable(mut line: impl ExactSizeIterator<Item = Option<(usize, u64)>>, completed: [u64; 2]) -> Option<usize> {
     if completed.contains(&u64::MAX) {
         return None;
     }
-    Some(line.iter().position(|f| f.is_some_and(|(q, f)| f > completed[q])).unwrap_or(line.len()))
+    let total = line.len();
+    Some(line.position(|f| f.is_some_and(|(q, f)| f > completed[q])).unwrap_or(total))
 }
 
 /// For one plan of copies in the card's memory, with [`late`]: `flags`
@@ -9483,17 +9516,15 @@ fn relay_worker() {
                     line = RELAY_MOVED.wait(line).unwrap_or_else(|e| e.into_inner());
                     continue;
                 }
-                let fences: Vec<Option<(usize, u64)>> = line
-                    .line
-                    .iter()
-                    .map(|l| match l {
-                        Late::Run(flight) => Some((flight.queue, flight.fence)),
-                        _ => None,
-                    })
-                    .collect();
+                // LINE stays locked through the decision. Avoid allocating and projecting
+                // the entire backlog when only the ready prefix can land.
+                let fences = line.line.iter().map(|l| match l {
+                    Late::Run(flight) => Some((flight.queue, flight.fence)),
+                    _ => None,
+                });
                 // SAFETY: plain queries.
                 let completed = host.fences.each_ref().map(|f| unsafe { f.GetCompletedValue() });
-                let Some(n) = landable(&fences, completed) else {
+                let Some(n) = landable(fences, completed) else {
                     // Keep all detached lists alive, but never hold LINE during
                     // a driver query, a wait for another reporter, or logging.
                     line.settling = true;
@@ -9510,7 +9541,8 @@ fn relay_worker() {
                 };
                 if n == 0 {
                     // The first thing is a flight the card has not run.
-                    break Err(fences[0].unwrap_or((crate::queues::GRAPHICS, 0)));
+                    let Late::Run(first) = &line.line[0] else { unreachable!("only a flight can block") };
+                    break Err((first.queue, first.fence));
                 }
                 line.settling = true;
                 let items: Vec<Late> = line.line.drain(..n).collect();
