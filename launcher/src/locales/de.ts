@@ -1,4 +1,6 @@
 export default {
+  "StG Engine": "StG Engine",
+  "Midnight blue, violet and neon pink": "Mitternachtsblau, Violett und Neonpink",
   "Tools": "Werkzeuge",
   "Launcher and core builds differ. Shader preparation may fail.": "Launcher und Core haben unterschiedliche Builds. Die Shader-Vorbereitung kann fehlschlagen.",
   "No matching bundled vodka.exe found.": "Keine passende mitgelieferte vodka.exe gefunden.",

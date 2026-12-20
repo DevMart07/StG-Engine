@@ -1,4 +1,6 @@
 export default {
+  "StG Engine": "StG Engine",
+  "Midnight blue, violet and neon pink": "أزرق ليلي وبنفسجي ووردي نيون",
   "Tools": "الأدوات",
   "Launcher and core builds differ. Shader preparation may fail.": "إصدار المشغّل مختلف عن إصدار النواة. قد يفشل إعداد المظللات.",
   "No matching bundled vodka.exe found.": "لم يُعثر على ملف vodka.exe مرفق مطابق.",

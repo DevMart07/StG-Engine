@@ -335,3 +335,11 @@ test('Later survives reload only for that release and manual checks always give 
   await offline
   assert.equal(result.textContent, 'offline')
 })
+
+test('StG refuses both stock upgrade and downgrade requests', async () => {
+  const s = fixture()
+  s.stgProtected = true
+  await s.installUpdate()
+  await s.installUpdate('v0.7.7')
+  assert.equal(s.requests.length,0)
+})

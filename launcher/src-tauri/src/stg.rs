@@ -184,3 +184,76 @@ mod tests {
         assert!(diagnostics("Invalid").is_err());
     }
 }
+
+fn windows_vise_release(data: &serde_json::Value) -> Option<String> {
+    let v = data["tag_name"].as_str()?.trim_start_matches('v');
+    if data["prerelease"] != false
+        || data["draft"] != false
+        || v.split('.').count() != 3
+        || !v.split('.').all(|s| s.parse::<u32>().is_ok())
+    {
+        return None;
+    }
+    let file = format!("VISE-Runner-Bundle-{v}-windows-x64.zip");
+    data["assets"]
+        .as_array()?
+        .iter()
+        .any(|a| a["name"] == file)
+        .then(|| v.to_string())
+}
+
+fn check_vise() -> Option<String> {
+    use std::io::Read;
+    let reply = reqwest::blocking::Client::builder()
+        .user_agent("StG-Engine/0.1.0")
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .ok()?
+        .get("https://api.github.com/repos/letilav0/VISE/releases/latest")
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    windows_vise_release(&serde_json::from_reader(reply.take(524288)).ok()?)
+}
+
+#[tauri::command]
+pub(crate) async fn stg_component_status(
+    state: tauri::State<'_, crate::Launcher>,
+) -> Result<String, String> {
+    let path = state.base.join("vise_core.dll");
+    tauri::async_runtime::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+        let known = std::fs::metadata(&path).is_ok_and(|m| m.len() < 64 * 1024 * 1024)
+            && std::fs::read(path).is_ok_and(|b| {
+                format!("{:X}", Sha256::digest(b))
+                    == "422A5FC3C852A1B271EDE894F50059DEE176D9A27E4011A2076D772F9FF51820"
+            });
+        let installed = if known {
+            "matches bundle 0.8.0"
+        } else {
+            "unverified"
+        };
+        let latest = check_vise()
+            .map(|v| format!("Windows release · {v}"))
+            .unwrap_or_else(|| "Release check unavailable".into());
+        let local = std::env::var("STG_UPDATE_STATUS")
+            .unwrap_or_else(|_| "Use the StG entry for local updates".into());
+        format!("VISE core · {installed}\n{latest}\n{local}")
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[test]
+fn vise_release_requires_matching_stable_windows_asset() {
+    let mut r = serde_json::json!({"tag_name":"v0.8.0","draft":false,"prerelease":false,
+        "assets":[{"name":"VISE-Runner-Bundle-0.8.0-windows-x64.zip"}]});
+    assert_eq!(windows_vise_release(&r).as_deref(), Some("0.8.0"));
+    r["prerelease"] = true.into();
+    assert!(windows_vise_release(&r).is_none());
+    r["prerelease"] = false.into();
+    r["tag_name"] = "v0.8.1".into();
+    assert!(windows_vise_release(&r).is_none());
+}

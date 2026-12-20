@@ -1,6 +1,8 @@
 // Traditional Chinese launcher translations.
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
+  "StG Engine": "StG Engine",
+  "Midnight blue, violet and neon pink": "午夜藍、紫羅蘭和霓虹粉",
   "Tools": "工具",
   "Launcher and core builds differ. Shader preparation may fail.": "啟動器與核心的組建版本不同，著色器準備可能失敗。",
   "No matching bundled vodka.exe found.": "找不到相符的隨附 vodka.exe。",

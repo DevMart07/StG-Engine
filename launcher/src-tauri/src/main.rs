@@ -715,6 +715,9 @@ async fn install_update(
     version: Option<String>,
 ) -> Reply<updater::UpdateInfo> {
     platform::authorize_update()?;
+    if cfg!(windows) {
+        return Err("Stock packages cannot replace the StG runtime and launcher.".into());
+    }
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         reply(freeze_for_update(&state, || {
@@ -997,6 +1000,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             stg::stg_set_options,
+            stg::stg_component_status,
             stg::stg_diagnostics,
             bootstrap,
             finish_close,

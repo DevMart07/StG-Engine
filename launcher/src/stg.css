@@ -91,3 +91,34 @@
 .app-frame .slider-input:not(.is-default)::-webkit-slider-runnable-track {background:var(--beam) left/var(--fill,0%) 100% no-repeat,var(--border-strong)}
 #row-console .seg-btn[aria-checked=true],.looks .look[aria-checked=true],.looks button.look[aria-checked=true]:hover:enabled {color:white;background:linear-gradient(110deg,#064d7a,#4e319f,#831050)}
 #launch-more svg {transform:rotate(180deg)}
+
+/* Paint both hit targets on a single surface. The menu remains a native popover. */
+.actionbar .launch-group {
+  gap:0; border-radius:15px; isolation:isolate;
+  background:linear-gradient(110deg,#0076bd 0%,#6746da 49%,#dc076e 100%);
+}
+.actionbar .launch-group :is(#topbar-launch,#launch-more) {
+  height:52px; border:0; border-radius:15px; background:transparent;
+  box-shadow:none; filter:none; color:#fff;
+}
+.actionbar .launch-group #topbar-launch:has(+ #launch-more:not([hidden])) {
+  border-start-end-radius:0; border-end-end-radius:0;
+}
+.actionbar .launch-group #launch-more {
+  width:50px; border-start-start-radius:0; border-end-start-radius:0; position:relative;
+}
+#launch-more::before {content:"";position:absolute;inset:26% auto 26% 0;width:1px;background:#ffffff55}
+.actionbar .launch-group :is(#topbar-launch,#launch-more):enabled:hover {background:#ffffff19}
+.actionbar .launch-group:has(#topbar-launch:disabled):has(#launch-more:is(:disabled,[hidden])) {background:var(--surface)}
+.actionbar .launch-group :is(#topbar-launch,#launch-more):disabled {opacity:.65}
+#settings-content .slider-input::-webkit-slider-runnable-track,
+.app-frame input[type=range].slider-input::-webkit-slider-runnable-track {
+  background:linear-gradient(90deg,#00bfff,#7955ef 50%,#ff087c) left center / var(--fill,0%) 100% no-repeat,var(--border-strong);
+}
+#row-theme [data-preset=ember] .theme-chip-dots span:last-child,
+#preset-ember .preset-chip span:last-child,
+:root[data-theme=ember] #palette-trigger-swatches .swatch-dot:last-child {background:var(--beam)!important}
+#row-theme [data-preset=ember] .theme-chip-dots span:last-child {flex-basis:68%}
+#rail-update-btn .rail-update-ver {white-space:nowrap}
+#update-menu {max-height:calc(100vh - 60px);overflow:auto}
+#stg-component-status {white-space:pre-line;overflow-wrap:anywhere}
