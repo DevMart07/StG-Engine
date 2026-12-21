@@ -1038,6 +1038,8 @@ fn main() {
             catalog::catalog_apply,
             #[cfg(windows)]
             catalog::catalog_inventory,
+            #[cfg(windows)]
+            catalog::catalog_local,
             bootstrap,
             finish_close,
             platform::check_setup,

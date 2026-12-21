@@ -388,8 +388,87 @@ fn mod_action(dir: &Path, i: &Item, download: &Path, remove: bool) -> Result<()>
     Ok(())
 }
 
+// Locally validated builds only. Do not assign a version to an ASI without release metadata.
+fn approved(name: &str) -> Option<&'static str> {
+    match name {
+        "Vise_RPC_V2.asi" => {
+            Some("B42758615C97BFAF7E3F3A76CA23CB4C73CBC0FEDE89AF8DAB19EA335961B460")
+        }
+        "vise-luau.asi" => Some("6607AEE7DB670825B49363A04A9BB8A00C2858A844F25C6E91D1F2D6544DCAED"),
+        "vise-mnk.asi" => Some("6D7583FD1A0A08C03E0DAEC527CE0602C2EFA8E8C0F5BF5330ABE7D695F384FA"),
+        "vise-vfs.asi" => Some("55E9961450505F916E128784D9560AF049788755EEBCCCBAED1DE0C4409EADF7"),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn catalog_local(
+    app: tauri::AppHandle,
+    id: String,
+    file: Option<PathBuf>,
+) -> Reply<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Launcher>();
+        crate::change_mod(&state, || {
+            let _guard = crate::updater::begin_file_transaction()?;
+            let root = root()?;
+            let _lock = crate::instance::lock_install(&root)?;
+            let config =
+                Config::read_saved(&state.base)?.context("Save your game settings first")?;
+            let dir = plugin_dir(&root, &config)?;
+            let hash = approved(&id).context("Manual update required")?;
+            let list = mods::list(&config);
+            ensure!(
+                list.warnings.is_empty()
+                    && !list.mods.iter().any(|m| m.name.eq_ignore_ascii_case(&id)),
+                "Resolve mod conflicts first"
+            );
+            let dest = dir.join(&id);
+            let parked = dir.join(".stg-removed");
+            let existing = mods::scan(&dir, Some("asi"))?
+                .into_iter()
+                .find(|f| f.name.eq_ignore_ascii_case(&id));
+            if let Some(path) = file {
+                ensure!(
+                    existing.is_none() && !parked.join(&id).try_exists()?,
+                    "Existing or disabled mod preserved"
+                );
+                ensure!(
+                    path.is_absolute()
+                        && path
+                            .file_name()
+                            .is_some_and(|s| s.eq_ignore_ascii_case(id.as_str()))
+                        && mods::matches_pin(&path, hash),
+                    "Unrecognised local file. Select the reviewed version."
+                );
+                let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+                let mut bytes = Vec::new();
+                File::open(path)?.take(64 << 20).read_to_end(&mut bytes)?;
+                valid_asi(&bytes)?;
+                tmp.write_all(&bytes)?;
+                tmp.as_file().sync_all()?;
+                ensure!(mods::matches_pin(tmp.path(), hash), "File changed");
+                tmp.persist_noclobber(dest)?;
+                Ok("Verified local plugin installed.".into())
+            } else {
+                ensure!(
+                    existing.is_some_and(|f| f.enabled && !f.conflict)
+                        && mods::matches_pin(&dest, hash),
+                    "Unrecognised, disabled or conflicting mod"
+                );
+                mods::create_dir(&parked)?;
+                mods::rename_new(&dest, &parked.join(&id))?;
+                Ok("Removed from active plugins. Original kept in plugins/.stg-removed.".into())
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[derive(Serialize)]
 pub(crate) struct Installed {
+    local: &'static str,
     name: String,
     version: String,
     status: String,
@@ -422,6 +501,20 @@ pub(crate) async fn catalog_inventory(config: Config) -> Reply<Vec<Installed>> {
                 let mut version = if name == "vise_core.dll" && mods::matches_pin(&path, mods::CORE)
                 {
                     "0.7.1"
+                } else if name == "Kerosene.asi"
+                    && mods::matches_pin(
+                        &path,
+                        "8321B7124935A1C71FE711380E0146CE3C87551AC836508C0FB6C2542573FDA7",
+                    )
+                {
+                    "0.13.5-alpha"
+                } else if name == "ViceHook.dll"
+                    && mods::matches_pin(
+                        &path,
+                        "52D79F182A0486EDDD4FCC830918D12BA18F92AAC5DB484493AF648F5B3D726B",
+                    )
+                {
+                    "0.15.0"
                 } else if found.is_some() || path.is_file() {
                     "Installed · version unknown"
                 } else if name == mods::REC
@@ -458,7 +551,25 @@ pub(crate) async fn catalog_inventory(config: Config) -> Reply<Vec<Installed>> {
                         "Compatibility unknown"
                     };
                 }
+                let local = match approved(name) {
+                    Some(pin)
+                        if allowed
+                            && found.is_some_and(|m| m.enabled && !m.conflict)
+                            && mods::matches_pin(&path, pin) =>
+                    {
+                        "remove"
+                    }
+                    Some(_)
+                        if allowed
+                            && found.is_none()
+                            && !plugins.join(".stg-removed").join(name).exists() =>
+                    {
+                        "install"
+                    }
+                    _ => "",
+                };
                 rows.push(Installed {
+                    local,
                     name: name.into(),
                     version: version.into(),
                     status: status.into(),
@@ -518,7 +629,8 @@ pub(crate) async fn catalog_apply(
                 return Ok("Setup started. Complete installation to restart.".into());
             }
             crate::change_mod(&state, || {
-                let cfg = Config::load(&state.base)?;
+                let cfg =
+                    Config::read_saved(&state.base)?.context("Save your game settings first")?;
                 let dir = plugin_dir(&root, &cfg)?;
                 let list = mods::list(&cfg);
                 ensure!(
@@ -600,6 +712,16 @@ mod tests {
         drop(verified(&p, &fixture())?);
         fs::write(&p, b"abd")?;
         assert!(verified(&p, &fixture()).is_err());
+        Ok(())
+    }
+    #[test]
+    fn catalog_local_pins_cover_only_reviewed_plugins() -> Result<()> {
+        for name in NAMES {
+            hex::<32>(approved(name).context("Missing approved pin")?)?;
+        }
+        for name in ["../bad.asi", "ViceHook.dll", "Kerosene.asi", mods::REC] {
+            assert!(approved(name).is_none());
+        }
         Ok(())
     }
     #[test]

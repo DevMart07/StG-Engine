@@ -1,3 +1,4 @@
+import { open } from '@tauri-apps/plugin-dialog'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { state } from './state'
 import { esc } from './ui'
@@ -6,7 +7,7 @@ import { refreshMods } from './pages/mods'
 import { showLibrary } from './library'
 
 type Item = {id:string, version:string, date:string, notes:string, size:number, sha256:string, dependencies:string[], mods:string}
-type Row = {name:string, version:string, status:string}
+type Row = {local:string, name:string, version:string, status:string}
 type Meter = {received:number, remaining:number, speed:number, eta:number|null, verifying:boolean}
 const descriptions:Record<string,string> = {
  'vise_core.dll':'Required for VISE plugins · requires a matching xinput proxy',
@@ -63,7 +64,7 @@ export function downloads(){
    dialog.querySelectorAll('button').forEach(b=>b.disabled=value && !actions.contains(b))
  }
  function draw(){
-   list.innerHTML=rows.map(r=>`<article><b>${esc(r.name)}</b> · ${esc(r.version)}<small>${esc(descriptions[r.name]||'')} · ${esc(r.status)}</small></article>`).join('')
+   list.innerHTML=rows.map((r,index)=>`<article><b>${esc(r.name)}</b> · ${esc(r.version)}<small>${esc(descriptions[r.name]||'')} · ${esc(r.status)}</small>${r.local ? `<button class="btn" data-do="local" data-index="${index}">${r.local==='remove'?'Remove from plugins':'Install reviewed local ASI'}</button>` : ''}</article>`).join('')
    packages.innerHTML=items.map((i,index)=>{
      const row=rows.find(r=>r.name===i.id)
      const remove=row?.status==='Up to date'
@@ -98,7 +99,15 @@ export function downloads(){
    lock(true)
    try {
      const i=items[Number(button?.dataset.index)]
-     if(op==='check'){
+     if(op==='local'){
+       const row=rows[Number(button?.dataset.index)]
+       const file=row.local==='install'?await open({filters:[{name:'Reviewed plugin',extensions:['asi']}]}):null
+       if(row.local==='install' && !file)return
+       if(!window.confirm((file?'Install ':'Remove from active plugins · ')+row.name+'? Check dependent scripts and mods before continuing.'))return
+       say(await invoke<string>('catalog_local',{id:row.name,file}))
+       await inventory()
+       if(state.tab==='Mods')await refreshMods()
+     }else if(op==='check'){
        items=[];ready.clear();draw();say('Checking signed catalog…')
        const feed=await invoke<{items:Item[]}>('catalog_check',{channel:channel.value})
        items=feed.items;await inventory()
