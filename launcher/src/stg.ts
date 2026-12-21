@@ -7,7 +7,7 @@ import { esc } from './ui'
 import { compactGpuName, formatBytes, settingValue, el } from './render'
 import { renderConsoleProfileControl } from './pages/settings/presets'
 
-export const logo = new URL('../../branding/StG Logo NOBG.png', import.meta.url).href
+export const logo = new URL('../../branding/StG-Clean.png', import.meta.url).href
 export const session = { profile: 'auto', engine: false, observe: false, second: false, audit: false, card: false }
 export function worker() {
   return session.profile === 'auto' ? (state.config.launch.console === 'series-x' ? 'A' : 'B') : session.profile
