@@ -1,5 +1,7 @@
 Unicode true
 !include MUI2.nsh
+!include FileFunc.nsh
+Var Portable
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
@@ -25,6 +27,14 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
+  StrCpy $Portable 0
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/PORTABLE" $1
+  ${IfNot} ${Errors}
+    StrCpy $Portable 1
+  ${EndIf}
+  ClearErrors
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
     MessageBox MB_ICONSTOP "StG needs 64-bit Windows 10 or later."
@@ -53,6 +63,10 @@ Section "StG Engine (required)"
   InitPluginsDir
   !include "${OUT}\files.nsh"
   WriteUninstaller "$PLUGINSDIR\app\Uninstall.exe"
+  ${If} $Portable == 1
+    !insertmacro apply portable
+    Return
+  ${EndIf}
   !insertmacro apply install
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.8A"
@@ -63,17 +77,31 @@ Section "StG Engine (required)"
   SetOutPath "$INSTDIR"
 SectionEnd
 Section "Start menu shortcut"
-  CreateShortcut "$SMPROGRAMS\StG Engine.lnk" "$INSTDIR\vodka-launcher.exe"
+  ${If} $Portable == 0
+    IfFileExists "$SMPROGRAMS\StG Engine.lnk" +3
+    CreateShortcut "$SMPROGRAMS\StG Engine.lnk" "$INSTDIR\vodka-launcher.exe"
+    WriteRegDWORD HKCU "${KEY}" "CreatedMenu" 1
+  ${EndIf}
 SectionEnd
 Section /o "Desktop shortcut"
-  CreateShortcut "$DESKTOP\StG Engine.lnk" "$INSTDIR\vodka-launcher.exe"
+  ${If} $Portable == 0
+    IfFileExists "$DESKTOP\StG Engine.lnk" +3
+    CreateShortcut "$DESKTOP\StG Engine.lnk" "$INSTDIR\vodka-launcher.exe"
+    WriteRegDWORD HKCU "${KEY}" "CreatedDesktop" 1
+  ${EndIf}
 SectionEnd
 Section "Uninstall"
   !insertmacro apply remove
   ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
   ${If} $0 == $INSTDIR
-    Delete "$SMPROGRAMS\StG Engine.lnk"
-    Delete "$DESKTOP\StG Engine.lnk"
+    ReadRegDWORD $1 HKCU "${KEY}" "CreatedMenu"
+    ${If} $1 == 1
+      Delete "$SMPROGRAMS\StG Engine.lnk"
+    ${EndIf}
+    ReadRegDWORD $1 HKCU "${KEY}" "CreatedDesktop"
+    ${If} $1 == 1
+      Delete "$DESKTOP\StG Engine.lnk"
+    ${EndIf}
     DeleteRegKey HKCU "${KEY}"
   ${EndIf}
 SectionEnd

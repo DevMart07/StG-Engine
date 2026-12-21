@@ -8,10 +8,21 @@ $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
+Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
+StG Engine 0.1.0-dev.8A • private development build $BuildId
+Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
+GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
+For matching source and build instructions contact the distributor of this copy.
+No game content, third-party VISE loader, PresentMon or commercial drivers included.
+Do not redistribute this preview without matching source and a complete rights review.
+"@
 $files=[ordered]@{
     'vodka.exe'="$runtime\vodka.exe"
     'vodka-launcher.exe'="$Build\launcher\release\larp-launcher.exe"
     'LICENSE'="$root\LICENSE"
+    'licenses\libdeflate-COPYING.txt'="$root\third-party\libdeflate-1.27\COPYING"
+    'licenses\opus-COPYING.txt'="$root\third-party\opus-1.5.2\COPYING"
+    'licenses\StG-Source.txt'="$Out\StG-Source.txt"
     'licenses\Archivo-OFL.txt'="$root\crates\larp-overlay\assets\OFL.txt"
     'licenses\D3D12MA-LICENSE.txt'="$root\crates\larp-gpu\d3d12ma\LICENSE.txt"
     'licenses\D3D12MA-NOTICES.txt'="$root\crates\larp-gpu\d3d12ma\NOTICES.txt"

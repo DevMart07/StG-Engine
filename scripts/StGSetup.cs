@@ -111,7 +111,11 @@ static class StGSetup {
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
-        if (File.Exists(marker) ? File.ReadAllText(marker) != owner :
+        // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
+        string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
+        bool upgrade = !remove && installed == "StG Engine 0.1.0-dev.8A" && installed != owner;
+        if (upgrade && Directory.Exists(journal)) throw new IOException("Run the previous setup to finish recovery first.");
+        if (installed != null ? installed != owner && !upgrade :
             remove || (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any()))
             throw new IOException("Use an empty folder or the same StG setup installation.");
         string[] lines;
@@ -139,6 +143,8 @@ static class StGSetup {
         if (mode == "install") {
             Require("Visual C++ x64", VisualCpp, "https://aka.ms/vc14/vc_redist.x64.exe", "/install /passive /norestart");
             Require("WebView2", WebView, "https://go.microsoft.com/fwlink/p/?LinkId=2124703", "/silent /install");
+        } else if (mode == "portable") {
+            if (!VisualCpp() || !WebView()) throw new IOException("Portable setup requires Visual C++ x64 and WebView2.");
         } else if (!remove) throw new IOException("Unknown operation.");
         Directory.CreateDirectory(root);
         if (!File.Exists(marker)) File.WriteAllText(marker, owner);
@@ -175,6 +181,7 @@ static class StGSetup {
                 else if (!remove) File.WriteAllText(slot+".add", "");
                 if (!remove) File.Move(slot+".new", dest);
             }
+            if (upgrade) File.WriteAllText(marker, owner);
             File.WriteAllText(done, "");
         } finally { recover(); }
         if (remove) {
