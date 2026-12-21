@@ -107,14 +107,16 @@ static class StGSetup {
         string src = AppDomain.CurrentDomain.BaseDirectory;
         string marker = Path.Combine(root, ".stg-owner");
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.8A";
+        const string owner = "StG Engine 0.1.0-dev.8B";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
         bool upgrade = !remove && installed == "StG Engine 0.1.0-dev.8A" && installed != owner;
-        if (upgrade && Directory.Exists(journal)) throw new IOException("Run the previous setup to finish recovery first.");
+        // A numbered rollback slot only has meaning for one ordered payload.
+        string stamp = Path.Combine(journal, "payload-id");
+        Safe(stamp);
         if (installed != null ? installed != owner && !upgrade :
             remove || (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any()))
             throw new IOException("Use an empty folder or the same StG setup installation.");
@@ -123,6 +125,13 @@ static class StGSetup {
             lines = r.ReadToEnd().Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries);
         var files = lines.ToDictionary(line => line.Substring(65), line => line.Substring(0,64));
         files.Add("Uninstall.exe", null);
+        string payloadId;
+        using (var sha = SHA256.Create())
+            payloadId = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(
+                String.Join("\n", files.Keys.OrderBy(n => n, StringComparer.Ordinal)))));
+        if (Directory.Exists(journal) && Directory.EnumerateFileSystemEntries(journal).Any()
+            && (!File.Exists(stamp) || File.ReadAllText(stamp) != payloadId))
+            throw new IOException("Run the matching earlier setup to finish recovery first.");
         long bytes = 0;
         foreach (var item in files) {
             var path = Path.Combine(root, item.Key);
@@ -163,12 +172,23 @@ static class StGSetup {
                 } else if (rollback && File.Exists(slot+".add")) File.Delete(dest);
                 File.Delete(slot); File.Delete(slot+".new"); File.Delete(slot+".add");
             }
+            // Commit ownership only after all payload slots have committed. If
+            // interrupted here, the old marker and done file allow a safe retry.
+            string next = Path.Combine(journal, "owner.new");
+            Safe(next);
+            if (!rollback && upgrade) {
+                File.WriteAllText(next, owner);
+                File.Replace(next, marker, null);
+            }
+            File.Delete(next);
             File.Delete(done);
+            File.Delete(stamp);
             Directory.Delete(journal);
         };
         if (Directory.Exists(journal)) recover();
         Directory.CreateDirectory(journal);
         try {
+            File.WriteAllText(stamp, payloadId);
             for (int i = 0; i < names.Length; i++) {
                 string name = names[i], dest = Path.Combine(root, name), slot = Path.Combine(journal, i.ToString());
                 if (remove && files[name] != null && File.Exists(dest) && Hash(dest) != files[name]) continue;
@@ -181,7 +201,6 @@ static class StGSetup {
                 else if (!remove) File.WriteAllText(slot+".add", "");
                 if (!remove) File.Move(slot+".new", dest);
             }
-            if (upgrade) File.WriteAllText(marker, owner);
             File.WriteAllText(done, "");
         } finally { recover(); }
         if (remove) {
