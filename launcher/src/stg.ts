@@ -22,7 +22,7 @@ function workers() {
 export function home() {
   return `<section class="stg-home">
     <div class="stg-hero">
-      <div class="stg-scene" aria-hidden="true"></div>
+      <div class="stg-scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <img src="${logo}" alt="StG" draggable="false">
 
       <div class="stg-emblem">ENGINE</div>
@@ -82,6 +82,7 @@ export function tools() {
       <div class="stg-routes">
         <button class="btn" data-stg-tool="Game">Open Game Folder</button>
         <button class="btn" data-stg-tool="Saves">Open Saves Folder</button>
+        <button class="btn" type="button" data-music>Local music</button>
         <button class="btn" data-downloads>Downloads and updates</button>
         <button class="btn" data-stg-tool="Mods">Open Mods Folder</button>
         <button class="btn" data-tab="System">View System Information</button>
