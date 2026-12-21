@@ -213,3 +213,25 @@
 .stg-downloads select {background:var(--surface);color:var(--fg);border:1px solid var(--border);padding:8px;border-radius:8px}
 .stg-downloads #signed-packages article {margin-bottom:14px}
 .stg-downloads #signed-packages button {margin-bottom:6px}
+
+/* Only the two artwork layers change. A single foreground owns text and logo. */
+.stg-scene,.stg-scene::before,.stg-scene::after {position:absolute;inset:0;pointer-events:none}
+.stg-scene {z-index:-1;background:center 52% / cover url('./harbour.svg?no-inline')}
+.stg-scene::before {content:"";background:center 52% / cover url('./afterhours.svg?no-inline');animation:stg-dusk 60s linear infinite}
+.stg-scene::after {content:"";background:linear-gradient(180deg,#050922bb,transparent 35%,#05081bae 82%,#050716ed),radial-gradient(ellipse 42% 100% at center,#040619ed 18%,#050a1d99 57%,transparent)}
+@keyframes stg-dusk {0%,48%,100% {opacity:0} 50%,98% {opacity:1}}
+.stg-running .stg-scene::before,.stg-hidden .stg-scene::before {animation-play-state:paused}
+.stg-hero img {filter:drop-shadow(0 0 3px #8ce2ff) drop-shadow(0 9px 16px #020415)}
+.stg-hero .stg-version,.stg-hero .stg-hardware {background:#060d20d9;color:#edf6ff;padding:3px 9px;border-radius:6px;max-width:28%;text-align:right}
+.stg-shortcuts {display:flex;align-items:center;margin-right:14px;gap:14px}
+.stg-shortcuts button {font:600 12px/22px var(--font-sans);background:transparent;color:var(--fg);border:0;cursor:pointer}
+.stg-shortcuts button:hover {color:var(--accent);text-decoration:underline}
+.top .brand .brand-mark {filter:drop-shadow(0 0 2px #39caff)}
+.verdict small {display:block;max-width:62ch;color:var(--fg-subtle);font-size:12px;line-height:1.35}
+@media (prefers-reduced-motion:no-preference) {
+  .stg-library[open],.stg-shortcuts button,.btn {transition:background-color .14s,color .14s,transform .12s}
+  .stg-library[open],#pane > section,.notice {animation:stg-appear .14s ease-out}
+  .stg-shortcuts button:active,.btn:enabled:active {transform:translateY(1px)}
+}
+@keyframes stg-appear {from {opacity:.5;transform:translateY(2px)}}
+@media (prefers-reduced-motion:reduce) {.stg-scene::before {animation:none;opacity:0}}

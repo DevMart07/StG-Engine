@@ -218,6 +218,7 @@ export function launchNotices(): string {
         <button type="button" class="btn sm ghost" data-action="dismiss-shader-result">${tx('Dismiss')}</button>
       </div>
       <div class="shader-drawer" id="shader-drawer" aria-label="${tx('Shader preparation')}" hidden>
+        <small>Ready includes reused pipelines. Changed shaders can need a one-time rebuild.</small>
         <div class="shader-drawer-top">
           <img width="66" src="${logo}" alt="StG"><div class="shader-drawer-title">
             <span class="shader-drawer-msg" id="shader-msg">${tx('Starting…')}</span>

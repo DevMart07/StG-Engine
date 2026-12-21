@@ -200,6 +200,7 @@ function updateSystemBadge(): void {
 }
 
 function updateChrome(): void {
+  document.documentElement.classList.toggle('stg-running', !!state.process?.active)
   const profileSelect = el<HTMLSelectElement>('play-profile')
   const profileControls = el<HTMLFieldSetElement>('profile-controls')
   if (profileSelect) profileSelect.disabled = profileEditBlocked()
@@ -983,10 +984,17 @@ function mountShell(): void {
   listenForClose()
   window.addEventListener('resize', fitShell)
   void document.fonts.ready.then(fitShell)
+  const visibility = () => document.documentElement.classList.toggle('stg-hidden', document.hidden)
+  document.addEventListener('visibilitychange', visibility)
+  visibility()
   const brandMark = `<img class="brand-mark" src="${logo}" alt="StG" draggable="false">`
   app.innerHTML = `
     <div class="app-frame" id="app-frame">
       <div class="titlebar" data-tauri-drag-region>
+        <div class="stg-shortcuts">
+          <button type="button" data-library>Game Library</button>
+          <button type="button" data-jump-settings="version">About &amp; Credits</button>
+        </div>
         <div class="win-controls" role="group" aria-label="${tx('Window controls')}">
           <button type="button" class="win-btn" data-action="win-min" title="${tx('Minimize')}" aria-label="${tx('Minimize window')}">${icons.winMin}</button>
           <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="${tx('Maximize')}" aria-label="${tx('Maximize window')}">${icons.winMax}</button>
@@ -995,7 +1003,7 @@ function mountShell(): void {
       </div>
 
       <header class="top" data-tauri-drag-region>
-        <div class="brand" data-tauri-drag-region title="StG Engine 0.1.0-dev.8B">${brandMark}<b data-tauri-drag-region>ENGINE</b></div>
+        <div class="brand" data-tauri-drag-region title="StG Engine 0.1.0-dev.8C">${brandMark}<b data-tauri-drag-region>ENGINE</b></div>
         <nav class="nav" role="tablist" aria-label="${tx('Primary views')}">
           <span class="slab"></span>
           ${primary.map(id => `<button class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="pane"
