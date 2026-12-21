@@ -77,6 +77,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
       ${row(t('Native mods'), { kind: 'native' }, !disabled, list.noMods ? 'LARP_NO_MODS=1' : '', list.noMods)}
     </div>
     <div class="page-cols"><div class="page-main mod-list">
+    <button class="btn" data-downloads>Component versions and updates</button>
     ${busy ? `<p class="callout" role="status">${esc(t('Stop the current operation before changing mods.'))}</p>` : ''}
     ${list.warnings.length ? `<details class="mod-warning"><summary>${esc(t('Check your mod folders.'))}</summary>
       ${list.warnings.map(warning => `<bdi class="mod-path">${esc(warning)}</bdi>`).join('')}</details>` : ''}

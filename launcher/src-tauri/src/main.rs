@@ -23,6 +23,8 @@ mod stg;
 mod library;
 #[cfg(windows)]
 mod transfer;
+#[cfg(windows)]
+mod catalog;
 mod updater;
 mod window_state;
 
@@ -1026,6 +1028,16 @@ fn main() {
             library::library_package,
             #[cfg(windows)]
             library::library_cancel,
+            #[cfg(windows)]
+            catalog::catalog_check,
+            #[cfg(windows)]
+            catalog::catalog_control,
+            #[cfg(windows)]
+            catalog::catalog_fetch,
+            #[cfg(windows)]
+            catalog::catalog_apply,
+            #[cfg(windows)]
+            catalog::catalog_inventory,
             bootstrap,
             finish_close,
             platform::check_setup,

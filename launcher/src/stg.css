@@ -207,3 +207,9 @@
 .stg-library [hidden] {display:none!important}
 .stg-library progress {width:100%;margin-bottom:14px}
 .stg-library progress::-webkit-progress-value {background:var(--beam)}
+.stg-downloads {width:min(670px,94vw)}
+.stg-downloads article {border-top:1px solid var(--border);padding:12px 0 0;overflow-wrap:anywhere}
+.stg-downloads output {display:block;white-space:pre-line;overflow-wrap:anywhere;margin:12px 0;color:var(--fg)}
+.stg-downloads select {background:var(--surface);color:var(--fg);border:1px solid var(--border);padding:8px;border-radius:8px}
+.stg-downloads #signed-packages article {margin-bottom:14px}
+.stg-downloads #signed-packages button {margin-bottom:6px}

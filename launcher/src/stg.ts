@@ -81,6 +81,7 @@ export function tools() {
       <div class="stg-routes">
         <button class="btn" data-stg-tool="Game">Open Game Folder</button>
         <button class="btn" data-stg-tool="Saves">Open Saves Folder</button>
+        <button class="btn" data-downloads>Downloads and updates</button>
         <button class="btn" data-stg-tool="Mods">Open Mods Folder</button>
         <button class="btn" data-tab="System">View System Information</button>
       </div>

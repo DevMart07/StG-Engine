@@ -319,7 +319,7 @@ fn native_kind(name: &str) -> Option<&'static str> {
 
 /// VISE accepts a .disabled subdirectory as well as locally parked .off files.
 /// A single logical name with multiple copies has no unambiguous toggle.
-fn scan(dir: &Path, vise_ext: Option<&str>) -> Result<Vec<ViseItem>> {
+pub(crate) fn scan(dir: &Path, vise_ext: Option<&str>) -> Result<Vec<ViseItem>> {
     let mut items = Vec::new();
     let mut counts = HashMap::new();
     for parked in [false, true] {
@@ -536,7 +536,7 @@ fn verify_proxy(dir: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn proxy(dir: &Path) -> Result<PathBuf> {
+pub(crate) fn proxy(dir: &Path) -> Result<PathBuf> {
     let mut found = None;
     for name in [PROXY, PROXY_OFF, PROXY_DISABLED] {
         let path = dir.join(name);
@@ -553,15 +553,15 @@ fn proxy(dir: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn vise_root(config: &Config) -> Result<Option<&Path>> {
+pub(crate) fn vise_root(config: &Config) -> Result<Option<&Path>> {
     let dir = runner(config)?;
     Ok(metadata(&dir.join("vise_core.dll"))?
         .filter(|m| m.is_file())
         .map(|_| dir))
 }
 
-struct ViseConfig {
-    plugins: PathBuf,
+pub(crate) struct ViseConfig {
+    pub(crate) plugins: PathBuf,
     scripts: PathBuf,
     watch: bool,
 }
@@ -589,7 +589,7 @@ fn relative_dir(root: &Path, value: &str) -> Result<PathBuf> {
 
 // Mirror the relevant core_config.cpp keys, BOM, case and inline comment rules.
 // An unsafe override must never silently redirect a toggle to the default folder.
-fn vise_config(dir: &Path) -> Result<ViseConfig> {
+pub(crate) fn vise_config(dir: &Path) -> Result<ViseConfig> {
     let bytes = read_optional(&dir.join("vise.ini"), 256 * 1024)?.unwrap_or_default();
     let ini = std::str::from_utf8(&bytes).context("vise.ini is not UTF-8")?;
     ensure!(!ini.contains('\0'), "Invalid NUL in vise.ini");
@@ -682,7 +682,7 @@ pub fn list(config: &Config) -> ModList {
     }
 }
 
-fn create_dir(dir: &Path) -> Result<()> {
+pub(crate) fn create_dir(dir: &Path) -> Result<()> {
     if check_dir(dir)? {
         return Ok(());
     }

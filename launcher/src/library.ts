@@ -7,7 +7,7 @@ import { changePath } from './paths'
 type Review = { destination: string, bytes: number, files: number, free: number }
 type Plan = { path: string, parent: string, review: Review }
 
-export function showLibrary() {
+export function showLibrary(verifiedPackage?:string) {
   if (document.querySelector('.stg-library')) return
   const dialog = document.createElement('dialog')
   dialog.className = 'stg-library'
@@ -62,7 +62,7 @@ export function showLibrary() {
       if (op === 'zip' || op === 'install') {
         const channel = new Channel<number>()
         if (op === 'zip') {
-          const archive = await open({filters:[{name:'Game package',extensions:['zip']}]})
+          const archive = verifiedPackage || await open({filters:[{name:'Game package',extensions:['zip']}]})
           if (!archive) return
           const parent = await open({directory:true})
           if (!parent) return
@@ -102,4 +102,5 @@ export function showLibrary() {
     } finally { busy = false; progress.hidden = true; sync() }
   }
   dialog.showModal()
+  if (verifiedPackage && !state.process?.active) button('zip').click()
 }

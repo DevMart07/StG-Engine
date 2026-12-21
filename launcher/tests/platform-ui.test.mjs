@@ -65,6 +65,7 @@ test('StG does not check or offer upstream releases on either platform policy', 
   for (const mode of ['manual', 'automatic']) {
     s.boot.platform.updateMode = mode
     assert.match(s.updateMenu(), /Online StG updates are not configured/)
+    assert.match(s.updateMenu(), /data-downloads/)
     assert.doesNotMatch(s.updateMenu(), /data-link="releases"|previous-versions|check-update/)
     await s.checkForUpdates(false)
     await s.checkForUpdates(true)

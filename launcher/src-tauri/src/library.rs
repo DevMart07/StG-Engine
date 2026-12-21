@@ -93,7 +93,16 @@ fn package(
         !dest.try_exists()?,
         "StG Game already exists here. Locate it or choose another folder."
     );
-    let input = File::options().read(true).share_mode(1).open(path)?;
+    let input = if path.extension().is_some_and(|ext| ext == "verified") {
+        crate::catalog::game_package(path)?
+    } else {
+        ensure!(
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip")),
+            "Select a ZIP package"
+        );
+        File::options().read(true).share_mode(1).open(path)?
+    };
     let mut zip = zip::ZipArchive::new(input).context("Choose a valid ZIP or ZIP64 package")?;
     ensure!((1..=100_000).contains(&zip.len()), "Invalid package size");
     let mut names = HashSet::new();

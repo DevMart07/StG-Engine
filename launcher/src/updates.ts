@@ -35,7 +35,8 @@ function updateMenu(): string {
   if (state.stgProtected) return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"></button>
     <div class="action-menu" popover id="update-menu" role="group" aria-label="StG release">
       <p><strong>StG Engine 0.1.0-dev.8A</strong></p>
-      <p>Online StG updates are not configured. Your installed version stays in place.</p>
+      <p>Online StG updates are not configured.</p>
+      <button class="btn" data-downloads>Downloads and updates</button>
     </div>`
   return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"
       aria-label="StG Engine 0.1.0-dev.8A · ${tx('VODKA version')}"></button>
@@ -74,7 +75,7 @@ function drawUpdateUi(): void {
   if (state.stgProtected) {
     const rail = el('rail-update-btn')
     if (rail && !rail.firstElementChild) {
-      rail.innerHTML = '<bdi class="rail-update-ver">0.1.0-dev.8A</bdi><span class="rail-update-label">Release details</span>'
+      rail.innerHTML = '<bdi class="rail-update-ver">0.1.0-dev.8A</bdi><span class="rail-update-label">Downloads</span>'
       rail.title = 'StG Engine release details'
     }
     return
