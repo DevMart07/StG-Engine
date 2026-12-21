@@ -64,11 +64,11 @@ fn lead(c: &mut Canvas, t: &Theme, view: &SettingsView) {
         let unit = TextStyle::new(Face::ItalicBold, 14.0);
         let number = TextStyle::new(Face::ItalicBlack, 32.0);
         let y = baseline(middle, number);
-        let unit_x = LEAD.right() - measure("FPS", unit);
+        let unit_x = LEAD.right() - measure("engine FPS", unit);
         let digits = format!("{fps:.0}");
         let x = unit_x - 6.0 - measure(&digits, number);
         c.text(Point::new(x, y), &digits, number, t.fg);
-        c.text(Point::new(unit_x, y), "FPS", unit, t.muted);
+        c.text(Point::new(unit_x, y), "engine FPS", unit, t.muted);
         width = x - EDGE - 16.0;
     }
     if let Some(limit) = &view.limiter {

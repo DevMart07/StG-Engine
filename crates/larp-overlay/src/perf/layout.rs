@@ -35,7 +35,7 @@ pub(super) struct Layout<'a> {
 
 pub(super) enum Block<'a> {
     Header(&'a str),
-    Rate { displayed: f32, real: Option<f32> },
+    Rate { engine: f32, output: Option<f32> },
     Resolution(Option<([u32; 2], [u32; 2])>, Option<&'a FrameGeneration>),
     Graph(&'a PerfView),
     Lows(Lows),
@@ -53,8 +53,8 @@ impl<'a> Layout<'a> {
         let mut layout = Self { size: Size::new(width, 0.0), blocks: Vec::with_capacity(20) };
         layout.push(12.0, ROW, Block::Header(&view.version));
         let fg = view.frame_generation.as_ref();
-        if let Some(displayed) = fg.map(|f| f.fps).or(view.fps) {
-            layout.push(8.0, 40.0, Block::Rate { displayed, real: fg.and(view.fps) });
+        if let Some(engine) = view.fps {
+            layout.push(8.0, 40.0, Block::Rate { engine, output: fg.map(|f| f.fps) });
         }
         if view.render.is_some() || fg.is_some() {
             layout.push(9.0, ROW, Block::Resolution(view.render, fg));
@@ -215,6 +215,22 @@ fn percent(value: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_output_never_supplies_the_engine_rate() {
+        let rates = |view: &PerfView| {
+            Layout::new(view).blocks.into_iter().find_map(|(_, block)| match block {
+                Block::Rate { engine, output } => Some((engine, output)),
+                _ => None,
+            })
+        };
+        let mut view = PerfView { fps: Some(19.0), ..PerfView::default() };
+        assert_eq!(rates(&view), Some((19.0, None)));
+        view.frame_generation = Some(FrameGeneration { backend: "DLSS".into(), ratio: 1.94, fps: 37.0 });
+        assert_eq!(rates(&view), Some((19.0, Some(37.0))));
+        view.fps = None;
+        assert_eq!(rates(&view), None);
+    }
 
     #[test]
     fn memory_legend_keeps_long_names_and_bar_order() {

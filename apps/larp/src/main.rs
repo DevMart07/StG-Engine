@@ -4,6 +4,7 @@
 //! the user's cache directory (outside the repository).
 
 mod agility;
+mod batch_contexts;
 mod census;
 mod copyback;
 mod evidence;
@@ -290,7 +291,7 @@ enum Console {
 fn main() -> Result<()> {
     #[cfg(windows)]
     tune_allocator();
-    larp_gpu::overlay::set_version("0.1.0-dev.8A");
+    larp_gpu::overlay::set_version("0.1.0-dev.8B");
     larp_core::logging::init();
     struct LogFlushGuard;
     impl Drop for LogFlushGuard {

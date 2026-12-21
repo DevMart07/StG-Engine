@@ -16,7 +16,7 @@ impl Layout<'_> {
                     let version = fit(version, VALUE, r.right() - end - 10.0);
                     right(&mut canvas, r.right(), y, &version, VALUE, t.muted);
                 }
-                Block::Rate { displayed, real } => rate(&mut canvas, t, r, displayed, real),
+                Block::Rate { engine, output } => rate(&mut canvas, t, r, engine, output),
                 Block::Resolution(render, fg) => resolution(&mut canvas, t, r, render, fg),
                 Block::Graph(view) => graph::draw(&mut canvas, t, r, view),
                 Block::Lows(lows) => trio(&mut canvas, t, r, lows),
@@ -67,28 +67,29 @@ pub(super) fn right(c: &mut Canvas, x: f32, y: f32, text: &str, style: TextStyle
     start
 }
 
-fn rate(c: &mut Canvas, t: &Theme, r: Rect, displayed: f32, real: Option<f32>) {
+fn rate(c: &mut Canvas, t: &Theme, r: Rect, engine: f32, output: Option<f32>) {
     let units = TextStyle::new(Face::ItalicBold, 16.0);
     let number = TextStyle::new(Face::Bold, 22.0);
     let label = TextStyle::new(Face::Bold, 13.5);
     let digits = |fps: f32| format!("{:.0}", fps.clamp(0.0, 9999.0));
-    let real = real.map(digits);
+    let real = output.map(|_| digits(engine));
+    let primary = if output.is_some() { "Output FPS" } else { "Engine FPS" };
     let side = real.as_ref().map_or(0.0, |value| {
-        measure(value, number) + 5.0 + measure("real FPS", label)
+        measure(value, number) + 5.0 + measure("engine FPS", label)
     });
-    let available = r.width - 8.0 - side.max(measure("FPS", units));
-    let displayed = digits(displayed);
+    let available = r.width - 8.0 - side.max(measure(primary, units));
+    let displayed = digits(output.unwrap_or(engine));
     let mut style = TextStyle::new(Face::ItalicBlack, 50.0);
     style.size *= (available / measure(&displayed, style)).min(1.0);
     let x = left(c, r.x, r.center().y - 0.5, &displayed, style, t.fg) + 8.0;
     if let Some(value) = real {
-        left(c, x, r.y + 8.5, "FPS", units, t.muted);
+        left(c, x, r.y + 8.5, primary, units, t.muted);
         // Both runs share the baseline of the lower line in the mock.
         let base = r.bottom() - 6.0;
         let advance = c.text(Point::new(x, base), &value, number, t.fg);
-        c.text(Point::new(x + advance + 5.0, base), "real FPS", label, t.muted);
+        c.text(Point::new(x + advance + 5.0, base), "engine FPS", label, t.muted);
     } else {
-        left(c, x, r.bottom() - 10.0, "FPS", units, t.muted);
+        left(c, x, r.bottom() - 10.0, primary, units, t.muted);
     }
 }
 
