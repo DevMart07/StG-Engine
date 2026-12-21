@@ -59,6 +59,7 @@ export interface LaunchOptions {
   gameLanguage: string
   ultrawide: boolean
   disableNativeMods: boolean
+  noLetterbox: boolean
   allowTearing: boolean
   vsync: boolean
   asyncCompute: boolean
@@ -117,6 +118,7 @@ export interface PlatformFacts {
 
 export interface Config {
   linux?: LinuxOptions
+  rainFixDefaultV090: boolean
   rememberWindowState: boolean
   paths: Paths
   launch: LaunchOptions
@@ -254,6 +256,8 @@ export interface Bindings {
   keyboardDriving: boolean
   vehicleAutoCenter: AutoCenterMode
   nativeActions: boolean
+  aircraftBumperYaw: boolean
+  aircraftTenkeyless: boolean
   autoPadLayout: boolean
   wheelWeaponSwitch: boolean
   sprintMode: SprintMode

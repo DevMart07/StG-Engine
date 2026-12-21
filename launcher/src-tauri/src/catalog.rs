@@ -18,7 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, ipc::Channel};
-const VERSION: &str = "0.1.0-dev.8A";
+const VERSION: &str = "0.1.0-dev.8B";
 const NAMES: &[&str] = &[
     "vise-luau.asi",
     "vise-mnk.asi",
@@ -153,16 +153,19 @@ fn load(channel: &str) -> Result<Feed> {
 }
 
 fn compatible(item: &Item) -> Result<()> {
+    compatible_with(item, VERSION)
+}
+fn compatible_with(item: &Item, installed: &str) -> Result<()> {
     ensure!(
         item.architecture == "windows-x64"
             && item.runtime == "0.8.1"
             && item.game == "1.0.2.1"
-            && Version::parse(&item.minimum)? <= Version::parse(VERSION)?,
+            && Version::parse(&item.minimum)? <= Version::parse(installed)?,
         "Incompatible update"
     );
     match item.id.as_str() {
         "engine" => ensure!(
-            Version::parse(&item.version)? > Version::parse(VERSION)?
+            Version::parse(&item.version)? > Version::parse(installed)?
                 && item.dependencies.is_empty()
                 && item.mods == "preserve"
                 && item.size <= 1 << 30,
@@ -175,7 +178,7 @@ fn compatible(item: &Item) -> Result<()> {
         id => ensure!(
             NAMES.contains(&id)
                 && item.abi == "1.8"
-                && item.mods == VERSION
+                && item.mods == installed
                 && item.dependencies == ["vise-core-0.7.1", "vise-xinput"]
                 && item.size < 64 << 20,
             "Incompatible mod requirements"
@@ -677,6 +680,30 @@ mod tests {
             abi: "".into(),
             previous: None,
         }
+    }
+    #[test]
+    #[ignore = "requires the packaged release in STG_FIXTURE_SETUP"]
+    fn owned_setup_transition() -> Result<()> {
+        let path = PathBuf::from(std::env::var("STG_FIXTURE_SETUP")?);
+        let mut item = fixture();
+        item.minimum = "0.1.0-dev.8A".into();
+        item.version = VERSION.into();
+        item.size = fs::metadata(&path)?.len();
+        item.sha256 = format!("{:x}", Sha256::digest(fs::read(&path)?));
+        let random = ring::rand::SystemRandom::new();
+        let key = Ed25519KeyPair::from_pkcs8(Ed25519KeyPair::generate_pkcs8(&random).unwrap().as_ref()).unwrap();
+        let payload = serde_json::to_string(&Feed {
+            schema: 1, channel: "development".into(), expires: now()? + 600, items: vec![item]
+        })?;
+        let signature = key.sign(payload.as_bytes()).as_ref().iter()
+            .map(|b| format!("{b:02x}")).collect::<String>();
+        let envelope = serde_json::json!({"payload":payload,"signature":signature}).to_string();
+        let feed = verify(envelope.as_bytes(), key.public_key().as_ref(), "development", "https://fixture.invalid")?;
+        let selected = &feed.items[0];
+        compatible_with(selected, "0.1.0-dev.8A")?;
+        assert!(compatible(selected).is_err());
+        drop(verified(&path, selected)?);
+        Ok(())
     }
     #[test]
     fn catalog_signed_local_release() -> Result<()> {

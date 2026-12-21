@@ -26,7 +26,7 @@ export function downloads(){
  dialog.className='stg-library stg-downloads'
  dialog.setAttribute('aria-label','Downloads and updates')
  dialog.innerHTML=`<header><h2>Downloads</h2><button class="btn" data-do="close">Close</button></header>
- <strong>StG Engine · 0.1.0-dev.8A</strong>
+ <strong>StG Engine · 0.1.0-dev.8B</strong>
  <p>Installed version · Updates are applied only after your review.</p>
  <div><select aria-label="Release channel"><option value="stable">Stable</option><option value="development">Development</option><option value="experimental">Experimental</option></select>
  <button class="btn" data-do="check">Check for updates</button>
