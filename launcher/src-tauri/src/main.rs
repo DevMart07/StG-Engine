@@ -738,6 +738,11 @@ async fn install_update(
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
+    ("credit-vodka", "https://github.com/skuza-oss/vodka"),
+    ("credit-vise", "https://github.com/letilav0/VISE"),
+    ("credit-kerosene", "https://github.com/ACDevkit/Kerosene"),
+    ("credit-shadder", "https://github.com/shadder6/SHADDER"),
+    ("credit-lmb", "https://github.com/larp-more-better/larp-more-better"),
     ("sdk-license", "https://learn.microsoft.com/legal/windows-sdk/license"),
     ("releases", "https://github.com/skuza-oss/vodka/releases"),
     ("report-issue", diagnostics::ISSUE_URL),

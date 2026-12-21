@@ -139,10 +139,17 @@ export function renderSection(section: Section, filtering: boolean): string {
         (state.boot?.platform?.runnerChoices.length ? renderPins() : '')
     case 'version':
       return filtering ? '' : `<div class="version-view">
-        <img width="108" src="${new URL('../../../../branding/StG Logo NOBG.png', import.meta.url).href}" alt="StG"><h2>About &amp; Credits</h2>
+        <img width="108" src="/stg-small.png" alt="StG"><h2>About &amp; Credits</h2>
         <p><strong>StG Engine 0.1.0-dev.8D</strong> · Build ${esc(state.boot.stgBuild ?? 'development')}<br>
         Independently maintained by the StG community.</p>
-        <p>Engine foundation · VODKA ${esc(state.boot.appVersion)} by AMER and upstream contributors. Thanks to the VISE, ViceHook, Kerosene, RPC and Achievements developers.</p>
+        <div class="stg-credits">
+          <button type="button" class="btn sm" data-action="open-link" data-link="credit-vodka">VODKA — SKUZA &amp; contributors</button>
+          <button type="button" class="btn sm" data-action="open-link" data-link="credit-vise">VISE · letilav0 &amp; contributors</button>
+          <button type="button" class="btn sm" data-action="open-link" data-link="credit-kerosene">Kerosene · ACDevkit &amp; contributors</button>
+          <button type="button" class="btn sm" data-action="open-link" data-link="credit-shadder">SHADDER · shadder6 &amp; contributors</button>
+          <button type="button" class="btn sm" data-action="open-link" data-link="credit-lmb">Larp More Better · Research reference only</button>
+        </div>
+        <p>Built on VODKA. SHADDER inspired launcher and local music features. Thanks to the ViceHook, RPC and Achievements developers.</p>
         <p>GNU GPL version 3 or later, without warranty. See LICENSE. Corresponding source includes the matching StG revision and build scripts. Request it from the distributor of your copy.</p>
         <p>Third-party notices include libdeflate (MIT), Opus (BSD-style) and overlay fonts (SIL Open Font License). See third-party and crates/larp-overlay/assets/OFL.txt in the source. Mods retain their own licences.</p>
       </div>`
