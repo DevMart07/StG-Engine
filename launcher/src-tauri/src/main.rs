@@ -21,6 +21,8 @@ mod shortcut;
 mod stg;
 #[cfg(windows)]
 mod library;
+#[cfg(windows)]
+mod transfer;
 mod updater;
 mod window_state;
 
