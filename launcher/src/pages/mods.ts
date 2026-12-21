@@ -17,6 +17,10 @@ async function refreshMods(): Promise<void> {
   const extra = state.config.paths.modsDir
   try {
     const next = await invoke<ModList>('list_mods', { config: state.config })
+    if (id !== state.modsRequest) return
+    try {
+      next.components = await invoke<ModList['components']>('catalog_inventory', { config: state.config })
+    } catch (error) { next.componentError = 'Component check unavailable · ' + String(error) }
     if (id !== state.modsRequest || root !== state.config.paths.larpExe || extra !== state.config.paths.modsDir) return
     state.mods = next
     if (state.tab === 'Mods') views.renderPane()

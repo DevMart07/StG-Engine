@@ -18,7 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, ipc::Channel};
-const VERSION: &str = "0.1.0-dev.8B";
+const VERSION: &str = "0.1.0-dev.8C";
 const NAMES: &[&str] = &[
     "vise-luau.asi",
     "vise-mnk.asi",
@@ -484,8 +484,22 @@ pub(crate) async fn catalog_inventory(config: Config) -> Reply<Vec<Installed>> {
             let plugins = mods::vise_config(&root)?.plugins;
             let allowed = plugin_dir(&root, &config).is_ok();
             let scan = mods::scan(&plugins, Some("asi"))?;
-            let feed = FEED.lock().unwrap();
+            let snapshot = FEED.lock().unwrap().clone();
+            let time = now()?;
+            let feed = snapshot.filter(|f| f.expires > time);
             let mut rows = Vec::new();
+            if let Some(i) = feed.as_ref().and_then(|f| f.items.iter().find(|i| i.id == "engine")) {
+                let status = if compatible(i).is_err() {
+                    "No compatible upgrade"
+                } else if fs::read_to_string(root.join(".stg-owner")).ok() != Some(format!("StG Engine {VERSION}")) {
+                    "Manual update required for this development installation"
+                } else {
+                    "Compatible update available"
+                };
+                rows.push(Installed {
+                    local: "", name: i.id.clone(), version: VERSION.into(), status: status.into(),
+                });
+            }
             for name in NAMES.iter().copied().chain([
                 mods::REC,
                 "vise_core.dll",
@@ -528,7 +542,11 @@ pub(crate) async fn catalog_inventory(config: Config) -> Reply<Vec<Installed>> {
                 } else {
                     "Not detected"
                 };
-                let mut status = "Manual update required";
+                let mut status = if NAMES.contains(&name) && approved(name).is_some_and(|pin| mods::matches_pin(&path, pin)) {
+                    "Reviewed local build • no signed update selected"
+                } else {
+                    "Manual management • compatibility unverified"
+                };
                 if let Some(i) = feed
                     .as_ref()
                     .and_then(|f| f.items.iter().find(|i| i.id == name))
@@ -686,7 +704,7 @@ mod tests {
     fn owned_setup_transition() -> Result<()> {
         let path = PathBuf::from(std::env::var("STG_FIXTURE_SETUP")?);
         let mut item = fixture();
-        item.minimum = "0.1.0-dev.8A".into();
+        item.minimum = "0.1.0-dev.8B".into();
         item.version = VERSION.into();
         item.size = fs::metadata(&path)?.len();
         item.sha256 = format!("{:x}", Sha256::digest(fs::read(&path)?));
@@ -700,7 +718,7 @@ mod tests {
         let envelope = serde_json::json!({"payload":payload,"signature":signature}).to_string();
         let feed = verify(envelope.as_bytes(), key.public_key().as_ref(), "development", "https://fixture.invalid")?;
         let selected = &feed.items[0];
-        compatible_with(selected, "0.1.0-dev.8A")?;
+        compatible_with(selected, "0.1.0-dev.8B")?;
         assert!(compatible(selected).is_err());
         drop(verified(&path, selected)?);
         Ok(())

@@ -81,6 +81,8 @@ impl Options {
 
 // No background watcher. Read only the current launch's manifest on explicit request.
 static LAST_PLAY: Mutex<Option<(u32, u64)>> = Mutex::new(None);
+#[cfg(windows)]
+pub(crate) mod markers;
 
 pub(crate) fn note_play(pid: u32, at: std::time::SystemTime) {
     let ticks = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() / 100;
@@ -128,6 +130,10 @@ pub(crate) async fn stg_diagnostics(action: String) -> Result<String, String> {
 
 fn diagnostics(action: &str) -> Result<String, String> {
     static ROUTE: Mutex<()> = Mutex::new(());
+    #[cfg(windows)]
+    if let Some(keys) = action.strip_prefix("Keys:") {
+        return markers::configure(keys);
+    }
     if !cfg!(windows) {
         return Err("StG route tools require Windows.".into());
     }
@@ -268,20 +274,41 @@ fn windows_vise_release(data: &serde_json::Value) -> Option<String> {
         .then(|| v.to_string())
 }
 
-fn check_vise() -> Option<String> {
+fn check_vise() -> Result<String, &'static str> {
     use std::io::Read;
     let reply = reqwest::blocking::Client::builder()
         .user_agent("StG-Engine/0.1.0")
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .ok()?
+        .build().map_err(|_| "network client unavailable")?
         .get("https://api.github.com/repos/letilav0/VISE/releases/latest")
-        .send()
-        .ok()?
-        .error_for_status()
-        .ok()?;
-    windows_vise_release(&serde_json::from_reader(reply.take(524288)).ok()?)
+        .send().map_err(|_| "offline or GitHub unreachable")?;
+    match reply.status().as_u16() {
+        200 => (),
+        403 | 429 => return Err("GitHub access limited. Retry later"),
+        _ => return Err("release service unavailable"),
+    }
+    windows_vise_release(&serde_json::from_reader(reply.take(524288)).map_err(|_| "invalid release metadata")?)
+        .ok_or("no verified stable Windows bundle listed")
+}
+
+fn vise_status(known: bool, result: Result<String, &'static str>) -> String {
+    let installed = if known { "0.7.1" } else { "unknown or absent" };
+    let release = match result {
+        Ok(v) => {
+            let comparison = match (known, semver::Version::parse(&v)) {
+                (true, Ok(latest)) => match latest.cmp(&semver::Version::new(0, 7, 1)) {
+                    std::cmp::Ordering::Less => "Installed version is newer",
+                    std::cmp::Ordering::Equal => "Current",
+                    std::cmp::Ordering::Greater => "Update available • manual review required",
+                },
+                _ => "Compatibility unknown",
+            };
+            format!("Stable Windows bundle {v} • {comparison}")
+        }
+        Err(reason) => format!("Check unavailable • {reason}"),
+    };
+    format!("VISE installed {installed}\n{release}")
 }
 
 #[tauri::command]
@@ -290,26 +317,19 @@ pub(crate) async fn stg_component_status(
 ) -> Result<String, String> {
     let path = state.base.join("vise_core.dll");
     tauri::async_runtime::spawn_blocking(move || {
-        use sha2::{Digest, Sha256};
-        let known = std::fs::metadata(&path).is_ok_and(|m| m.len() < 64 * 1024 * 1024)
-            && std::fs::read(path).is_ok_and(|b| {
-                format!("{:X}", Sha256::digest(b))
-                    == "422A5FC3C852A1B271EDE894F50059DEE176D9A27E4011A2076D772F9FF51820"
-            });
-        let installed = if known {
-            "known core • reports 0.7.1"
-        } else {
-            "unverified"
-        };
-        let latest = check_vise()
-            .map(|v| format!("Windows release · {v}"))
-            .unwrap_or_else(|| "Release check unavailable".into());
-        let local = std::env::var("STG_UPDATE_STATUS")
-            .unwrap_or_else(|_| "See Downloads for release channels".into());
-        format!("VISE core · {installed}\n{latest}\n{local}")
+        vise_status(crate::mods::matches_pin(&path, crate::mods::CORE), check_vise())
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[test]
+fn vise_distinguishes_installed_from_newer_and_unavailable() {
+    assert!(vise_status(true, Ok("0.9.5".into())).contains("Update available"));
+    assert!(vise_status(true, Ok("0.7.1".into())).contains("Current"));
+    assert!(vise_status(true, Ok("0.10.0".into())).contains("Update available"));
+    assert!(!vise_status(false, Ok("0.9.5".into())).contains("Current"));
+    assert!(!vise_status(true, Err("offline")).contains("Current"));
 }
 
 #[test]

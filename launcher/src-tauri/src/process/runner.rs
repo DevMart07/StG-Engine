@@ -405,6 +405,7 @@ impl Runner {
             first,
             output,
             kind == Kind::Play && config.launch.auto_minimize,
+            kind == Kind::Play && config.launch.performance_recording,
         )?;
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
@@ -413,7 +414,7 @@ impl Runner {
             output.message("Applying NVIDIA shader profile (UAC prompt)…");
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
                 let recheck = planned(ctx, config, root, kind, false)?;
-                return self.execute(recheck, output, false);
+                return self.execute(recheck, output, false, false);
             }
         }
         if self.should_translate(kind, &report, &config.launch.prepare_mode)? {
@@ -423,7 +424,7 @@ impl Runner {
             output.note("This runtime uses translate. Compatibility mode may leave the gameplay cache unchanged.");
             self.check_cancelled()?;
             let fallback = planned(ctx, config, root, kind, true)?;
-            let mut report = self.execute(fallback, output, false)?;
+            let mut report = self.execute(fallback, output, false, false)?;
             report.compatibility_mode = true;
             return Ok(report);
         }
@@ -458,6 +459,7 @@ impl Runner {
         command: Command,
         output: &mut Output,
         minimize_window: bool,
+        _recording: bool,
     ) -> Result<RunReport> {
         self.check_cancelled()?;
         let started = SystemTime::now()
@@ -506,9 +508,12 @@ impl Runner {
         let mut exit = None;
         let mut disconnected = false;
         let mut exited_at = None;
+        #[cfg(windows)]
+        let mut markers = _recording.then(|| crate::stg::markers::Tracker::new(&running.child)).flatten();
+        let mut timeout = Duration::from_millis(60);
         while exit.is_none() || !disconnected {
             let mut lines = Vec::new();
-            match receive.recv_timeout(Duration::from_millis(60)) {
+            match receive.recv_timeout(timeout) {
                 Ok(line) => lines.push(line),
                 Err(mpsc::RecvTimeoutError::Disconnected) => disconnected = true,
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -524,8 +529,16 @@ impl Runner {
                 }
             }
             let mut update = None;
+            #[cfg(windows)]
+            if let Some(tracker) = markers.as_mut().filter(|_| exit.is_none()) {
+                timeout = tracker.poll(|message| output.note(message));
+            }
             for line in &lines {
                 let lower = line.text.to_ascii_lowercase();
+                #[cfg(windows)]
+                if let Some(tracker) = markers.as_mut() {
+                    tracker.observe(&lower, |message| output.note(message));
+                }
                 if crate::platform::WRAPPED
                     && !guest_started
                     && output.status.kind == Kind::Play

@@ -12,6 +12,8 @@ export interface ModList {
   folders: { path: string; exists: boolean; default: boolean; fromEnv: boolean }[]
   mods: NativeMod[]
   noMods: boolean
+  components?: { name: string; version: string; status: string }[]
+  componentError?: string
   warnings: string[]
   vise: Vise | null
 }
@@ -77,7 +79,14 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
       ${row(t('Native mods'), { kind: 'native' }, !disabled, list.noMods ? 'LARP_NO_MODS=1' : '', list.noMods)}
     </div>
     <div class="page-cols"><div class="page-main mod-list">
-    <button class="btn" data-downloads>Component versions and updates</button>
+    <details class="mod-group">
+      <summary>Component versions and compatibility</summary>
+      <p class="mod-note">Switches below control the next launch. VISE plugins require the loader and proxy, scripts require Luau, and Kerosene requires ViceHook.</p>
+      ${list.componentError ? `<p class="callout">${esc(list.componentError)}</p>` : ''}
+      ${(list.components || []).filter(r => r.name !== 'engine' && r.version !== 'Not detected').map(r =>
+        `<p class="mod-note"><strong>${esc(r.name)}</strong> · ${esc(r.version)}<br>${esc(r.status)}</p>`).join('')}
+      <button class="btn" data-downloads>Open Updates</button>
+    </details>
     ${busy ? `<p class="callout" role="status">${esc(t('Stop the current operation before changing mods.'))}</p>` : ''}
     ${list.warnings.length ? `<details class="mod-warning"><summary>${esc(t('Check your mod folders.'))}</summary>
       ${list.warnings.map(warning => `<bdi class="mod-path">${esc(warning)}</bdi>`).join('')}</details>` : ''}

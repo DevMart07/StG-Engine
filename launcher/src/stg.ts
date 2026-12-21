@@ -22,11 +22,11 @@ function workers() {
 export function home() {
   return `<section class="stg-home">
     <div class="stg-hero">
-      <div class="stg-grid"></div><div class="stg-skyline"></div>
+      <div class="stg-scene" aria-hidden="true"></div>
       <img src="${logo}" alt="StG" draggable="false">
-      <button class="btn stg-library-link" data-library>Game library</button>
+
       <div class="stg-emblem">ENGINE</div>
-      <div class="stg-version">0.1.0 &nbsp;/&nbsp; DEV.8B</div>
+      <div class="stg-version">0.1.0 &nbsp;/&nbsp; DEV.8C</div>
       <div class="stg-hardware" id="stg-hardware"></div>
     </div>
     <div class="stg-panels">
@@ -48,7 +48,7 @@ function sync(id: string, html: string) {
 export function refreshHome([, mode, size]: string[]) {
   if (!el('stg-console')) return
   const hw = state.hardware
-  sync('stg-hardware', esc([compactGpuName(hw?.gpu), hw?.vramBytes && formatBytes(hw.vramBytes) + ' VRAM', hw?.logicalCores && hw.logicalCores + ' threads'].filter(Boolean).join('  ·  ')))
+  sync('stg-hardware', esc([compactGpuName(hw?.gpu), hw?.vramBytes && formatBytes(hw.vramBytes) + ' dedicated VRAM', hw?.logicalCores && hw.logicalCores + ' threads'].filter(Boolean).join('  ·  ')))
   sync('stg-console', renderConsoleProfileControl())
   sync('stg-worker', workers())
   sync('stg-display', esc(size))
@@ -70,6 +70,7 @@ const routes = {
 let pending = false
 let feedback = ''
 let finished = false
+let keyMode = 'Shift'
 let wasPlaying = false
 const playing = () => !!state.process?.active && state.process.kind === 'play'
 export function tools() {
@@ -94,7 +95,11 @@ export function tools() {
       <p id="stg-help">Records FPS, stuttering and hardware usage to help identify performance problems. Leave this off for normal gameplay. Applies on your next launch.</p>
       <strong id="stg-status"></strong>
       <p>1. Turn recording on before Play. Approve the Windows prompt to capture frame times.</p>
-      <p>2. While parked, start your route. The start marker waits five seconds. Finish Test Route marks the end without stopping recording.</p>
+      <p>2. Keyboard markers are immediate. Hold the shortcut briefly while the game has focus. The Start Test Route button instead waits five seconds.</p>
+      <details><summary>In-game markers · this launcher session</summary>
+      <p>Top row numbers 1 route start, 2 route end, 3 stutter, 4 late texture, 5 visual glitch, 6 general event. Route end keeps recording active. Choose another combination if a mod uses these keys.</p>
+      <div class="stg-routes">${['Shift','Alt','Off'].map(mode => `<button class="btn" data-stg-tool="Keys" data-marker-mode="${mode}" aria-pressed="${mode === keyMode}">${mode === keyMode ? '✓ ' : ''}${mode === 'Off' ? 'Shortcuts off' : 'Ctrl + ' + mode + ' + 1–6'}</button>`).join('')}</div>
+      </details>
       <div class="stg-routes">${marker('RouteStart')}${marker('RouteEnd')}</div>
       <details><summary>Mark an event while parked</summary><div class="stg-routes">${marker('Gameplay')}${marker('City')}${marker('Texture')}${marker('Pedestrian')}${marker('Stutter')}</div></details>
       <p>3. Save before quitting. Wait for confirmation, then close the game normally. Check status again after analysis.</p>
@@ -111,6 +116,7 @@ export function tools() {
 const verified = new WeakMap<HTMLButtonElement,string>()
 export function syncSession() {
   const active = playing()
+  for (const key of document.querySelectorAll<HTMLButtonElement>('[data-marker-mode]')) key.disabled = pending || active || state.starting
   if (active && !wasPlaying) { finished = false; feedback = '' }
   wasPlaying = active
   const on = !!state.config.launch.performanceRecording
@@ -149,7 +155,16 @@ export async function sessionClick(button: HTMLButtonElement, redraw: () => void
     pending = true
     syncSession()
     try {
-      if (tool === 'Recording') {
+      if (tool === 'Keys' && button.dataset.markerMode) {
+        const mode = button.dataset.markerMode
+        feedback = await invoke<string>('stg_diagnostics', { action: 'Keys:' + mode })
+        keyMode = mode
+        for (const b of document.querySelectorAll<HTMLButtonElement>('[data-marker-mode]')) {
+          const chosen = b.dataset.markerMode === mode
+          b.setAttribute('aria-pressed',String(chosen))
+          b.textContent = (chosen ? '✓ ' : '') + (b.textContent ?? '').replace(/^✓ /,'')
+        }
+      } else if (tool === 'Recording') {
         const launch = state.config.launch
         const before = !!launch.performanceRecording
         launch.performanceRecording = !before
