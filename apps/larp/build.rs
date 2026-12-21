@@ -36,6 +36,18 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
+        #[cfg(windows)]
+        {
+            println!("cargo:rerun-if-changed=../../branding/StG-Windows.rc");
+            println!("cargo:rerun-if-changed=../../launcher/src-tauri/icons/icon.ico");
+            let resource = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("StG.res");
+            let sdk = dxc().with_file_name("rc.exe");
+            let rc = if sdk.is_file() { sdk } else { PathBuf::from("rc.exe") };
+            let status = Command::new(rc).args(["/nologo", "/fo"]).arg(&resource)
+                .arg("../../branding/StG-Windows.rc").status().expect("Windows SDK resource compiler");
+            assert!(status.success(), "StG Windows branding failed");
+            println!("cargo:rustc-link-arg-bin=vodka={}", resource.display());
+        }
     }
     replacements();
     build_id();

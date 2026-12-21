@@ -238,7 +238,7 @@ fn report(
     let root = process::runtime_dir(exe).ok();
     let build = root.as_ref().and_then(|_| updater::installed_build_id(exe));
     let launcher_build = env!("VODKA_BUILD_ID");
-    let version = updater::CURRENT_VERSION;
+    let version = "0.1.0-dev.8A";
     let runtime = runtime_version(build.as_deref(), launcher_build, version);
     let mut text = format!(
         "StG Engine 0.1.0-dev.8A diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
