@@ -63,7 +63,7 @@ impl Notice {
             Self::Warning { headline, detail, keys } => warning(headline, detail, keys, most),
             Self::Limiter(limit) => limiter(limit, most),
             Self::Progress { headline, detail, done, warning } => {
-                progress(headline, detail.as_deref(), *done, warning.as_deref())
+                progress(headline, detail.as_deref(), *done, warning.as_deref(), most)
             }
         }
     }
@@ -182,40 +182,49 @@ fn limiter(limit: &Limiter, most: f32) -> Layout<'_> {
     layout
 }
 
-fn progress(headline: &str, detail: Option<&str>, done: Option<(u64, u64)>, warning: Option<&str>) -> Layout<'static> {
+fn progress(headline: &str, detail: Option<&str>, done: Option<(u64, u64)>, warning: Option<&str>, most: f32) -> Layout<'static> {
     const TITLE: TextStyle = TextStyle::new(Face::Heading, 17.0);
     const SMALL: TextStyle = TextStyle::new(Face::Regular, 14.0);
     const PAD: f32 = 18.0;
-    const WIDTH: f32 = 400.0 - 2.0 * PAD;
+    let width = most.clamp(320.0, 550.0) - 2.0 * PAD;
     let mut layout = Layout::default();
-    let mut title_width = WIDTH;
+    let mut title_width = width;
     let mut y = 38.0;
-    fn paragraph(layout: &mut Layout<'_>, content: &str, tone: Tone, y: &mut f32) {
-        for line in text::wrap(content, SMALL, WIDTH, 2) {
+    let paragraph = |layout: &mut Layout<'_>, content: &str, tone: Tone, y: &mut f32| {
+        for line in text::wrap(content, SMALL, width, 2) {
             layout.line(PAD, *y + 10.0, line, SMALL, tone);
             *y += 20.0;
         }
+    };
+    let done = done.filter(|&(_, total)| total > 0);
+    if let Some((ready, total)) = done {
+        let ready = ready.min(total);
+        let percent = format!("{}%", u128::from(ready) * 100 / u128::from(total));
+        let x = PAD + width - text::measure(&percent, TITLE);
+        title_width = x - PAD - 10.0;
+        layout.line(x, 25.0, percent, TITLE, Tone::Normal);
+    }
+    for (i, line) in text::wrap(headline, TITLE, title_width - 46.0, 3).into_iter().enumerate() {
+        if i > 0 {
+            y += 22.0;
+        }
+        layout.line(PAD + 46.0, y - 13.0, line, TITLE, Tone::Normal);
     }
     if let Some(detail) = detail {
         paragraph(&mut layout, detail, Tone::Muted, &mut y);
     }
-    if let Some((ready, total)) = done.filter(|&(_, total)| total > 0) {
+    if let Some((ready, total)) = done {
         let ready = ready.min(total);
-        let percent = format!("{}%", u128::from(ready) * 100 / u128::from(total));
-        let x = PAD + WIDTH - text::measure(&percent, TITLE);
-        title_width = x - PAD - 10.0;
-        layout.line(x, 25.0, percent, TITLE, Tone::Normal);
         let counts = format!("{} of {} pipelines ready", count(ready), count(total));
         paragraph(&mut layout, &counts, Tone::Muted, &mut y);
-        layout.meter = Some((Rect::new(PAD, y + 10.0, WIDTH, 6.0), ready as f32 / total as f32));
+        layout.meter = Some((Rect::new(PAD, y + 10.0, width, 6.0), ready as f32 / total as f32));
         y += 16.0;
     }
-    layout.line(PAD + 46.0, 25.0, text::fit(headline, TITLE, title_width - 46.0), TITLE, Tone::Normal);
     if let Some(warning) = warning {
         y += 6.0;
         paragraph(&mut layout, warning, Tone::Warning, &mut y);
     }
-    layout.size = Size::new(400.0, y + 16.0);
+    layout.size = Size::new(width + 2.0 * PAD, y + 16.0);
     layout
 }
 
@@ -290,6 +299,17 @@ mod tests {
             assert!(!layout.lines.iter().any(|line| line.text.ends_with('%')));
             check_picture(&view, 320.0);
         }
+        let loading = Notice::Progress {
+            headline: "Loading shaders from the cache".into(),
+            detail: None, done: Some((3, 10)), warning: None,
+        };
+        for width in [320.0, 550.0] {
+            let frame = loading.layout(width);
+            let text: Vec<_> = frame.lines.iter().filter(|l| !l.text.ends_with('%')).map(|l| l.text.as_str()).collect();
+            assert!(text.join(" ").contains("Loading shaders from the cache"));
+            assert_eq!(frame.size.width, width);
+            check_picture(&loading, width);
+        }
         let normal = notice(Some((5_607, 18_204)));
         let layout = normal.layout(1280.0);
         assert!(layout.lines.iter().any(|line| line.text == "5,607 of 18,204 pipelines ready"));
@@ -299,7 +319,7 @@ mod tests {
             let view = notice(Some((ready, total)));
             let layout = view.layout(1280.0);
             assert!((0.0..=1.0).contains(&layout.meter.unwrap().1));
-            assert!(layout.lines.iter().all(|line| line.at.x + text::measure(&line.text, line.style) <= 400.0));
+            assert!(layout.lines.iter().all(|line| line.at.x + text::measure(&line.text, line.style) <= layout.size.width));
             check_picture(&view, 1280.0);
         }
     }

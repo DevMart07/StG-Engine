@@ -148,6 +148,22 @@ fn fit_into(area: &RECT, width: i32, height: i32) -> (i32, i32) {
     )
 }
 
+// Resource 1 belongs to the host PE, not the guest's registered class.
+// Shared icons stay valid through window teardown without per-window leaks.
+fn window_icon(small: bool) -> isize {
+    let (x, y) = if small {
+        (wm::SM_CXSMICON, wm::SM_CYSMICON)
+    } else {
+        (wm::SM_CXICON, wm::SM_CYICON)
+    };
+    // SAFETY: null selects the executable. MAKEINTRESOURCEW(1) selects its icon group.
+    unsafe {
+        let host = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
+        wm::LoadImageW(host, 1usize as PCWSTR, wm::IMAGE_ICON,
+            wm::GetSystemMetrics(x), wm::GetSystemMetrics(y), wm::LR_SHARED) as isize
+    }
+}
+
 /// Puts our procedure in front of the title's.
 fn hook(hwnd: HWND) {
     if hwnd.is_null() {
@@ -158,6 +174,12 @@ fn hook(hwnd: HWND) {
     unsafe {
         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
+        for (size, small) in [(wm::ICON_SMALL, true), (wm::ICON_BIG, false)] {
+            let icon = window_icon(small);
+            if icon != 0 {
+                wm::SendMessageW(hwnd, wm::WM_SETICON, size as usize, icon);
+            }
+        }
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
     }
 }
@@ -183,6 +205,12 @@ extern "system" fn window_proc(
     // task, taskkill without /F, a tool). A console title never sees
     // either; passed on, a WM_CLOSE reaches the title's procedure, which
     // destroys the window under the swap chain and frame generation.
+    if message == wm::WM_GETICON {
+        let icon = window_icon(wparam != wm::ICON_BIG as usize);
+        if icon != 0 {
+            return icon;
+        }
+    }
     if larp_gpu::closes_game_window(hwnd, message, wparam) {
         end_title("window closed", Box::new(|| {}));
         return 0;
@@ -269,6 +297,31 @@ pub(crate) fn end_title(why: &'static str, then: Box<dyn FnOnce() + Send>) {
         std::thread::sleep(SUSPEND_DEADLINE);
         late("did not finish suspending in time");
     });
+}
+
+fn restart_token(token: &str) -> bool {
+    token.len() == 32 && token.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+pub(crate) fn restart_game() -> Result<(), String> {
+    let token = std::env::var("STG_RESTART_TOKEN").unwrap_or_default();
+    if !restart_token(&token) {
+        return Err("Start the game through the StG launcher to restart.".into());
+    }
+    // Same one-shot suspension as a window close. Only the winning request
+    // emits a handoff, after saves drain. The launcher waits for actual exit.
+    end_title("restart requested", Box::new(move || {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "STG_RESTART:{token}");
+    }));
+    Ok(())
+}
+
+#[test]
+fn restart_requires_a_launcher_token() {
+    assert!(restart_token("1234567890abcdefABCDEF1234567890"));
+    assert!(!restart_token(""));
+    assert!(!restart_token("1234567890abcdefABCDEF123456789\n"));
 }
 
 /// Set in the environment of a relaunched `larp`: an inherited handle

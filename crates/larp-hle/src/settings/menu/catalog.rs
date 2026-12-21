@@ -51,7 +51,7 @@ const fn group(title: &'static str, items: &'static [Item]) -> Group {
 pub(super) fn groups(tab: Tab) -> &'static [Group] {
     match tab {
         Tab::Graphics => &[IMAGE, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
-        Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, OVERLAYS],
+        Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, OVERLAYS, SESSION],
         Tab::Controls => CONTROLS,
         Tab::KeyBindings => BINDINGS,
         Tab::Advanced => &[RENDERING, OVERRIDES, SHADOWS, LIGHTING, WATER, TEXTURES, WORLD],
@@ -101,6 +101,8 @@ const fn bind(key: &str) -> Item {
     }
     panic!("unknown binding")
 }
+
+const SESSION: Group = group("Session", &[Item::Control(Id::RestartGame)]);
 
 const BINDINGS: &[Group] = &[
     group("On foot", &[
@@ -582,7 +584,7 @@ mod tests {
             Id::AimSensitivity, Id::StickSensitivity, Id::InvertY, Id::SprintMode, Id::KeyboardDriving,
             Id::VehicleAutoCenter, Id::NativeActions, Id::AircraftBumperYaw, Id::AircraftTenkeyless,
             Id::WheelWeaponSwitch, Id::AutoPadLayout,
-            Id::PromptStyle, Id::ResetDefaults,
+            Id::PromptStyle, Id::ResetDefaults, Id::RestartGame,
         ].map(Item::Control));
         expected.extend((0..mnk::CONTROLS.len()).map(|i| Item::Control(Id::Bind(i))));
 

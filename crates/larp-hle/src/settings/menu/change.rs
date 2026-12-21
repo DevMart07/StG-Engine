@@ -79,6 +79,20 @@ fn previews(def: &Setting) -> bool {
 }
 
 pub(super) fn edit(s: &mut State, item: Item, action: Action, now: Instant) -> bool {
+    if item == Item::Control(Id::RestartGame) {
+        if action != Action::Press {
+            return false;
+        }
+        if std::mem::take(&mut s.menu.armed) {
+            if !flush(s) {
+                return true;
+            }
+            s.menu.report(crate::modules::lifecycle::restart_game(), "Restart requested.");
+        } else {
+            s.menu.armed = true;
+        }
+        return true;
+    }
     if let Item::Control(id) = item {
         if controls::fixed(id).is_some() {
             return false;

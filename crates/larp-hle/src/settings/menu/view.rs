@@ -169,7 +169,9 @@ fn setting(s: &State, item: Item) -> Setting {
                 };
             }
             let listening = s.menu.rebind.as_ref().is_some_and(|rb| id == Id::Bind(rb.control_idx));
-            let control = if id == Id::ResetDefaults && s.menu.armed {
+            let control = if id == Id::RestartGame && s.menu.armed {
+                Control::Button("Confirm restart".into())
+            } else if id == Id::ResetDefaults && s.menu.armed {
                 Control::Button("Press again to reset".into())
             } else {
                 controls::control(id, pending, listening)
@@ -225,7 +227,7 @@ fn info(s: &State, item: Item) -> Info {
             if let Some((var, _)) = controls::fixed(id) {
                 return fixed_info(label, about, var);
             }
-            if id == Id::ResetDefaults {
+            if matches!(id, Id::ResetDefaults | Id::RestartGame) {
                 return Info { title: label.into(), about: about.into(), ..Info::default() };
             }
             let applies = if controls::next_start(id) { "Next start" } else { "Now" };
@@ -241,6 +243,7 @@ fn info(s: &State, item: Item) -> Info {
 fn status(s: &State, item: Item) -> Option<Status> {
     let text = match item {
         Item::Control(_) if s.menu.rebind.is_some() => "Press a key or Mouse1 to Mouse5.".into(),
+        Item::Control(Id::RestartGame) => return None,
         Item::Control(_) => controls::active().err()?.to_owned(),
         Item::Option(key) => {
             let opt = option(s, key)?;

@@ -23,6 +23,7 @@ pub(super) enum Id {
     PromptStyle,
     Bind(usize),
     ResetDefaults,
+    RestartGame,
 }
 
 const AIM_SENS_STEPS: &[f32] = &[
@@ -145,6 +146,11 @@ fn entry(id: Id) -> (&'static str, &'static str, Field) {
             let (label, about) = meta.map_or(("Key binding", "This action is unavailable."), binding_words);
             (label, about, Key(meta))
         }
+        Id::RestartGame => (
+            "Restart Game",
+            "Unsaved progress may be lost. Press twice to close the game and relaunch through StG Engine.",
+            Reset,
+        ),
         Id::ResetDefaults => (
             "Reset mouse and keyboard",
             "Restores every mouse and keyboard setting and every key binding.",
@@ -269,6 +275,7 @@ pub(super) fn control(id: Id, shown: Option<usize>, listening: bool) -> Control 
             };
             Control::Key { text, listening }
         }
+        Field::Reset if id == Id::RestartGame => Control::Button("Restart".to_owned()),
         Field::Reset => Control::Button("Reset".to_owned()),
     }
 }
@@ -346,6 +353,7 @@ pub(super) fn reset(id: Id) -> Result<(), String> {
         Field::Stepper { default, set, .. } => set(default),
         Field::Key(Some(meta)) => mnk::reset_binding(meta),
         Field::Key(None) => Err("unknown key binding".to_owned()),
+        Field::Reset if id == Id::RestartGame => Err("Restart is not a binding.".into()),
         Field::Reset => mnk::reset_defaults(),
     })
 }

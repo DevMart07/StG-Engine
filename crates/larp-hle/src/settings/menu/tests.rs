@@ -908,6 +908,18 @@ fn a_setting_that_only_appeared_is_not_edited_when_the_change_before_it_is_not_s
 }
 
 #[test]
+fn restart_requires_confirmation_and_focus() {
+    if !isolated(&[]) { return }
+    let mut s = menu_with_options();
+    select(&mut s, Tab::Display, Item::Control(Id::RestartGame));
+    assert!(!act(&mut s, Action::Reset, Instant::now()));
+    assert!(act(&mut s, Action::Press, Instant::now()));
+    assert!(s.menu.armed);
+    input::suspend_at(&mut s, Instant::now());
+    assert!(!s.menu.armed);
+}
+
+#[test]
 fn losing_focus_disarms_the_keyboard_reset_and_refreshes_its_prompt() {
     if !isolated(&[]) { return }
     let mut s = menu_with_options();
