@@ -23,6 +23,10 @@ foreach($name in 'vodka.exe','vodka-launcher.exe'){
     if([BitConverter]::ToUInt16($bytes,4+[BitConverter]::ToInt32($bytes,60)) -ne 0x8664 -or
        ![Text.Encoding]::ASCII.GetString($bytes).Contains("VODKA-BUILD-ID:$BuildId;")){throw "Wrong build: $name"}
 }
+$recorder="$([IO.Path]::GetDirectoryName($Build))\portable-recorder\package\diagnostics"
+foreach($n in 'Start-SessionCapture.ps1','Finish-Route.ps1','Session-Status.ps1','Analyze-Session.ps1','Analyze-FinalDiagnostics.ps1','SessionAnalysis.cs','Mark-Route.ps1','ViseCaptureController.exe','Vise_Performance_Diagnostics.asi'){
+ $files["diagnostics\$n"]="$recorder\$n"
+}
 $shader="$root\target\shader-replace"
 $retired=Get-Content -Raw "$root\crates\larp-gpu\src\retired_shaders.rs"
 $names=[string[]]@(Get-ChildItem -LiteralPath $shader -File | ForEach-Object {

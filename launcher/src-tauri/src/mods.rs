@@ -786,6 +786,69 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
 
 // Only our own parking name is reversible here. Never adopt an archived or manually disabled mod.
 #[cfg(windows)]
+pub(crate) const REC: &str = "Vise_Performance_Diagnostics.asi";
+#[cfg(windows)]
+pub(crate) fn diag_root(root: &Path) -> PathBuf {
+    if root.file_name().is_some_and(|s| s=="StG-Engine-0.1.0-dev.3")
+        && root.parent().is_some_and(|p| p.ends_with("releases"))
+        && !root.join(".stg-owner").exists() {
+        return root.parent().unwrap().parent().unwrap().join("diagnostics-dev3")
+    }
+    root.join("diagnostics")
+}
+
+#[cfg(windows)]
+pub(crate) fn matches_pin(file:&Path, pin:&str) -> bool {
+    metadata(file).ok().flatten().is_some_and(|m|m.is_file() && m.len()<64*1024*1024)
+        && fs::read(file).is_ok_and(|b|format!("{:X}",Sha256::digest(b))==pin)
+}
+
+#[cfg(windows)]
+fn recorder_pin(root:&Path)->Result<&'static str>{
+    if diag_root(root)!=root.join("diagnostics") {
+        return Ok("976693B7EBAF405300B45A00038CAA276B942ECD35402CAD9403050F6563EF07")
+    }
+    option_env!("STG_RECORDER_PINS").unwrap_or("").split('|')
+        .filter_map(|s|s.split_once(' ')).find(|(_,n)|*n==REC).map(|(h,_)|h).context("Recorder unavailable in this build")
+}
+
+#[cfg(windows)]
+pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
+    ensure!(vise_root(config)?.is_some_and(|p| p==root) && !config.launch.disable_native_mods && proxy(root)?==root.join(PROXY),
+        "Install and enable the supported VISE bundle and native mods first.");
+    let dir=diag_root(root);
+    ensure!(check_dir(&dir)? && !dir.join("disable.flag").try_exists()?,"Recording folder unavailable or disable.flag is set.");
+    ensure!(matches_pin(&dir.join("tools/PresentMon-2.5.1-x64.exe"),"9BEC3083069F58F911E6A512F4806DB51A27BD096103087BC1D05EF54C80A191"),
+        "Install official PresentMon 2.5.1 x64 in diagnostics/tools first.");
+    let folder=vise_config(root)?.plugins;
+    let portable=dir==root.join("diagnostics");
+    if portable {
+        ensure!(matches_pin(&root.join("vise_core.dll"),CORE) && matches_pin(&root.join(PROXY),ADAPTER),"Unsupported VISE core or proxy. Check Mods.");
+        for entry in option_env!("STG_RECORDER_PINS").unwrap_or("").split('|'){
+            let (hash,name)=entry.split_once(' ').context("Recording components unavailable")?;
+            ensure!(matches_pin(&dir.join(name),hash),"Missing or changed recording component: {name}");
+        }
+    } else {
+        for name in ["Finish-Route.ps1","Start-SessionCapture.ps1","native/build-stg/Release/ViseCaptureController.exe","../tools/Mark-Dev3.ps1"] {
+            ensure!(dir.join(name).is_file(),"Recording component missing: {name}");
+        }
+    }
+    let pin=recorder_pin(root)?;
+    let copies=scan(&folder,Some("asi"))?.into_iter().filter(|i|i.name.eq_ignore_ascii_case(REC)).collect::<Vec<_>>();
+    let parked=folder.join(format!("{REC}.stg-off"));
+    ensure!(copies.len()<=1 && copies.iter().all(|i| i.enabled && matches_pin(&i.path,pin)) &&
+        (metadata(&parked)?.is_none() || (copies.is_empty() && matches_pin(&parked,pin))),
+        "Duplicate, manually disabled or unknown recorder. Check Mods.");
+    ensure!(portable || !copies.is_empty() || parked.is_file(),"Recording plugin missing.");
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) const CORE:&str="422A5FC3C852A1B271EDE894F50059DEE176D9A27E4011A2076D772F9FF51820";
+#[cfg(windows)]
+pub(crate) const ADAPTER:&str="75FBB1ACEC2AA0DAB9C27313A90A9026C0C532EEAEE69655ECFC7967AB0B712D";
+
+#[cfg(windows)]
 pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> {
     let enabled = config.launch.performance_recording;
     let Some(dir) = vise_root(config)? else {
@@ -795,6 +858,17 @@ pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> 
     let folder = vise_config(dir)?.plugins;
     let active = folder.join("Vise_Performance_Diagnostics.asi");
     let parked = folder.join("Vise_Performance_Diagnostics.asi.stg-off");
+    if enabled {
+        recording_ready(config,launcher.parent().context("Missing launcher folder")?)?;
+        if metadata(&active)?.is_none() && metadata(&parked)?.is_none() && diag_root(dir)==dir.join("diagnostics") {
+            create_dir(&folder)?;
+            let mut stage=tempfile::NamedTempFile::new_in(&folder)?;
+            std::io::copy(&mut fs::File::open(diag_root(dir).join(REC))?, &mut stage)?;
+            stage.as_file().sync_all()?;
+            ensure!(matches_pin(stage.path(),recorder_pin(dir)?),"Recording component changed");
+            stage.persist_noclobber(&parked)?;
+        }
+    }
     if metadata(&active)?.is_none() && metadata(&parked)?.is_none() {
         ensure!(!enabled, "Recording plugin unavailable. Check Mods or turn recording off.");
         return Ok(());
@@ -804,10 +878,10 @@ pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> 
     if enabled {
         ensure!(!config.launch.disable_native_mods && proxy(dir)? == dir.join(PROXY),
             "Enable VISE and native mods before recording.");
-        ensure!(!Path::new(r"C:\GTAVI\StG\diagnostics-dev3\disable.flag").try_exists()?,
+        ensure!(!diag_root(dir).join("disable.flag").try_exists()?,
             "Recording is disabled by disable.flag. Turn recording off to play.");
     }
-    reconcile_recorder(&active, &parked, enabled, "976693B7EBAF405300B45A00038CAA276B942ECD35402CAD9403050F6563EF07")
+    reconcile_recorder(&active, &parked, enabled, recorder_pin(dir)?)
 }
 
 #[cfg(any(windows, test))]

@@ -845,6 +845,15 @@ fn open_link(name: String) -> Reply<()> {
 }
 
 #[tauri::command]
+#[cfg(windows)]
+async fn recording_available(config: Config) -> Reply<()> {
+    async_runtime::spawn_blocking(move || reply((|| {
+        let exe=std::env::current_exe()?;
+        mods::recording_ready(&config,exe.parent().context("Launcher path unavailable")?)
+    })())).await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
 fn list_mods(config: Config) -> mods::ModList {
     mods::list(&config)
 }
@@ -1008,6 +1017,8 @@ fn main() {
             stg::stg_set_options,
             stg::stg_component_status,
             stg::stg_diagnostics,
+            #[cfg(windows)]
+            recording_available,
             stg::stg_game_folder,
             #[cfg(windows)]
             library::library_locate,

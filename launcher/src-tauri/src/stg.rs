@@ -131,8 +131,12 @@ fn diagnostics(action: &str) -> Result<String, String> {
     if !cfg!(windows) {
         return Err("StG route tools require Windows.".into());
     }
-    let base = Path::new(r"C:\GTAVI\StG");
-    let diag = base.join("diagnostics-dev3");
+    let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+    let root=exe.parent().ok_or("Missing launcher directory")?;
+    #[cfg(windows)]
+    let diag=crate::mods::diag_root(root);
+    #[cfg(not(windows))]
+    let diag=root.join("diagnostics");
     let script = match action {
         "Status" => {
             let (pid, since) = (*LAST_PLAY.lock().unwrap_or_else(|e| e.into_inner()))
@@ -149,7 +153,7 @@ fn diagnostics(action: &str) -> Result<String, String> {
         }
         "Finish" => diag.join("Finish-Route.ps1"),
         "Gameplay" | "City" | "RouteStart" | "Texture" | "Pedestrian" | "Stutter" | "RouteEnd" => {
-            base.join(r"tools\Mark-Dev3.ps1")
+            if diag==root.join("diagnostics"){diag.join("Mark-Route.ps1")}else{diag.join("../tools/Mark-Dev3.ps1")}
         }
         _ => return Err("Unknown StG diagnostics action".into()),
     };
@@ -157,7 +161,7 @@ fn diagnostics(action: &str) -> Result<String, String> {
         .try_lock()
         .map_err(|_| "Route action already pending")?;
     let mut cmd =
-        crate::platform::command(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+        crate::platform::command(std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows folder unavailable")?).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
     cmd.args(["-NoProfile", "-NonInteractive", "-File"])
         .arg(script);
     if action != "Finish" {
@@ -293,7 +297,7 @@ pub(crate) async fn stg_component_status(
                     == "422A5FC3C852A1B271EDE894F50059DEE176D9A27E4011A2076D772F9FF51820"
             });
         let installed = if known {
-            "matches bundle 0.8.0"
+            "known core • reports 0.7.1"
         } else {
             "unverified"
         };
@@ -301,7 +305,7 @@ pub(crate) async fn stg_component_status(
             .map(|v| format!("Windows release · {v}"))
             .unwrap_or_else(|| "Release check unavailable".into());
         let local = std::env::var("STG_UPDATE_STATUS")
-            .unwrap_or_else(|_| "Use the StG entry for local updates".into());
+            .unwrap_or_else(|_| "See Downloads for release channels".into());
         format!("VISE core · {installed}\n{latest}\n{local}")
     })
     .await

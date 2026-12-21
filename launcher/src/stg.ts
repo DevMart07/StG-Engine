@@ -107,6 +107,7 @@ export function tools() {
       <button class="btn" data-jump-settings="advanced">Advanced settings</button></details></section>
     </div>`
 }
+const verified = new WeakMap<HTMLButtonElement,string>()
 export function syncSession() {
   const active = playing()
   if (active && !wasPlaying) { finished = false; feedback = '' }
@@ -121,7 +122,20 @@ export function syncSession() {
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-worker],[data-stg-switch]')) b.disabled = state.starting
   const toggle = document.querySelector<HTMLButtonElement>('[data-stg-tool="Recording"]')
   if (toggle) {
-    toggle.disabled = pending || state.starting || !!state.process?.active || !!state.savingCount
+    if (toggle.isConnected && !verified.has(toggle)) {
+      verified.set(toggle,'Checking recording components…')
+      const result = (message:string) => {
+        verified.set(toggle,message)
+        if (toggle.isConnected) syncSession()
+      }
+      void invoke('recording_available',{config:state.config}).then(()=>result(''), e=>result(String(e)))
+    }
+    const reason = verified.get(toggle)
+    if (reason) {
+      if (status) status.textContent = reason + (on ? ' Switch off to continue.' : '')
+      for (const b of document.querySelectorAll<HTMLButtonElement>('[data-stg-route]')) b.disabled = true
+    }
+    toggle.disabled = (!!reason && !on) || pending || state.starting || !!state.process?.active || !!state.savingCount
     toggle.setAttribute('aria-checked', String(on))
   }
   const label = el('stg-feedback')
