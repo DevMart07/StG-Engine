@@ -10305,11 +10305,29 @@ struct Flight {
     sent_at: crate::cardzones::Sending,
 }
 
+// Both late recording and deferred touch reconstruction borrow this ordered
+// slice only during the call. Keep short batches inline and allow arbitrary spill.
+type OrderedRuns<'a, T> = smallvec::SmallVec<[&'a T; 8]>;
+
+#[test]
+fn stg_ordered_runs_preserve_aliases_and_spill() {
+    let list = [11, 22, 33];
+    let order = [2, 0, 0, 1, 2, 1, 0, 2, 1, 2];
+    for n in 0..=order.len() {
+        let project = || order[..n].iter().map(|&i| &list[i]);
+        let runs: OrderedRuns<'_, _> = project().collect();
+        let eager: Vec<_> = project().collect();
+        assert_eq!(runs.spilled(), n > 8);
+        assert_eq!(runs.len(), eager.len());
+        assert!(runs.iter().zip(eager).all(|(&a, b)| std::ptr::eq(a, b)));
+    }
+}
+
 impl Flight {
     /// What this flight touches, materialized once on first cross-queue query.
     fn touch_ref(&self) -> Option<&Touch> {
         Some(self.touch.as_ref()?.get_or_build(|noted, from| {
-            let runs: Vec<&HostList> = self.order.iter().map(|&i| self.lists[i].host()).collect();
+            let runs: OrderedRuns<'_, HostList> = self.order.iter().map(|&i| self.lists[i].host()).collect();
             Touch::of(&runs, self.card.as_ref(), noted, from)
         }))
     }
@@ -16683,7 +16701,7 @@ impl Host {
         let _zones = crate::submitzones::enter(crate::submitzones::Place::Join);
         late_threads();
         let sent = {
-            let runs: Vec<&HostList> = order.iter().map(|&i| lists[i].host()).collect();
+            let runs: OrderedRuns<'_, HostList> = order.iter().map(|&i| lists[i].host()).collect();
             // Every detached list occurs at least once in `order`. Any
             // extra entry reuses the same native recording.
             self.submit(&runs, true, false, queue, after, order.len() == lists.len(), submitted)
