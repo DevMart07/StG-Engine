@@ -1,0 +1,58 @@
+param(
+    [Parameter(Mandatory)][string]$Build,
+    [Parameter(Mandatory)][string]$Out,
+    [Parameter(Mandatory)][string]$Compiler,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{12}-[0-9]{14}$')][string]$BuildId
+)
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot
+$runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
+$Out=[IO.Directory]::CreateDirectory($Out).FullName
+$files=[ordered]@{
+    'vodka.exe'="$runtime\vodka.exe"
+    'vodka-launcher.exe'="$Build\launcher\release\larp-launcher.exe"
+    'LICENSE'="$root\LICENSE"
+    'licenses\Archivo-OFL.txt'="$root\crates\larp-overlay\assets\OFL.txt"
+    'licenses\D3D12MA-LICENSE.txt'="$root\crates\larp-gpu\d3d12ma\LICENSE.txt"
+    'licenses\D3D12MA-NOTICES.txt'="$root\crates\larp-gpu\d3d12ma\NOTICES.txt"
+    'licenses\NIS-LICENSE.txt'="$root\crates\larp-gpu\src\nis\LICENSE.txt"
+    'licenses\VI-Ultrawide-CREDITS.txt'="$root\crates\larp-ultrawide\CREDITS.txt"
+}
+foreach($name in 'vodka.exe','vodka-launcher.exe'){
+    $bytes=[IO.File]::ReadAllBytes($files[$name])
+    if([BitConverter]::ToUInt16($bytes,4+[BitConverter]::ToInt32($bytes,60)) -ne 0x8664 -or
+       ![Text.Encoding]::ASCII.GetString($bytes).Contains("VODKA-BUILD-ID:$BuildId;")){throw "Wrong build: $name"}
+}
+$shader="$root\target\shader-replace"
+$retired=Get-Content -Raw "$root\crates\larp-gpu\src\retired_shaders.rs"
+$names=[string[]]@(Get-ChildItem -LiteralPath $shader -File | ForEach-Object {
+    if($_.Name -cnotmatch '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'){throw "Unexpected file $_"}
+    if(!$retired.Contains('"'+$_.BaseName+'"')){ $_.Name }
+})
+$names+='nvidia-od/191ecaed66eea3b1.compute.dxil'
+[Array]::Sort($names,[StringComparer]::Ordinal)
+$hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+foreach($name in $names){
+    $path="$shader\$name"
+    $hash.AppendData([Text.Encoding]::UTF8.GetBytes($name+[char]0))
+    $hash.AppendData([Convert]::FromHexString((Get-FileHash -LiteralPath $path).Hash))
+    $files['shader-replace\'+$name.Replace('/','\')]=$path
+}
+$pin=[Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
+$hash.Dispose()
+if(!(Select-String -Quiet -SimpleMatch -Path "$root\launcher\src-tauri\src\pcsetup.rs" -Pattern ('const SHADER_PACK_SHA256: &str = "'+$pin+'";'))){throw "Unexpected replacement shader fingerprint $pin"}
+Set-Content "$Out\vodka-portable.txt" 'StG Engine' -Encoding ascii
+$files['vodka-portable.txt']="$Out\vodka-portable.txt"
+$lines=foreach($name in $files.Keys){
+    $path=$files[$name]
+    if($path -match '[$"]'){throw 'Unsupported build path'}
+    'SetOutPath "$PLUGINSDIR\app\'+[IO.Path]::GetDirectoryName($name)+'"'
+    'File "/oname='+[IO.Path]::GetFileName($name)+'" "'+$path+'"'
+}
+$lines|Set-Content "$Out\files.nsh" -Encoding utf8BOM
+$files.Keys|ForEach-Object {(Get-FileHash -LiteralPath $files[$_]).Hash+' '+$_}|Set-Content "$Out\payload.txt" -Encoding ascii
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
+if($LASTEXITCODE){throw 'Setup helper failed'}
+& $Compiler /V2 "/DOUT=$Out" "$PSScriptRoot\stg-setup.nsi"
+if($LASTEXITCODE){throw 'Setup compilation failed'}
+Get-FileHash "$Out\StG Engine Setup.exe"
