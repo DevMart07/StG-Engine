@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 520" preserveAspectRatio="xMidYMid slice">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#06142c"/><stop offset=".62" stop-color="#176497"/><stop offset="1" stop-color="#a74ac2"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#8feaff"/><stop offset="1" stop-color="#8feaff" stop-opacity="0"/></radialGradient>
+ <pattern id="lights" width="21" height="31" patternUnits="userSpaceOnUse"><path fill="#8feaff" d="M1 1h6v4H1zM10 19h8v4h-8z"/></pattern>
+</defs>
+<path fill="url(#sky)" d="M0 0h1600v520H0z"/>
+<circle cx="340" cy="235" r="290" fill="url(#halo)"/><circle cx="340" cy="235" r="70" fill="#8feaff"/>
+<g fill="#171534"><path id="city" d="M0 320V190h45v60h30V142h40v50h40v120h73v-90h50v-65h24v-16h18v16h26v110h75v-55h33v21h60v92h580V214h60V115h14V95h9V76h4v19h8v20h13v139h66v-65h53v20h26v102h117V105h44v129h35v-80h37v200H0z"/></g><use href="#city" fill="url(#lights)"/>
+<path fill="#0c0b21" d="M0 334h1600v190H0Z"/>
+<g fill="none"><path stroke="#73ebff" stroke-width="6" d="M-25 461L724 334M111 526L744 334M1117 334L1620 472"/>
+<path stroke="#ff2182" stroke-width="12" d="M-50 528L670 337m415 0 425 188M1270 337l333 76"/>
+<path stroke="#19123a" stroke-width="15" d="M84 411V95l115 22M1508 392V90l-113 24"/>
+<path stroke="#85fdff" stroke-width="8" d="M100 104l102 20M1500 99l-103 23"/></g></svg>

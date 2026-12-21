@@ -1,4 +1,4 @@
-import { logo, session, tools, syncSession } from './stg'
+import { session, tools, syncSession } from './stg'
 import { parents } from './pages/settings/sections'
 import { requiredSetupFailure, syncRunnerControls } from './runner-settings'
 import { actionbar, requestPlayAfterFocus, updateActionbar, updateTopbarLiveChip } from './actionbar'
@@ -987,7 +987,7 @@ function mountShell(): void {
   const visibility = () => document.documentElement.classList.toggle('stg-hidden', document.hidden)
   document.addEventListener('visibilitychange', visibility)
   visibility()
-  const brandMark = `<img class="brand-mark" src="${logo}" alt="StG" draggable="false">`
+  const brandMark = `<img class="brand-mark" src="/stg-small.png" alt="StG" draggable="false">`
   app.innerHTML = `
     <div class="app-frame" id="app-frame">
       <div class="titlebar" data-tauri-drag-region>

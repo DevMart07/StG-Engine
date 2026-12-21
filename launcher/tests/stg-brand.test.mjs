@@ -21,5 +21,5 @@ test('Windows launcher identity is distinct from the runtime protocol version', 
   assert.equal(config.productName, 'StG Engine 0.1.0-dev.8D')
   assert.equal(config.version, '0.1.0-dev.8D')
   assert.notEqual(config.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version)
-  assert.match(readFileSync(new URL('../../branding/StG-Windows.rc', import.meta.url), 'utf8'), /"ProductVersion", "0\.1\.0-dev\.8C/)
+  assert.match(readFileSync(new URL('../../branding/StG-Windows.rc', import.meta.url), 'utf8'), /"ProductVersion", "0\.1\.0-dev\.8D/)
 })
