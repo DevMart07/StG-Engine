@@ -59,6 +59,20 @@ test('System opens the selected component or root by ID and never asks for a dir
   ])
 })
 
+test('StG does not check or offer upstream releases on either platform policy', async () => {
+  const s = fixture()
+  s.stgProtected = true
+  for (const mode of ['manual', 'automatic']) {
+    s.boot.platform.updateMode = mode
+    assert.match(s.updateMenu(), /Online StG updates are not configured/)
+    assert.doesNotMatch(s.updateMenu(), /data-link="releases"|previous-versions|check-update/)
+    await s.checkForUpdates(false)
+    await s.checkForUpdates(true)
+    await s.showPreviousVersions()
+  }
+  assert.deepEqual(s.calls, [])
+})
+
 test('manual releases exclude updater calls and Agility even with a stale catalog', async () => {
   const s = fixture()
   assert.match(s.updateMenu(), /vodka-linux-x86_64\.tar\.gz[^]*data-link="releases"/)

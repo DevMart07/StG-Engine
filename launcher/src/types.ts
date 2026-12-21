@@ -152,6 +152,7 @@ export interface Bootstrap {
   startupStatus: import('./api/diagnostics').DiagnosticStatus | null
   firstRun: boolean
   appVersion: string
+  stgBuild?: string
   systemLanguage: string | null
   config: Config
   configPath: string

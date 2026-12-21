@@ -995,7 +995,7 @@ function mountShell(): void {
       </div>
 
       <header class="top" data-tauri-drag-region>
-        <div class="brand" data-tauri-drag-region title="StG Engine 0.1.0-dev.7">${brandMark}<b data-tauri-drag-region>ENGINE</b></div>
+        <div class="brand" data-tauri-drag-region title="StG Engine 0.1.0-dev.8A">${brandMark}<b data-tauri-drag-region>ENGINE</b></div>
         <nav class="nav" role="tablist" aria-label="${tx('Primary views')}">
           <span class="slab"></span>
           ${primary.map(id => `<button class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="pane"

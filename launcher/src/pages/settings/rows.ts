@@ -139,11 +139,12 @@ export function renderSection(section: Section, filtering: boolean): string {
         (state.boot?.platform?.runnerChoices.length ? renderPins() : '')
     case 'version':
       return filtering ? '' : `<div class="version-view">
-        <img width="108" src="${new URL('../../../../branding/StG Logo NOBG.png', import.meta.url).href}" alt="StG"><h2>StG Engine 0.1.0-dev.7</h2><p>StG Community · Based on VODKA v${esc(state.boot.appVersion)} · GPL-3.0-or-later</p>
-        ${state.boot.platform?.updateMode === 'manual'
-          ? `<button class="btn" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>`
-          : `<button class="btn" data-action="check-update">${icons.refresh}${tx('Check for updates')}</button>
-            <button class="btn" data-action="previous-versions">${icons.revert}${tx('Other versions')}</button>`}
+        <img width="108" src="${new URL('../../../../branding/StG Logo NOBG.png', import.meta.url).href}" alt="StG"><h2>About &amp; Credits</h2>
+        <p><strong>StG Engine 0.1.0-dev.8A</strong> · Build ${esc(state.boot.stgBuild ?? 'development')}<br>
+        Independently maintained by the StG community.</p>
+        <p>Engine foundation · VODKA ${esc(state.boot.appVersion)} by AMER and upstream contributors. Thanks to the VISE, ViceHook, Kerosene, RPC and Achievements developers.</p>
+        <p>GNU GPL version 3 or later, without warranty. See LICENSE. Corresponding source includes the matching StG revision and build scripts. Request it from the distributor of your copy.</p>
+        <p>Third-party notices include libdeflate (MIT), Opus (BSD-style) and overlay fonts (SIL Open Font License). See third-party and crates/larp-overlay/assets/OFL.txt in the source. Mods retain their own licences.</p>
       </div>`
     case 'experimental': {
       const count = experimentalOverrides().length

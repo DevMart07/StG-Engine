@@ -32,10 +32,15 @@ function releaseSummary(info: UpdateInfo): string {
 }
 
 function updateMenu(): string {
+  if (state.stgProtected) return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"></button>
+    <div class="action-menu" popover id="update-menu" role="group" aria-label="StG release">
+      <p><strong>StG Engine 0.1.0-dev.8A</strong></p>
+      <p>Online StG updates are not configured. Your installed version stays in place.</p>
+    </div>`
   return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"
-      aria-label="StG Engine 0.1.0-dev.7 · ${tx('VODKA version')}"></button>
+      aria-label="StG Engine 0.1.0-dev.8A · ${tx('VODKA version')}"></button>
     <div class="action-menu" popover id="update-menu" role="group" aria-label="${tx('VODKA update')}">
-      <p><strong>StG Engine 0.1.0-dev.7</strong><br>VODKA base · v${esc(state.boot.appVersion)}<br>Licence · GPL-3.0-or-later</p>
+      <p><strong>StG Engine 0.1.0-dev.8A</strong><br>VODKA base · v${esc(state.boot.appVersion)}<br>Licence · GPL-3.0-or-later</p>
       <p id="stg-component-status">Local updates checked by the StG entry.</p>
       ${state.boot.platform?.updateMode === 'manual' ? `
       <p>${tx('Download {0} and extract it into a new folder.', state.boot.platform.archive)}</p>
@@ -66,6 +71,14 @@ export function positionUpdateMenu(): void {
 function drawUpdateUi(): void {
   const close = document.querySelector<HTMLButtonElement>('[data-action="win-close"]')
   if (close) close.disabled = updateLocksClose()
+  if (state.stgProtected) {
+    const rail = el('rail-update-btn')
+    if (rail && !rail.firstElementChild) {
+      rail.innerHTML = '<bdi class="rail-update-ver">0.1.0-dev.8A</bdi><span class="rail-update-label">Release details</span>'
+      rail.title = 'StG Engine release details'
+    }
+    return
+  }
   const info = state.updateInfo
   const available = state.boot.platform?.updateMode !== 'manual' && info?.updateAvailable ? info : null
   const version = state.boot.appVersion
@@ -75,8 +88,8 @@ function drawUpdateUi(): void {
     rail.classList.toggle('has-update', !!available && !state.updateInstalling)
     const label = state.updateInstalling ? t('Updating…') : state.updateChecking ? t('Checking…')
       : available ? (state.stgProtected ? 'VODKA ' + available.latestVersion : t('Update v{0}', available.latestVersion)) : state.boot.platform?.updateMode === 'manual' ? t('Updates') : t('Check for updates')
-    rail.innerHTML = `<bdi dir="ltr" class="rail-update-ver" title="Upstream v${esc(version)}">v0.1.0-dev.7</bdi><span class="rail-update-label">${esc(label)}</span>`
-    rail.title = `StG Engine 0.1.0-dev.7 · Upstream v${version} · ${label}`
+    rail.innerHTML = `<bdi dir="ltr" class="rail-update-ver" title="Upstream v${esc(version)}">v0.1.0-dev.8A</bdi><span class="rail-update-label">${esc(label)}</span>`
+    rail.title = `StG Engine 0.1.0-dev.8A · Upstream v${version} · ${label}`
     rail.setAttribute('aria-label', rail.title)
   }
   const review = el<HTMLButtonElement>('menu-update')
@@ -150,18 +163,11 @@ function showCheckResult(text: string, error = false, pending = false): void {
 }
 
 async function checkForUpdates(manual: boolean): Promise<void> {
+  if (state.stgProtected) return
   if (state.boot?.platform?.updateMode === 'manual') return
   if (state.updateChecking || state.updateInstalling || (!manual && state.updateInfo)) return
   state.updateChecking = true
   if (manual) showCheckResult(t('Checking…'), false, true)
-  if (state.stgProtected) {
-    const status = el('stg-component-status')
-    if (status) {
-      status.textContent = 'Checking VISE and local StG updates…'
-      void invoke<string>('stg_component_status').then(text => { status.textContent = text })
-        .catch(() => { status.textContent = 'Component check unavailable' })
-    }
-  }
   drawUpdateUi()
   try {
     const info = await invoke<UpdateInfo>('check_update')
@@ -169,12 +175,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     if (!state.dismissedVersion) {
       try { state.dismissedVersion = localStorage.getItem(laterKey) ?? '' } catch { /* session only */ }
     }
-    if (state.stgProtected) {
-      const message = info.updateAvailable ? 'VODKA ' + info.latestVersion + ' available for integration' : 'VODKA base is current'
-      showCheckResult(message)
-      if (manual && !el('update-menu')?.matches(':popover-open')) setNotice(message)
-    }
-    else if (manual) showCheckResult(info.updateAvailable
+    if (manual) showCheckResult(info.updateAvailable
       ? t('VODKA {0} is available', info.latestVersion)
       : t("You're up to date"))
   } catch (error) {
@@ -192,7 +193,7 @@ function guardRepeat(event: KeyboardEvent): void {
 
 function showUpdate(): void {
   if (state.boot?.platform?.updateMode === 'manual') return
-  if (state.stgProtected) { void invoke('open_link', {name:'releases'}).catch(error => setNotice(error, true)); return }
+  if (state.stgProtected) return
   const info = state.updateInfo
   if (!info?.updateAvailable || state.updateChecking || updateBusy() || document.querySelector('dialog.version-picker')) return
   const dialog = document.createElement('dialog')
@@ -247,7 +248,7 @@ function updateLocksClose(): boolean {
 // from the latest-version banner and any in-flight startup update check.
 async function showPreviousVersions(): Promise<void> {
   if (state.boot?.platform?.updateMode === 'manual') return
-  if (state.stgProtected) { await invoke('open_link', {name:'releases'}); return }
+  if (state.stgProtected) return
   if (updateBusy() || document.querySelector('dialog.version-picker')) return
   const dialog = document.createElement('dialog')
   dialog.className = 'version-picker'

@@ -83,7 +83,7 @@ static BUILD_ID: &str = concat!("VODKA-BUILD-ID:", env!("VODKA_BUILD_ID"), ";");
 #[command(
     name = "vodka",
     version,
-    about = "VODKA - Run an Xbox Series title natively on Windows"
+    about = "StG Engine - Run an Xbox Series title natively on Windows"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -290,7 +290,7 @@ enum Console {
 fn main() -> Result<()> {
     #[cfg(windows)]
     tune_allocator();
-    larp_gpu::overlay::set_version("0.1.0-dev.7");
+    larp_gpu::overlay::set_version("0.1.0-dev.8A");
     larp_core::logging::init();
     struct LogFlushGuard;
     impl Drop for LogFlushGuard {
@@ -520,7 +520,7 @@ mod tests {
             assert!(matches!(cli.command, Command::Nvprofile), "{name}");
             let help = Cli::try_parse_from(["vodka", name, "--help"]).err().expect("subcommand help");
             assert_eq!(help.kind(), ErrorKind::DisplayHelp, "{name}");
-            assert!(help.to_string().contains("VODKA"), "{help}");
+            assert!(help.to_string().contains("StG Engine"), "{help}");
         }
         assert!(Cli::try_parse_from(["vodka", "nv_profile"]).is_err());
     }

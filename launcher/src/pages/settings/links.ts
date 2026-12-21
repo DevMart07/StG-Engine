@@ -5,10 +5,10 @@ import { settingCopy } from './copy'
 
 export function renderSubviewLink(key: 'keybinds' | 'experimental' | 'version'): string {
   return `<div class="setting-row" data-row-key="${key}">
-    <div class="setting-info"><span class="setting-label">${tx(settingCopy[key].label)}</span></div>
+    <div class="setting-info"><span class="setting-label">${key === 'version' ? 'About &amp; Credits' : tx(settingCopy[key].label)}</span></div>
     <div class="setting-control-cell">
-      <button class="sub-link" data-settings-tab="${key}" aria-label="${tx(settingCopy[key].label)}">
-        <span id="summary-${key}">${key === 'version' ? '0.1.0-dev.7' : ''}</span>${icons.chevron}
+      <button class="sub-link" data-settings-tab="${key}" aria-label="${key === 'version' ? 'About &amp; Credits' : tx(settingCopy[key].label)}">
+        <span id="summary-${key}">${key === 'version' ? '0.1.0-dev.8A' : ''}</span>${icons.chevron}
       </button>
     </div></div>`
 }
