@@ -784,6 +784,50 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
     })
 }
 
+// Only our own parking name is reversible here. Never adopt an archived or manually disabled mod.
+#[cfg(windows)]
+pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> {
+    let enabled = config.launch.performance_recording;
+    let Some(dir) = vise_root(config)? else {
+        ensure!(!enabled, "Performance Recording needs VISE. Switch recording off to play without it.");
+        return Ok(());
+    };
+    let folder = vise_config(dir)?.plugins;
+    let active = folder.join("Vise_Performance_Diagnostics.asi");
+    let parked = folder.join("Vise_Performance_Diagnostics.asi.stg-off");
+    if metadata(&active)?.is_none() && metadata(&parked)?.is_none() {
+        ensure!(!enabled, "Recording plugin unavailable. Check Mods or turn recording off.");
+        return Ok(());
+    }
+    ensure!(dir.canonicalize()? == launcher.parent().context("Missing launcher folder")?.canonicalize()?,
+        "Recording controls apply only to this StG installation.");
+    if enabled {
+        ensure!(!config.launch.disable_native_mods && proxy(dir)? == dir.join(PROXY),
+            "Enable VISE and native mods before recording.");
+        ensure!(!Path::new(r"C:\GTAVI\StG\diagnostics-dev3\disable.flag").try_exists()?,
+            "Recording is disabled by disable.flag. Turn recording off to play.");
+    }
+    reconcile_recorder(&active, &parked, enabled, "976693B7EBAF405300B45A00038CAA276B942ECD35402CAD9403050F6563EF07")
+}
+
+#[cfg(any(windows, test))]
+fn reconcile_recorder(active: &Path, parked: &Path, enabled: bool, expected: &str) -> Result<()> {
+    let (from, to) = if enabled { (parked, active) } else { (active, parked) };
+    let current = match (metadata(from)?, metadata(to)?) {
+        (Some(_), Some(_)) => bail!("Two recording plugins found. Resolve the duplicate before playing."),
+        (None, None) => bail!("Recording plugin disappeared. Refresh Mods."),
+        (None, Some(_)) if !enabled => return Ok(()),
+        (None, Some(_)) => to,
+        _ => from,
+    };
+    let attr = metadata(current)?.context("Recording plugin missing")?;
+    ensure!(attr.is_file() && attr.len() < 32 * 1024 * 1024 &&
+        format!("{:X}", Sha256::digest(fs::read(current)?)) == expected,
+        "Unrecognised recording plugin. No files changed.");
+    if current == from { move_file(from, to)?; }
+    Ok(())
+}
+
 pub fn set_enabled(config: &Config, path: &Path, enabled: bool) -> Result<PathBuf> {
     let folders = native_folders(config, extra_dir(config), &mut Vec::new());
     let folder = folders
@@ -891,6 +935,30 @@ mod tests {
             );
             fs::write(self.root.join(PROXY), proxy).unwrap();
         }
+    }
+
+    #[test]
+    fn recorder_is_default_off_reversible_and_never_clobbers() -> Result<()> {
+        let f = Fixture::new();
+        assert!(!f.config.launch.performance_recording);
+        let live = f.root.join("diagnostics.asi");
+        let off = f.root.join("diagnostics.asi.stg-off");
+        let rpc = f.root.join("rpc.asi");
+        fs::write(&rpc, b"keep")?;
+        fs::write(&live, b"known")?;
+        let pin = format!("{:X}", Sha256::digest(b"known"));
+        for enabled in [false, false, true, true, false] {
+            reconcile_recorder(&live, &off, enabled, &pin)?;
+            assert_eq!(live.exists(), enabled);
+            assert_eq!(off.exists(), !enabled);
+        }
+        assert!(reconcile_recorder(&live, &off, true, "wrong").is_err());
+        fs::write(&live, b"other")?;
+        assert!(reconcile_recorder(&live, &off, true, &pin).is_err());
+        assert_eq!(fs::read(live)?, b"other");
+        assert_eq!(fs::read(off)?, b"known");
+        assert_eq!(fs::read(rpc)?, b"keep");
+        Ok(())
     }
 
     #[test]

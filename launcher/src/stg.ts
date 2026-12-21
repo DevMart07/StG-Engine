@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { icons } from './controls'
 import { state } from './state'
+import { saveConfig } from './persistence'
+import { openSavesFolder } from './api/saves'
 import { esc } from './ui'
 import { compactGpuName, formatBytes, settingValue, el } from './render'
 import { renderConsoleProfileControl } from './pages/settings/presets'
@@ -53,43 +55,95 @@ export function refreshHome([, mode, size]: string[]) {
 }
 
 const switches = {
-  engine: 'Engine profiling', observe: 'Observe texture reuse',
-  audit: 'Shader skip audit', card: 'GPU card timing',
-  second: 'Second-chance texture retention',
+  engine: ['Engine Profiling', 'Measure where the engine spends time preparing frames.'],
+  observe: ['Texture Streaming Analysis', 'Count repeated requests for texture detail.'],
+  audit: ['Shader Investigation', 'Explain skipped shaders during preparation.'],
+  card: ['GPU Timing Analysis', 'Collect extra graphics timing information.'],
+  second: ['Experimental Texture Retention', 'Test retaining texture detail longer. This may increase graphics memory use.'],
 }
 const routes = {
-  Gameplay: 'Gameplay', City: 'City', RouteStart: 'Start route (+5 s)', Texture: 'Texture',
-  Pedestrian: 'Pedestrian', Stutter: 'Stutter', RouteEnd: 'End marker', Finish: 'Finish & flush',
+  RouteStart: 'Start Test Route', RouteEnd: 'Finish Test Route', Finish: 'Finish and Save Recording',
+  Gameplay: 'Gameplay started', City: 'Reached city', Texture: 'Late texture',
+  Pedestrian: 'Late pedestrian', Stutter: 'Stutter',
 }
 let pending = false
 let feedback = ''
+let finished = false
+let wasPlaying = false
+const playing = () => !!state.process?.active && state.process.kind === 'play'
 export function tools() {
-  const toggle = (id: keyof typeof switches) => `<button role="switch" aria-checked="${session[id]}" data-stg-switch="${id}">${switches[id]}<i></i></button>`
+  const toggle = (id: keyof typeof switches) => `<button role="switch" aria-checked="${session[id]}" data-stg-switch="${id}">${switches[id][0]}<i></i></button><small>${switches[id][1]}</small>`
+  const marker = (id: keyof typeof routes) => `<button class="btn" data-stg-route="${id}" disabled>${routes[id]}</button>`
   return `<div class="stg-tools">
-    <section><h2>Performance</h2>${workers()}
-      <p>Auto selects B for Series S and A for Series X. These choices apply to the next launch and reset when you close the launcher.</p>
-      <button class="btn" data-jump-settings="advanced">Advanced settings</button></section>
-    <section><h2>VISE &amp; PresentMon</h2>
-      <p>Capture starts through the installed VISE plugin when you play. Allow the PresentMon prompt to record frame intervals.</p>
-      <button class="btn" data-stg-route="Open">Open reports</button> <button class="btn" data-tab="Logs">View logs</button></section>
-    <section><h2>Engine diagnostics</h2>${toggle('engine')}${toggle('observe')}${toggle('audit')}${toggle('card')}
-      <h3>Experimental</h3>${toggle('second')}<small>May increase GPU memory pressure. Leave off for normal play.</small></section>
-    <section><h2>Route markers</h2><p>Use while parked during capture. Finish and flush before closing the game. The end marker alone does not flush telemetry.</p>
-      <div class="stg-routes">${Object.entries(routes).map(([id,label]) => `<button class="btn" data-stg-route="${id}">${label}</button>`).join('')}</div>
-      <small role="status" id="stg-feedback"></small></section>
+    <section><h2>Quick Tools</h2>
+      <p>Find your existing files in Windows or review the hardware available to the game.</p>
+      <div class="stg-routes">
+        <button class="btn" data-stg-tool="Game">Open Game Folder</button>
+        <button class="btn" data-stg-tool="Saves">Open Saves Folder</button>
+        <button class="btn" data-stg-tool="Mods">Open Mods Folder</button>
+        <button class="btn" data-tab="System">View System Information</button>
+      </div>
+      <h3>Troubleshooting</h3><p>Review recent messages or find logs to share when reporting a problem.</p>
+      <div class="stg-routes"><button class="btn" data-tab="Logs">View Recent Logs</button>
+        <button class="btn" data-action="open-logs">Open Log Folder</button></div>
+    </section>
+    <section><h2>Performance Testing</h2>
+      <button role="switch" aria-checked="${!!state.config.launch.performanceRecording}" data-stg-tool="Recording" aria-describedby="stg-help">Performance Recording<i></i></button>
+      <p id="stg-help">Records FPS, stuttering and hardware usage to help identify performance problems. Leave this off for normal gameplay. Applies on your next launch.</p>
+      <strong id="stg-status"></strong>
+      <p>1. Turn recording on before Play. Approve the Windows prompt to capture frame times.</p>
+      <p>2. While parked, start your route. The start marker waits five seconds. Finish Test Route marks the end without stopping recording.</p>
+      <div class="stg-routes">${marker('RouteStart')}${marker('RouteEnd')}</div>
+      <details><summary>Mark an event while parked</summary><div class="stg-routes">${marker('Gameplay')}${marker('City')}${marker('Texture')}${marker('Pedestrian')}${marker('Stutter')}</div></details>
+      <p>3. Save before quitting. Wait for confirmation, then close the game normally. Check status again after analysis.</p>
+      <div class="stg-routes">${marker('Finish')}<button class="btn" data-stg-route="Status">Check Recording Status</button>
+      <button class="btn" data-stg-route="Open">Open Recorded Results</button></div>
+      <p role="status" id="stg-feedback">${esc(feedback)}</p></section>
+    <section><h2>Game loading</h2><p>Auto selects B for Series S and A for Series X. Manual choices last until you close the launcher.</p>${workers()}</section>
+    <section><details><summary>Advanced Diagnostics</summary>
+      <p>Developer tools for troubleshooting. They may reduce performance, work independently of recording and reset when you close the launcher.</p>
+      ${toggle('engine')}${toggle('observe')}${toggle('audit')}${toggle('card')}${toggle('second')}
+      <button class="btn" data-jump-settings="advanced">Advanced settings</button></details></section>
     </div>`
 }
 export function syncSession() {
+  const active = playing()
+  if (active && !wasPlaying) { finished = false; feedback = '' }
+  wasPlaying = active
+  const on = !!state.config.launch.performanceRecording
+  const status = el('stg-status')
+  if (status) status.textContent = !on ? 'Off' : !active ? 'On for next launch' :
+    finished ? 'Writer stopped · check results after exit' : 'Recording requested · check status to verify'
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-stg-route]')) {
-    b.disabled = b.dataset.stgRoute !== 'Open' && (pending || !state.process?.active || state.process.kind !== 'play')
+    b.disabled = pending || (!['Open','Status'].includes(b.dataset.stgRoute ?? '') && (!on || !active || finished))
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-worker],[data-stg-switch]')) b.disabled = state.starting
+  const toggle = document.querySelector<HTMLButtonElement>('[data-stg-tool="Recording"]')
+  if (toggle) {
+    toggle.disabled = pending || state.starting || !!state.process?.active || !!state.savingCount
+    toggle.setAttribute('aria-checked', String(on))
+  }
   const label = el('stg-feedback')
-  if (label) label.textContent = feedback
+  if (label && label.textContent !== feedback) label.textContent = feedback
 }
 export async function sessionClick(button: HTMLButtonElement, redraw: () => void) {
   const { worker: choice, stgSwitch: key, stgRoute: action } = button.dataset
-  if (choice || key) {
+  const tool = button.dataset.stgTool
+  if (tool && !pending) {
+    pending = true
+    syncSession()
+    try {
+      if (tool === 'Recording') {
+        const launch = state.config.launch
+        const before = !!launch.performanceRecording
+        launch.performanceRecording = !before
+        try { await saveConfig() } catch (error) { launch.performanceRecording = before; throw error }
+        feedback = before ? 'Recording off for normal play.' : 'Saved. Start the game to begin recording.'
+      } else if (tool === 'Saves') await openSavesFolder(state.config.paths.dataDir)
+      else if (tool === 'Mods') await invoke('open_mods_folder', { config: state.config, kind: 'default' })
+      else if (tool === 'Game') await invoke('stg_game_folder', {config: state.config})
+    } finally { pending = false; syncSession() }
+  } else if (choice || key) {
     if (choice && ['A','B','auto'].includes(choice)) session.profile = choice
     if (key && Object.hasOwn(switches,key)) {
       const field = key as keyof typeof switches
@@ -103,7 +157,12 @@ export async function sessionClick(button: HTMLButtonElement, redraw: () => void
     pending = true
     feedback = 'Waiting for ' + action + '…'
     syncSession()
-    try { feedback = await invoke<string>('stg_diagnostics', { action }) }
+    try {
+      feedback = await invoke<string>('stg_diagnostics', { action })
+      if (action === 'Finish') finished = true
+      if (action === 'RouteStart') feedback = 'Start marker saved. Begin driving.'
+      if (action === 'RouteEnd') feedback = 'End marker saved. Finish and Save Recording before quitting.'
+    }
     catch (error) { feedback = String(error) }
     finally { pending = false; syncSession() }
   }

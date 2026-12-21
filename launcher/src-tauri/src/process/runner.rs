@@ -137,6 +137,10 @@ impl Runner {
         let root = runtime_dir(&config.paths.larp_exe)?;
         let launcher = crate::shortcut::launcher_path(&app)?;
         let installation = crate::instance::lock_runner(&app, &root, &launcher)?;
+        #[cfg(windows)]
+        if kind == Kind::Play {
+            crate::mods::prepare_recording(&config, &launcher)?;
+        }
         let hardware = crate::hardware::detect();
         let vendor = hardware.vendor_id;
         let nvidia = configure_for_vendor(&mut config, kind, vendor)?;
@@ -372,6 +376,7 @@ impl Runner {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
+        let launch_time = SystemTime::now();
         let mut running = crate::platform::RunningChild::spawn(command, &mut output.installation)?;
         // The Unix wrapper's PID cannot identify a guest crash record.
         let pid = if !crate::platform::WRAPPED {
@@ -379,6 +384,9 @@ impl Runner {
         } else {
             0
         };
+        if output.status.kind == Kind::Play {
+            crate::stg::note_play(pid, launch_time);
+        }
         let stdout = running.child.stdout.take().unwrap();
         let stderr = running.child.stderr.take().unwrap();
 

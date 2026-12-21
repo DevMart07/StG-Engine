@@ -53,6 +53,7 @@ export interface LaunchOptions {
   prepareMode: 'full' | 'balanced' | 'fast'
   perfOverlay: boolean
   hidePipelineBanner: boolean
+  performanceRecording: boolean
   autoMinimize: boolean
   autoRuntimes: boolean
   gameLanguage: string

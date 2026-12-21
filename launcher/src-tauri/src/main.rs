@@ -1004,6 +1004,7 @@ fn main() {
             stg::stg_set_options,
             stg::stg_component_status,
             stg::stg_diagnostics,
+            stg::stg_game_folder,
             bootstrap,
             finish_close,
             platform::check_setup,

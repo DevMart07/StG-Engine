@@ -79,6 +79,46 @@ impl Options {
     }
 }
 
+// No background watcher. Read only the current launch's manifest on explicit request.
+static LAST_PLAY: Mutex<Option<(u32, u64)>> = Mutex::new(None);
+
+pub(crate) fn note_play(pid: u32, at: std::time::SystemTime) {
+    let ticks = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() / 100;
+    *LAST_PLAY.lock().unwrap_or_else(|e| e.into_inner()) = Some((pid, ticks as u64 + 116444736000000000));
+}
+
+fn recording_status(root: &Path, pid: u32, since: u64) -> Result<String, String> {
+    let mut found = None;
+    for entry in std::fs::read_dir(root).map_err(|_| "No recording folder yet.")? {
+        let entry = entry.map_err(|_| "Could not read recording folder.")?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(&format!("session-{pid}-")) { continue; }
+        let path = entry.path();
+        let Ok(raw) = std::fs::read_to_string(path.join("session-manifest.json")) else { continue };
+        let Ok(m) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) else { continue };
+        if m["GamePid"] != pid || m["SessionId"].as_str() != Some(name.as_ref())
+            || m["ProcessCreationFileTime"].as_u64().unwrap_or_default() < since { continue; }
+        if found.is_some() { return Err("Multiple sessions matched. Review recorded results.".into()); }
+        let has_data = |file: &str| path.join(file).metadata().is_ok_and(|f| f.len() > 4096);
+        found = Some(match m["Status"].as_str() {
+            Some("recording") if path.join("route-end.json").exists() => "End requested. Check the flush message and close normally for verification.",
+            Some("recording") if has_data("presentmon.csv") && has_data("vise-telemetry.csv") => "Recording session open. Frame and hardware files contain data.",
+            Some("recording") => "Session open. Waiting for frame and hardware data.",
+            Some("route-only") if m["ViseFlushConfirmed"] == true && m["PresentMonExitCode"] == 0 => "Test route saved. Only the marked route was verified.",
+            Some("captured") if m["ViseFlushConfirmed"] == true && m["PresentMonExitCode"] == 0 => "Recording complete. Open recorded results.",
+            _ => "Completion unconfirmed. Open recorded results and check the report.",
+        });
+    }
+    Ok(found.unwrap_or("No confirmed capture yet. Check the recording permission prompt.").into())
+}
+
+#[tauri::command]
+pub(crate) fn stg_game_folder(config: crate::config::Config) -> Result<(), String> {
+    crate::config::validate_path("gameDir", &config.paths.game_dir).map_err(|e| e.to_string())?;
+    crate::open_directory(&config.paths.game_dir).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub(crate) async fn stg_diagnostics(action: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || diagnostics(&action))
@@ -94,6 +134,11 @@ fn diagnostics(action: &str) -> Result<String, String> {
     let base = Path::new(r"C:\GTAVI\StG");
     let diag = base.join("diagnostics-dev3");
     let script = match action {
+        "Status" => {
+            let (pid, since) = (*LAST_PLAY.lock().unwrap_or_else(|e| e.into_inner()))
+                .ok_or("Launch the game from this window first.")?;
+            return recording_status(&diag.join("telemetry"), pid, since);
+        }
         "Open" => {
             let folder = diag.join("telemetry");
             if !folder.is_dir() {
@@ -135,6 +180,23 @@ fn diagnostics(action: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_ignores_old_pid_and_never_promotes_partial() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("session-77-123");
+        std::fs::create_dir(&folder).unwrap();
+        let write = |status: &str, flush: bool| std::fs::write(folder.join("session-manifest.json"),
+            serde_json::json!({"GamePid":77,"SessionId":"session-77-123","ProcessCreationFileTime":120,
+                "Status":status,"ViseFlushConfirmed":flush,"PresentMonExitCode":0}).to_string()).unwrap();
+        write("partial", false);
+        assert!(recording_status(dir.path(),77,121).unwrap().starts_with("No confirmed"));
+        assert!(recording_status(dir.path(),77,100).unwrap().contains("unconfirmed"));
+        write("captured", false);
+        assert!(recording_status(dir.path(),77,100).unwrap().contains("unconfirmed"));
+        write("captured", true);
+        assert!(recording_status(dir.path(),77,100).unwrap().contains("Recording complete"));
+    }
 
     #[test]
     fn child_profiles_and_independent_switches() {
