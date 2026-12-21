@@ -35,9 +35,9 @@ function updateMenu(): string {
   if (state.stgProtected) return `<button type="button" class="rail-update-btn" id="rail-update-btn" data-downloads aria-label="Updates and downloads"></button>
     <div hidden id="update-menu" popover>Online StG updates are not configured.</div>`
   return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"
-      aria-label="StG Engine 0.1.0-dev.8C · ${tx('VODKA version')}"></button>
+      aria-label="StG Engine 0.1.0-dev.8D · ${tx('VODKA version')}"></button>
     <div class="action-menu" popover id="update-menu" role="group" aria-label="${tx('VODKA update')}">
-      <p><strong>StG Engine 0.1.0-dev.8C</strong><br>VODKA base · v${esc(state.boot.appVersion)}<br>Licence · GPL-3.0-or-later</p>
+      <p><strong>StG Engine 0.1.0-dev.8D</strong><br>VODKA base · v${esc(state.boot.appVersion)}<br>Licence · GPL-3.0-or-later</p>
       <p id="stg-component-status">Local updates checked by the StG entry.</p>
       ${state.boot.platform?.updateMode === 'manual' ? `
       <p>${tx('Download {0} and extract it into a new folder.', state.boot.platform.archive)}</p>
@@ -71,7 +71,7 @@ function drawUpdateUi(): void {
   if (state.stgProtected) {
     const rail = el('rail-update-btn')
     if (rail && !rail.firstElementChild) {
-      rail.innerHTML = '<bdi class="rail-update-ver">0.1.0-dev.8C</bdi><span class="rail-update-label">Updates</span>'
+      rail.innerHTML = '<bdi class="rail-update-ver">0.1.0-dev.8D</bdi><span class="rail-update-label">Updates</span>'
       rail.title = 'Updates and downloads'
     }
     return
@@ -85,8 +85,8 @@ function drawUpdateUi(): void {
     rail.classList.toggle('has-update', !!available && !state.updateInstalling)
     const label = state.updateInstalling ? t('Updating…') : state.updateChecking ? t('Checking…')
       : available ? (state.stgProtected ? 'VODKA ' + available.latestVersion : t('Update v{0}', available.latestVersion)) : state.boot.platform?.updateMode === 'manual' ? t('Updates') : t('Check for updates')
-    rail.innerHTML = `<bdi dir="ltr" class="rail-update-ver" title="Upstream v${esc(version)}">v0.1.0-dev.8C</bdi><span class="rail-update-label">${esc(label)}</span>`
-    rail.title = `StG Engine 0.1.0-dev.8C · Upstream v${version} · ${label}`
+    rail.innerHTML = `<bdi dir="ltr" class="rail-update-ver" title="Upstream v${esc(version)}">v0.1.0-dev.8D</bdi><span class="rail-update-label">${esc(label)}</span>`
+    rail.title = `StG Engine 0.1.0-dev.8D · Upstream v${version} · ${label}`
     rail.setAttribute('aria-label', rail.title)
   }
   const review = el<HTMLButtonElement>('menu-update')
