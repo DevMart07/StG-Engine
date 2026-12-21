@@ -107,6 +107,7 @@ import './style.css'
 import './shell.css'
 import './redesign.css'
 import './stg.css'
+import './dropdown.css'
 import { sessionClick } from './stg'
 import { showRow, stepRow } from './pages/settings/selector'
 

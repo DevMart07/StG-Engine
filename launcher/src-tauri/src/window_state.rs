@@ -309,6 +309,25 @@ mod custom_frame {
         // SAFETY: Windows passes a writable STYLESTRUCT for WM_STYLECHANGING.
         // Leave extended styles and all resize, menu and minimize flags intact.
         unsafe {
+            // Tao already clips the maximized *client* to rcWork. Constrain
+            // the outer frameless HWND too, or the leftover non-client strip
+            // can still cover the taskbar. Preserve Tao's min/track limits.
+            if msg == WM_GETMINMAXINFO && l.0 != 0 {
+                use windows::Win32::Graphics::Gdi::{
+                    MONITORINFO, MONITOR_DEFAULTTONEAREST, MonitorFromWindow, GetMonitorInfoW
+                };
+                let result = DefSubclassProc(hwnd, msg, w, l);
+                let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+                    let bounds = &mut *(l.0 as *mut MINMAXINFO);
+                    let area = info.rcWork;
+                    bounds.ptMaxPosition.x = area.left - info.rcMonitor.left;
+                    bounds.ptMaxPosition.y = area.top - info.rcMonitor.top;
+                    bounds.ptMaxSize.x = area.right - area.left;
+                    bounds.ptMaxSize.y = area.bottom - area.top;
+                }
+                return result;
+            }
             if msg == WM_STYLECHANGING && w.0 as i32 == GWL_STYLE.0 && l.0 != 0 {
                 (*(l.0 as *mut STYLESTRUCT)).styleNew &= !WS_CAPTION.0;
             } else if msg == WM_NCDESTROY {

@@ -31,7 +31,7 @@ export function renderGraphicsTop(fit: ConfigFit): string {
   const art = (id: string) => `<canvas width="264" height="264" data-art="${id}" aria-hidden="true"></canvas>`
   const hint = renderFitHint(fit) + (history?.undo && !history.undo.launch.console
     ? `<button type="button" class="link-btn" id="undo-preset" data-action="undo-preset">${tx('Undo')}</button>` : '')
-  return `<div class="verdict"><h1>${esc(verdict(fit, current && t(current.label)))}</h1>${hint}</div>
+  return `<div class="verdict"><h1>${esc(verdict(fit, current && t(current.label)))}</h1>${hint}<small>Estimated demand against the local memory budget. Dedicated capacity, live allocations and shared RAM are separate.</small></div>
     <div class="looks" role="radiogroup" aria-label="${tx('Quality preset')}">
       ${presets.map(item => `<button type="button" class="look" role="radio" id="graphics-${item.id}"
         data-action="graphics-preset" data-profile="${item.id}" aria-checked="${item === current}"

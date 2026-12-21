@@ -13,6 +13,49 @@ pub(super) struct Adapter {
 
 // Keep setup, launch and diagnostics in the same DXGI preference order.
 pub(super) fn adapters() -> Vec<Adapter> {
+    enumerate(false)
+}
+
+// Driver records are display-only. Never change adapter order, engine selection
+// or shader policy based on a friendly name from another source.
+fn display_name(vendor: u32, device: u32) -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows::core::HSTRING;
+    let pci = format!("pci\\ven_{vendor:04x}&dev_{device:04x}");
+    let mut matched = None;
+    for slot in 0..32 {
+        let path = HSTRING::from(format!(r"SYSTEM\CurrentControlSet\Control\Class\{{4d36e968-e325-11ce-bfc1-08002be10318}}\{slot:04}"));
+        let read = |key: &str| {
+            let mut buf = [0u16; 512];
+            let mut bytes = size_of_val(&buf) as u32;
+            // SAFETY: strings live through the synchronous call and bytes is buffer capacity.
+            unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, &path, &HSTRING::from(key), RRF_RT_REG_SZ,
+                None, Some(buf.as_mut_ptr().cast()), Some(&mut bytes)) }.ok().ok()?;
+            String::from_utf16(&buf[..buf.iter().position(|v| *v == 0)?]).ok()
+        };
+        let Some(id) = read("MatchingDeviceId") else { continue };
+        if !matches_pci(&id, &pci) { continue }
+        let Some(name) = read("DriverDesc") else { continue };
+        if name.trim().is_empty() || name.starts_with('@') { continue }
+        if matched.as_ref().is_some_and(|prior| prior != &name) { return None }
+        matched = Some(name);
+    }
+    matched
+}
+
+fn matches_pci(id: &str, pci: &str) -> bool {
+    id.to_ascii_lowercase().strip_prefix(pci).is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('&'))
+}
+
+#[test]
+fn matching_driver_requires_both_exact_ids() {
+    let pci = r"pci\ven_10de&dev_2882";
+    assert!(matches_pci(r"PCI\VEN_10DE&DEV_2882&SUBSYS_0000", pci));
+    assert!(!matches_pci(r"PCI\VEN_10DE&DEV_28820", pci));
+    assert!(!matches_pci(r"PCI\VEN_1002&DEV_2882", pci));
+}
+
+fn enumerate(for_display: bool) -> Vec<Adapter> {
     use windows::{
         Win32::Graphics::Dxgi::{
             CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
@@ -54,9 +97,8 @@ pub(super) fn adapters() -> Vec<Adapter> {
                     .map(|v| v as u64);
                 Some(Adapter {
                     luid: desc.AdapterLuid,
-                    gpu: String::from_utf16_lossy(&desc.Description)
-                        .trim_end_matches('\0')
-                        .to_owned(),
+                    gpu: for_display.then(|| display_name(desc.VendorId, desc.DeviceId)).flatten()
+                        .unwrap_or_else(|| String::from_utf16_lossy(&desc.Description).split('\0').next().unwrap_or_default().trim().to_owned()),
                     vendor: desc.VendorId,
                     vram: desc.DedicatedVideoMemory,
                     umd,
@@ -101,7 +143,7 @@ pub fn detect() -> Hardware {
     } else {
         "Windows".into()
     };
-    let mut hw = describe(adapters(), os);
+    let mut hw = describe(enumerate(true), os);
     (hw.display_width, hw.display_height) = primary_display().unzip();
     hw
 }
