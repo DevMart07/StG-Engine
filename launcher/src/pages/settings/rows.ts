@@ -6,7 +6,7 @@ import { groups } from './sections'
 import { settingValue, unlockerRelevant } from '../../render'
 import { LAUNCHER_LANGUAGES, t } from '../../i18n'
 import {
-  PALETTE_PRESETS, detectActivePreset, getPreset, hasCustomTokenOverrides, resolveEffectiveTokens,
+  STG_PRESETS, detectActivePreset, getPreset, hasCustomTokenOverrides, resolveEffectiveTokens,
 } from '../../palette'
 import { isNvidiaGpu, renderFieldByKey, renderLaunchFieldRow, renderPathSettingRow, tx } from '../../render'
 import { renderUiScaleControl } from '../../scale'
@@ -22,15 +22,15 @@ function renderAppearanceSection(): string {
   const custom = hasCustomTokenOverrides(state.config.theme)
   const preset = getPreset(active)
   const resolved = resolveEffectiveTokens(state.config.theme)
-  const chips = PALETTE_PRESETS.map(p => {
+  const chips = STG_PRESETS.map(p => {
     const pressed = p.id === active && !custom
-    return `<button type="button" class="theme-chip" data-preset="${p.id}" aria-pressed="${pressed}" title="${tx(p.name)} · ${tx(p.tagline)}">
+    return `<button type="button" class="theme-chip" data-preset="${p.id}" aria-pressed="${pressed}" title="${esc(p.name)} · ${p.end ? esc(p.tagline) : tx(p.tagline)}">
       <span class="theme-chip-dots" aria-hidden="true">
         <span style="background:${p.tokens.bg}"></span>
         <span style="background:${p.tokens.surface}"></span>
         <span style="background:${p.tokens.accent}"></span>
       </span>
-      <span class="theme-chip-name">${tx(p.name)}</span>
+      <span class="theme-chip-name">${esc(p.name)}</span>
     </button>`
   }).join('')
 
@@ -85,7 +85,7 @@ function renderAppearanceSection(): string {
               <span class="swatch-trio" id="palette-trigger-swatches" aria-hidden="true">
                 ${[resolved.bg, resolved.surface, resolved.accent].map(c => `<span class="swatch-dot" style="background:${c}"></span>`).join('')}
               </span>
-              <span id="palette-trigger-name">${esc(custom ? t('{0} (Custom)', t(preset.name)) : t(preset.name))}</span>
+              <span id="palette-trigger-name">${esc(custom || !STG_PRESETS.includes(preset) ? 'Custom' : preset.name)}</span>
             </button>
           </div>
         </div>

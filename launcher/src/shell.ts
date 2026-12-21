@@ -35,7 +35,7 @@ import {
 } from './pages/system'
 import {
   CORE_TOKEN_KEYS,
-  PALETTE_PRESETS,
+  STG_PRESETS,
   THEME_TOKENS,
   applyThemeToDocument,
   buildThemeForPreset,
@@ -168,7 +168,7 @@ function updatePaletteTrigger(): void {
   const resolved = resolveEffectiveTokens(state.config.theme)
   const nameEl = el('palette-trigger-name')
   const swatchesEl = el('palette-trigger-swatches')
-  if (nameEl) nameEl.textContent = custom ? t('{0} (Custom)', t(preset.name)) : t(preset.name)
+  if (nameEl) nameEl.textContent = custom || !STG_PRESETS.includes(preset) ? 'Custom' : preset.name
   if (swatchesEl) {
     swatchesEl.innerHTML = [resolved.bg, resolved.surface, resolved.accent]
       .map(c => `<span class="swatch-dot" style="background:${c}"></span>`)
@@ -295,7 +295,7 @@ function drawPaletteDrawer(): void {
   const custom = hasCustomTokenOverrides(state.config.theme)
   const resolved = resolveEffectiveTokens(state.config.theme)
 
-  const presetsHtml = PALETTE_PRESETS.map(preset => {
+  const presetsHtml = STG_PRESETS.map(preset => {
     const isPressed = preset.id === activePreset && !custom
     return `
       <button type="button" class="preset-card" id="preset-${preset.id}" data-preset="${preset.id}" aria-pressed="${isPressed}">
@@ -306,8 +306,8 @@ function drawPaletteDrawer(): void {
             <span style="background:${preset.tokens.accent}"></span>
           </span>
           <span>
-            <span class="preset-name">${tx(preset.name)}</span><br>
-            <span class="preset-tagline">${tx(preset.tagline)}</span>
+            <span class="preset-name">${esc(preset.name)}</span><br>
+            <span class="preset-tagline">${preset.end ? esc(preset.tagline) : tx(preset.tagline)}</span>
           </span>
         </span>
         <span class="preset-check">${icons.check}</span>

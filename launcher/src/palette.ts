@@ -11,6 +11,7 @@ export interface PalettePreset {
   backendPreset: BackendPresetId
   name: string
   tagline: string
+  end?: string
   scheme: 'dark' | 'light'
   tokens: Record<string, string>
 }
@@ -248,7 +249,33 @@ const LEGACY_PRESETS: PalettePreset[] = [
   },
 ]
 
-const ALL_PRESETS = [...PALETTE_PRESETS, ...LEGACY_PRESETS]
+
+// Preserve the on-disk and overlay ABI. Named StG palettes travel as the existing
+// preset + all fourteen colour overrides. Edited colours always win.
+function studio(id: PresetId, backendPreset: BackendPresetId, hex: string, end: string): PalettePreset {
+  const scheme = id === 'light' ? 'light' : 'dark'
+  const base = scheme === 'light' ? PALETTE_PRESETS[2] : PALETTE_PRESETS[0]
+  const tokens = { ...base.tokens }
+  if (scheme === 'dark') tokens.danger = '#ffabb2'
+  hex.split(' ').forEach((value,i) => {
+    const key = ['bg','bg-elevated','surface','surface-hover','border','border-strong','fg','fg-muted','fg-subtle','accent','accent-fg'][i]
+    tokens[key] = '#' + value
+  })
+  return { id, backendPreset, scheme, tokens, name: id[0].toUpperCase()+id.slice(1), tagline: tokens.accent.toUpperCase(), end: '#'+end }
+}
+export const STG_PRESETS: PalettePreset[] = [
+  { ...PALETTE_PRESETS[0], name: 'StG Signature' },
+  studio('midnight', 'obsidian', '070f22 0d1a32 142441 1d3354 293d60 54729c f2f6ff baccdf 9eafcd 72bcff 03162c', '487eff'),
+  studio('crimson', 'vice', '110d12 1b151c 261c24 382632 4a2937 8e5561 fff5f5 e8bec8 c599a8 ff657c 280710', 'ff3455'),
+  studio('emerald', 'ocean', '061511 0b201a 103026 183e34 205343 387b67 effff7 b7dcca 93bdab 47ecac 00271a', '24c6be'),
+  studio('arctic', 'zinc', '111a26 1c2938 233344 304355 3f5265 668097 f3fbff c5dcef abc1d7 98e4ff 092030', 'e3efff'),
+  studio('sunset', 'leonida', '1c0c24 28152f 391e3f 48234e 602f57 a36186 fff4fa ecc6df dba8c7 ffa565 290e26', 'ff5397'),
+  studio('royal', 'obsidian', '110d22 1f1737 2d2149 3e3162 52407c 7863ad f9f4ff d7caf2 b49cd9 cdb0ff 1e103d', '9666ff'),
+  studio('monochrome', 'obsidian', '030303 101010 1b1b1b 2c2c2c 383838 696969 ffffff d3d3d3 acacac ffffff 090909', 'afafaf'),
+  studio('light', 'paper', 'eef3fa ffffff e6edf8 d9e5f6 c1d1e4 8197b3 101a29 354864 546786 184dbe ffffff', '7233b7'),
+]
+const ALL_PRESETS = [...STG_PRESETS, ...PALETTE_PRESETS.slice(1), ...LEGACY_PRESETS]
+
 const HEX_RE = /^#[\da-f]{6}$/i
 
 export function isValidHex(value: string): boolean {
@@ -273,24 +300,26 @@ function matchesPresetColors(colors: Values, preset: PalettePreset): boolean {
 }
 
 export function detectActivePreset(theme: Theme): PresetId {
+  const match = STG_PRESETS.find(p => p.end && p.backendPreset === theme.preset && matchesPresetColors(theme.colors,p))
+  if (match) return match.id
   if (theme.preset === 'obsidian' && matchesPresetColors(theme.colors, INK_PRESET)) {
     return 'ink'
   }
   const found = ALL_PRESETS.find(
-    preset => preset.id !== 'ink' && preset.backendPreset === theme.preset,
+    preset => !preset.end && preset.id !== 'ink' && preset.backendPreset === theme.preset,
   )
   return found ? found.id : 'ember'
 }
 
 export function hasCustomTokenOverrides(theme: Theme): boolean {
   const active = detectActivePreset(theme)
-  if (active === 'ink') return false
+  if (active === 'ink' || getPreset(active).end) return false
   return Object.keys(theme.colors).length > 0
 }
 
 export function buildThemeForPreset(id: PresetId): Theme {
   const preset = getPreset(id)
-  if (id === 'ink') {
+  if (id === 'ink' || preset.end) {
     return {
       preset: preset.backendPreset,
       colors: { ...preset.tokens },
@@ -328,6 +357,10 @@ export function applyThemeToDocument(theme: Theme): void {
   const root = document.documentElement
   const active = detectActivePreset(theme)
   root.dataset.theme = active
+  const preset = getPreset(active)
+  root.style.colorScheme = preset.scheme
+  root.dataset.signature = String(active === 'ember' && !hasCustomTokenOverrides(theme))
+  root.style.setProperty('--beam-end', preset.end ?? 'var(--accent)')
   const resolved = resolveEffectiveTokens(theme)
   for (const { key } of THEME_TOKENS) {
     const custom = theme.colors[key]

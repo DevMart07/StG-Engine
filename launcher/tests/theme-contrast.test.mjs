@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { launcherScript, statements } from './launcher-source.mjs'
 import {
-  PALETTE_PRESETS, THEME_TOKENS, buildThemeForPreset, detectActivePreset, getPreset,
+  STG_PRESETS, PALETTE_PRESETS, THEME_TOKENS, buildThemeForPreset, detectActivePreset, getPreset,
   hasCustomTokenOverrides, resolveEffectiveTokens,
 } from '../src/palette.ts'
 
@@ -25,7 +25,7 @@ function readable(label, foreground, background) {
   assert.ok(contrast >= 4.5, label + ' contrast ' + contrast.toFixed(2))
 }
 
-test('both pickers offer six named presets that need no saved overrides', () => {
+test('legacy backend identities round-trip without saved overrides', () => {
   assert.deepEqual(PALETTE_PRESETS.map(({ id, name }) => [id, name]), [
     ['ember', 'StG Engine'], ['obsidian', 'Obsidian'], ['paper', 'Paper'],
     ['vice', 'Vice'], ['ocean', 'Ocean'], ['leonida', 'Leonida'],
@@ -37,6 +37,22 @@ test('both pickers offer six named presets that need no saved overrides', () => 
     assert.equal(scheme, id === 'paper' ? 'light' : 'dark')
     assert.deepEqual(Object.keys(tokens).sort(), THEME_TOKENS.map(({ key }) => key).sort())
     assert.deepEqual(resolveEffectiveTokens(theme), tokens)
+  }
+})
+
+test('nine StG themes survive serialization, maintain readable text and preserve edits', () => {
+  assert.deepEqual(STG_PRESETS.map(p=>p.name), ['StG Signature','Midnight','Crimson','Emerald','Arctic','Sunset','Royal','Monochrome','Light'])
+  for (const {id,tokens} of STG_PRESETS) {
+    const theme = JSON.parse(JSON.stringify(buildThemeForPreset(id)))
+    assert.equal(detectActivePreset(theme), id)
+    assert.equal(hasCustomTokenOverrides(theme), false)
+    assert.deepEqual(resolveEffectiveTokens(theme), tokens)
+    for (const bg of ['bg','surface','surface-hover','bg-elevated'])
+      for (const fg of ['fg','fg-muted','danger','warn']) readable(id + ' ' + fg, rgb(tokens[fg]), rgb(tokens[bg]))
+    readable(id, rgb(tokens['accent-fg']),rgb(tokens.accent))
+    theme.colors.accent = '#123456'
+    assert.equal(hasCustomTokenOverrides(theme), true)
+    assert.deepEqual(resolveEffectiveTokens(theme), {...tokens,accent:'#123456'})
   }
 })
 
