@@ -48,7 +48,7 @@ $names+='nvidia-od/191ecaed66eea3b1.compute.dxil'
 [Array]::Sort($names,[StringComparer]::Ordinal)
 $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
 foreach($name in $names){
-    $path="$shader\$name"
+    $path=[IO.Path]::GetFullPath("$shader\$name")
     $hash.AppendData([Text.Encoding]::UTF8.GetBytes($name+[char]0))
     $hash.AppendData([Convert]::FromHexString((Get-FileHash -LiteralPath $path).Hash))
     $files['shader-replace\'+$name.Replace('/','\')]=$path
