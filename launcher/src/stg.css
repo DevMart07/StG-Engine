@@ -198,3 +198,12 @@
   #canvas[data-screen=Play] .canvas-inner {height:auto}
   .stg-hardware {display:none}
 }
+.stg-library-link {position:absolute;top:12px;right:16px}
+.stg-library {margin:auto;width:min(540px,92vw);max-height:88vh;overflow:auto;background:var(--bg-elevated);color:var(--fg);border:1px solid var(--border-strong);border-radius:18px;padding:24px}
+.stg-library::backdrop {background:#020511bc}
+.stg-library :is(header,div) {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.stg-library header {justify-content:space-between}
+.stg-library p,.stg-library small {display:block;overflow-wrap:anywhere;line-height:1.55;color:var(--fg-muted);margin:8px 0 16px}
+.stg-library [hidden] {display:none!important}
+.stg-library progress {width:100%;margin-bottom:14px}
+.stg-library progress::-webkit-progress-value {background:var(--beam)}

@@ -19,6 +19,8 @@ mod save_import;
 mod settings;
 mod shortcut;
 mod stg;
+#[cfg(windows)]
+mod library;
 mod updater;
 mod window_state;
 
@@ -1005,6 +1007,12 @@ fn main() {
             stg::stg_component_status,
             stg::stg_diagnostics,
             stg::stg_game_folder,
+            #[cfg(windows)]
+            library::library_locate,
+            #[cfg(windows)]
+            library::library_package,
+            #[cfg(windows)]
+            library::library_cancel,
             bootstrap,
             finish_close,
             platform::check_setup,

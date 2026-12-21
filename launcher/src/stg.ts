@@ -24,6 +24,7 @@ export function home() {
     <div class="stg-hero">
       <div class="stg-grid"></div><div class="stg-skyline"></div>
       <img src="${logo}" alt="StG" draggable="false">
+      <button class="btn stg-library-link" data-library>Game library</button>
       <div class="stg-emblem">ENGINE</div>
       <div class="stg-version">0.1.0 &nbsp;/&nbsp; DEV.8A</div>
       <div class="stg-hardware" id="stg-hardware"></div>

@@ -135,6 +135,7 @@ function wireEvents(): void {
     if (!button || (state.updateInstalling && !button.closest('.win-controls'))) return
 
     try {
+      if (button.dataset.library !== undefined) return (await import('./library')).showLibrary()
       if (button.dataset.worker || button.dataset.stgSwitch || button.dataset.stgRoute || button.dataset.stgTool) return await sessionClick(button, renderPane)
       if (button.dataset.rowReset !== undefined) document.querySelector<HTMLButtonElement>('.focused .revert-btn, .focused [data-clear-path]')?.click()
       else if (button.dataset.sub) selectSub(button.dataset.sub)

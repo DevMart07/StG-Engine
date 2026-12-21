@@ -46,7 +46,7 @@ fn inspect(path: &Path) -> Reply<Option<String>> {
 
 // Same PE TimeDateStamp and SizeOfImage pair as larp-ultrawide's BUILDS.
 // This is a display hint, not a substitute for the loader's full build check.
-fn image_version(path: &Path) -> Option<String> {
+pub(crate) fn image_version(path: &Path) -> Option<String> {
     let mut exe = File::open(path).ok()?;
     let mut dos = [0; 64];
     exe.read_exact(&mut dos).ok()?;
