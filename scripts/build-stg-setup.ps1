@@ -9,7 +9,7 @@ $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
-StG Engine 0.1.0-dev.8B • private development build $BuildId
+StG Engine 0.1.0-dev.8C • private development build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
 Includes selected RC.3 changes and compiled application shaders from skuza-oss/vodka b0c053da7b81931509e30a712cb88161e4160186.
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
