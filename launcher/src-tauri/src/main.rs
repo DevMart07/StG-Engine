@@ -25,6 +25,7 @@ mod library;
 mod transfer;
 #[cfg(windows)]
 mod catalog;
+mod artwork;
 mod providers;
 mod updater;
 mod window_state;
@@ -1040,6 +1041,8 @@ fn main() {
             library::library_cancel,
             #[cfg(windows)]
             providers::provider_check,
+            artwork::artwork_folder,
+            artwork::artwork_read,
             providers::provider_apply,
             providers::provider_cancel,
             catalog::catalog_check,

@@ -252,7 +252,7 @@ dialog .version-actions {position:sticky;bottom:0;background:var(--bg-elevated);
   #launch-more svg, .theme-chip, .btn, dialog, .stg-library progress::-webkit-progress-value {animation:none;transition:none}
 }
 
-/* A CSS animation owns the 30s clock. Pausing pauses both fill and advancement. */
+/* A Web Animation owns the 30s clock. Pausing pauses both fill and advancement. */
 stg-artwork {position:absolute;inset:0;pointer-events:none}
 .stg-scene {z-index:-1;background:#101b3a}
 .stg-scene > i {opacity:0;background:center 52% / cover no-repeat}
@@ -283,17 +283,21 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
 .art-settings input[type=file] {max-width:100%}
 .art-picker {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .art-picker [aria-pressed=true] {outline:2px solid #21bffa}
-@keyframes art-time {from {transform:scaleX(0)}to {transform:scaleX(1)}}
 .tabs .pf:has(+ #settings-profile-bar:popover-open) svg {transform:rotate(180deg)}
 .stg-tools details > summary {list-style:none}
 .stg-tools details > summary::before {content:"";display:inline-block;width:6px;height:6px;margin:0 10px 2px 3px;
   border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
 .stg-tools details[open] > summary::before {transform:rotate(45deg)}
 @media (prefers-reduced-motion:no-preference) {
-  stg-artwork[data-auto] .art-strip b {animation:art-time 30s linear both}
-  :is(.stg-hidden,.stg-running) .art-strip b, stg-artwork:is([data-paused],:has(dialog[open])) .art-strip b {animation-play-state:paused!important}
   :root:not(.stg-running,.stg-hidden) .stg-scene > i {transition:opacity 1.15s ease-in-out}
   .tabs .pf svg,.stg-tools summary::before {transition:transform 245ms cubic-bezier(.2,.8,.2,1)}
   :root:not(.stg-running,.stg-hidden) #settings-profile-bar:popover-open {animation:stg-appear .23s ease-out}
   .art-strip button::before {transition:background-color .2s}
 }
+.shader-drawer-top > img {filter:drop-shadow(0 0 5px #17bfffcc) drop-shadow(0 0 10px #0074ff80)}
+.art-files {display:flex;flex-wrap:wrap;gap:6px}
+.art-picker button {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.art-strip button[data-scene] {grid-template-columns:minmax(0,1fr);padding-inline:2px}
+.art-strip button[aria-pressed=true] {flex-grow:2}
+.art-strip b {width:100%;display:block}
+@media (prefers-reduced-motion:reduce) {.art-strip b {transform:none!important}}
