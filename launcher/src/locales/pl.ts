@@ -422,6 +422,8 @@ export default {
   "Missing shader-replace folder. Extract the complete Linux archive or select a shader folder.": "Brak folderu shader-replace. Rozpakuj całe archiwum dla systemu Linux lub wybierz folder shaderów.",
   "Open releases": "Zobacz wydania",
   "Overrides lock the corresponding F10 controls. Choose Inherit to use the environment or game settings.": "Wymuszone ustawienia blokują odpowiednie opcje w menu F10. Wybierz „Dziedzicz”, aby użyć ustawień środowiska lub gry.",
+  "StG Engine core": "StG Engine core",
+  "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.": "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.",
   "Path to the VODKA core": "Ścieżka do rdzenia VODKA",
   "Pinned in Settings → Game & Launcher": "Wymuszono w sekcji Ustawienia → Gra i launcher",
   "Previous launcher settings": "Poprzednie ustawienia launchera",
