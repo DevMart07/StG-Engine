@@ -434,6 +434,10 @@ unsafe impl Sync for Pending {}
 impl Pending {
     pub(crate) fn new(shaders: Vec<Arc<Shader>>, graphics: Option<Arc<GraphicsState>>) -> Pending {
         let key = key_of(shaders.iter().map(|s| (s.stage, s.hash.as_str())), graphics.as_deref());
+        Self::with_key(key, shaders, graphics)
+    }
+
+    fn with_key(key: String, shaders: Vec<Arc<Shader>>, graphics: Option<Arc<GraphicsState>>) -> Pending {
         let is_compute = matches!(shaders.as_slice(), [only] if only.stage == "compute");
         let tier = if is_compute {
             TIER_NONE
@@ -1933,7 +1937,7 @@ fn preload_on_creation(lazy: bool, compute: bool, tier: u8) -> bool {
 /// dispatch can cost seconds of the opening sequence while its clock runs.
 /// In lazy mode use the title's own two creation batches, with the usual
 /// startup workers and render-phase fence, without replaying every permutation.
-pub(crate) fn created(p: Pending) -> Arc<Pending> {
+pub(crate) fn created(key: String, shaders: &[Arc<Shader>], graphics: Option<Arc<GraphicsState>>) -> Arc<Pending> {
     static START: std::sync::Once = std::sync::Once::new();
     let lazy = lazy_pipelines();
     let plan = predictions();
@@ -1953,8 +1957,15 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
             listed(lazy, replay_drawn, plan, baseline);
         }
     });
-    CREATED[usize::from(p.computes())].fetch_add(1, Ordering::Relaxed);
-    let p = shared(p);
+    let compute = matches!(shaders, [only] if only.stage == "compute");
+    CREATED[usize::from(compute)].fetch_add(1, Ordering::Relaxed);
+    // The title often creates a pipeline already interned by listed(). Use
+    // the same full key and lock. Materialise a second shader vector and its
+    // atomic references only for a new entry. No driver calls under the lock.
+    let p = {
+        let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        intern_created(shared.get_or_insert_with(HashMap::new), key, shaders, &graphics, super::hot_flags_cache)
+    };
     if !p.computes() && prior_draws().contains(p.key()) {
         p.mark_preload_drawn();
     } else if plan.cuts {
@@ -1969,6 +1980,20 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
         queue(&q);
     }
     p
+}
+
+fn intern_created(
+    map: &mut HashMap<String, Arc<Pending>>,
+    key: String,
+    shaders: &[Arc<Shader>],
+    graphics: &Option<Arc<GraphicsState>>,
+    publish: impl FnOnce() -> bool,
+) -> Arc<Pending> {
+    map.entry(key).or_insert_with_key(|key| {
+        let mut p = Pending::with_key(key.clone(), shaders.to_vec(), graphics.clone());
+        p.drawn = super::Published::new(publish());
+        Arc::new(p)
+    }).clone()
 }
 
 /// Quad history names the recorded stages. A shared shader keeps the stage
@@ -4267,6 +4292,26 @@ fn say_drained() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_reuses_listed_pending_and_keeps_distinct_full_keys() {
+        let mut entries = HashMap::new();
+        let shaders = vec![test_shader("vertex", "00112233445566aa"), test_shader("pixel", "00112233445566bb")];
+        let graphics = Some(Arc::new(GraphicsState::default()));
+        let listed = Arc::new(Pending::new(shaders.clone(), graphics.clone()));
+        let key = listed.key().to_owned();
+        entries.insert(key.clone(), listed.clone());
+        let hit = intern_created(&mut entries, key, &shaders, &graphics, || panic!("hit must not initialise"));
+        assert!(Arc::ptr_eq(&hit, &listed));
+        let another = Pending::new(shaders.clone(), None);
+        let miss = intern_created(&mut entries, another.key.clone(), &shaders, &None, || false);
+        assert_eq!(miss.key(), another.key());
+        assert_eq!(miss.preload_tier(), another.preload_tier());
+        assert_eq!(entries.len(), 2);
+        drop(entries);
+        assert_eq!(Arc::strong_count(&miss), 1);
+        assert_eq!(Arc::strong_count(&listed), 2);
+    }
 
     #[test]
     fn startup_hold_covers_the_clamp_with_trim_disabled_or_warm_skipped_or_completed() {

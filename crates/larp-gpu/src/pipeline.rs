@@ -2655,18 +2655,18 @@ fn hand_out(
     out: *mut This,
 ) -> HRESULT {
     tracing::trace!(?shaders, "pipeline: created");
-    let host = make::Pending::new(shaders.clone(), graphics);
     let builder = of_builder(&shaders);
     // The structure builder's are never made; every other is queued for
     // the workers now, and listed for the next start.
     let host = if builder || shaders.is_empty() {
-        Arc::new(host)
+        Arc::new(make::Pending::new(shaders.clone(), graphics))
     } else {
+        let key = make::key_of(shaders.iter().map(|s| (s.stage, s.hash.as_str())), graphics.as_deref());
         for s in &shaders {
             record.shader(s);
         }
-        created::note(host.key(), &record, &shaders);
-        make::created(host)
+        created::note(&key, &record, &shaders);
+        make::created(key, &shaders, graphics)
     };
     let quad = OnceLock::new();
     let pipeline = Box::new(Pipeline {
