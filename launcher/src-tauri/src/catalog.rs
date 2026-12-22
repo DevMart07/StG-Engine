@@ -154,18 +154,31 @@ fn load(channel: &str) -> Result<Feed> {
 fn compatible(item: &Item) -> Result<()> {
     compatible_with(item, VERSION)
 }
+// SemVer sorts numeric "9" before alphanumeric "8D". Translate just the
+// legacy release family for ordering, never rewrite signed metadata.
+fn release_order(raw: &str) -> Result<Version> {
+    let mut v = Version::parse(raw)?;
+    if (v.major, v.minor, v.patch) == (0, 1, 0) {
+        if let [b'd', b'e', b'v', b'.', b'8', letter @ b'A'..=b'D'] = *v.pre.as_bytes() {
+            v.pre = semver::Prerelease::new(&format!("dev.8.{}", letter - b'A' + 1))?;
+        }
+    }
+    Ok(v)
+}
+
 fn compatible_with(item: &Item, installed: &str) -> Result<()> {
+    let current = release_order(installed)?;
     ensure!(
         item.architecture == "windows-x64"
             && item.runtime == "0.8.1"
             && item.game == "1.0.2.1"
-            && Version::parse(&item.minimum)? <= Version::parse(installed)?,
+            && release_order(&item.minimum)?.cmp_precedence(&current).is_le(),
         "Incompatible update"
     );
     ensure!(!item.sha256.eq_ignore_ascii_case("6607AEE7DB670825B49363A04A9BB8A00C2858A844F25C6E91D1F2D6544DCAED"), "Blocked legacy Luau package");
     match item.id.as_str() {
         "engine" => ensure!(
-            Version::parse(&item.version)? > Version::parse(installed)?
+            release_order(&item.version)?.cmp_precedence(&current).is_gt()
                 && item.dependencies.is_empty()
                 && item.mods == "preserve"
                 && item.size <= 1 << 30,
@@ -697,6 +710,19 @@ mod tests {
             abi: "".into(),
             previous: None,
         }
+    }
+    #[test]
+    fn legacy_release_order() -> Result<()> {
+        let mut item = fixture();
+        item.minimum = "0.1.0-dev.8B".into();
+        item.version = "0.1.0-dev.9".into();
+        compatible_with(&item, "0.1.0-dev.8D")?;
+        assert!(compatible_with(&item, "0.1.0-dev.8A").is_err());
+        item.version = "0.1.0-dev.8D".into();
+        assert!(compatible_with(&item, "0.1.0-dev.9").is_err());
+        item.version = "0.1.0-dev.9+repack".into();
+        assert!(compatible_with(&item, "0.1.0-dev.9").is_err());
+        Ok(())
     }
     #[test]
     #[ignore = "requires the packaged release in STG_FIXTURE_SETUP"]
