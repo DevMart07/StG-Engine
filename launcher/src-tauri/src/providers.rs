@@ -16,6 +16,7 @@ use std::{
 };
 use tauri::{Manager, ipc::Channel};
 mod managed;
+pub(crate) mod vise;
 const K: &str = "ACDevkit/Kerosene";
 const V: &str = "letilav0/VISE";
 const CURRENT: &str = "0.14.5-alpha";
@@ -158,13 +159,21 @@ fn discover(repo: &str) -> Result<(Version, String)> {
         .iter()
         .find(|a| a.name == name)
         .context("No matching official Windows runtime asset")?;
-    if repo == K && v.to_string() == CURRENT {
+    let tag = v.to_string();
+    let reviewed = if repo == K && tag == CURRENT {
+        Some((SIZE, ARCHIVE))
+    } else if repo == V && tag == vise::VERSION {
+        Some((vise::SIZE, vise::ARCHIVE))
+    } else {
+        None
+    };
+    if let Some((size, archive)) = reviewed {
         ensure!(
-            asset.size == SIZE
+            asset.size == size
                 && asset
                     .digest
                     .as_deref()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(&format!("sha256:{ARCHIVE}"))),
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&format!("sha256:{archive}"))),
             "Release asset changed. Verification blocked."
         );
     }
@@ -203,7 +212,10 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
     }
     if !k {
         let core = root.join("vise_core.dll");
-        r.installed = if mods::matches_pin(&core, mods::CORE) {
+        r.installed = if mods::matches_pin(&core, vise::CORE)
+            && mods::proxy(root).is_ok_and(|p| mods::matches_pin(&p, vise::PROXY)) {
+            vise::VERSION
+        } else if mods::matches_pin(&core, mods::CORE) {
             "0.7.1"
         } else if core.exists() {
             "Unknown"
@@ -211,13 +223,22 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
             "Missing"
         }
         .into();
-        r.status.push_str(if r.latest == "0.9.7" {
-            "Update unavailable. VISE 0.9.7 replaces ViceHook and the proxy/core together. The Windows runner also includes Luau. A supported migration for this RPC, recorder and plugin stack has not been verified. See Release notes and keep the installed loader."
+        r.status.push_str(if r.installed == vise::VERSION {
+            "The reviewed VISE 0.9.7 core and proxy are installed."
         } else if r.latest.is_empty() {
             "The installed VISE foundation is retained. Check official releases for package status."
         } else {
             "Update unavailable. This release has no verified compatible Windows foundation package in StG. See Release notes."
         });
+        if r.latest == vise::VERSION && r.installed != vise::VERSION {
+            match vise::ready(root) {
+                Ok(()) => {
+                    r.actions.push("update".into());
+                    r.status = "Update VISE while keeping standalone ViceHook and existing mod settings.".into();
+                }
+                Err(e) => r.status = format!("Update blocked. {e}"),
+            }
+        }
         return r;
     }
     if let Err(e) = managed::inventory(root, &mut r) {
@@ -286,9 +307,33 @@ fn apply(
         .try_lock()
         .map_err(|_| anyhow::anyhow!("Another component operation is active"))?;
     CANCEL.store(false, Ordering::Release);
-    ensure!(id == "kerosene", "This component requires security review");
     let root = root()?;
     let state = app.state::<Launcher>();
+    if id == "vise" {
+        ensure!(action == "update" && version == vise::VERSION, "Refresh VISE release details");
+        ensure!(!state.runner.busy(), "Stop gameplay before updating");
+        vise::ready(&root)?;
+        let local = root.join(format!("{}.zip", vise::NAME));
+        let bytes = if let Some(meta) = mods::metadata(&local)? {
+            ensure!(meta.is_file() && meta.len() == vise::SIZE, "Unexpected local VISE archive");
+            fs::read(local)?
+        } else {
+            ensure!(discover(V)?.0.to_string() == vise::VERSION, "Release changed. Refresh first.");
+            get(&format!("https://github.com/{V}/releases/download/v{version}/{}.zip", vise::NAME),
+                vise::SIZE, Some(&progress), Some(&state))?
+        };
+        let entries = vise::package(bytes)?;
+        cancelled()?;
+        let _guard = crate::updater::begin_file_transaction()?;
+        let _installation = crate::instance::lock_install(&root)?;
+        return crate::change_mod(&state, || {
+            let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
+            ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
+            vise::install(&root, entries)
+        })
+            .map_err(anyhow::Error::msg);
+    }
+    ensure!(id == "kerosene", "This component requires security review");
     // Keep network waits out of installation, gameplay and settings locks.
     // Recheck local ownership and dependencies inside the transaction.
     let mut download = if matches!(action.as_str(), "install" | "repair" | "update" | "auto_update") {

@@ -19,6 +19,7 @@ use crate::config::Config;
 
 mod history;
 mod install;
+pub(crate) use install::replace_components;
 pub use history::previous_releases;
 
 pub const REPO: &str = "skuza-oss/vodka";

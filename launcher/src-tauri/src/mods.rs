@@ -806,6 +806,17 @@ pub(crate) fn matches_pin(file:&Path, pin:&str) -> bool {
 #[cfg(windows)]
 fn recorder_pin(root:&Path)->Result<&'static str>{
     if diag_root(root)!=root.join("diagnostics") {
+        use crate::providers::vise;
+        if matches_pin(&root.join("vise_core.dll"), vise::CORE)
+            && matches_pin(&root.join(PROXY), vise::PROXY)
+        {
+            let folder = vise_config(root)?.plugins;
+            if [folder.join(REC), folder.join(format!("{REC}.stg-off"))]
+                .iter().any(|p| matches_pin(p, vise::NEW_RECORDER))
+            {
+                return Ok(vise::NEW_RECORDER);
+            }
+        }
         return Ok("976693B7EBAF405300B45A00038CAA276B942ECD35402CAD9403050F6563EF07")
     }
     option_env!("STG_RECORDER_PINS").unwrap_or("").split('|')
@@ -823,7 +834,12 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
     let folder=vise_config(root)?.plugins;
     let portable=dir==root.join("diagnostics");
     if portable {
-        ensure!(matches_pin(&root.join("vise_core.dll"),CORE) && matches_pin(&root.join(PROXY),ADAPTER),"Unsupported VISE core or proxy. Check Mods.");
+        use crate::providers::vise;
+        let core = root.join("vise_core.dll");
+        let proxy = root.join(PROXY);
+        ensure!((matches_pin(&core, CORE) && matches_pin(&proxy, ADAPTER))
+            || (matches_pin(&core, vise::CORE) && matches_pin(&proxy, vise::PROXY)),
+            "Unsupported VISE core or proxy. Check Mods.");
         for entry in option_env!("STG_RECORDER_PINS").unwrap_or("").split('|'){
             let (hash,name)=entry.split_once(' ').context("Recording components unavailable")?;
             ensure!(matches_pin(&dir.join(name),hash),"Missing or changed recording component: {name}");

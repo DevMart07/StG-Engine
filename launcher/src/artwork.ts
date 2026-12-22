@@ -213,8 +213,8 @@ class StgArtwork extends HTMLElement {
     if(auto){
       const fill=this.querySelector<HTMLElement>('.art-strip b')!
       const clock=fill.animate([
-        { transform:'scaleX(0)', backgroundPosition:'0% 50%' },
-        { transform:'scaleX(1)', backgroundPosition:'100% 50%' },
+        { transform:'scaleX(0)' },
+        { transform:'scaleX(1)' },
       ],{duration:30000,fill:'both',easing:'linear'})
       this.clock=clock
       clock.currentTime=Math.min(30000,resume)

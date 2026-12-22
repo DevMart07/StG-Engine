@@ -9,7 +9,7 @@
 }
 .app-frame .top .brand { justify-self: start; min-width: 0 }
 .app-frame .top .brand .brand-mark { width: 58px; height: 40px; transform: none }
-.app-frame .top .brand b { display: none }
+.app-frame .top .brand b { display: block; white-space: nowrap }
 .app-frame .top .nav {
   box-sizing: border-box;
   position: relative;
@@ -72,18 +72,20 @@
 .stg-tools .tool-shortcuts .stg-routes { margin:0 }
 .stg-tools .tool-advanced { border-top: 1px solid var(--border); padding-top: 10px }
 .stg-tools #stg-feedback:empty { display: none }
-.stg-hero .art-strip button[aria-pressed=true] { flex-grow: 2.4 }
-.stg-hero stg-artwork[data-auto] .art-strip b {
-  background: linear-gradient(90deg, #39baff 0%, #39baff 40%, #22d3ff 58%, #7955ef 78%, #ff087c 100%);
-  background-size: 250% 100%;
-}
-.stg-hero stg-artwork:not([data-auto]) .art-strip b {
-  background: var(--beam);
-  transform: none;
+.app-frame .stg-home { grid-template-rows: auto auto }
+.app-frame .stg-hero { height: clamp(195px, min(55vh, 32vw), 590px) }
+.stg-hero .art-strip button[aria-pressed=true] { flex-grow: 3 }
+.stg-hero .art-strip button[aria-pressed=true]::before { background: #327ba7; height: 6px }
+.stg-hero .art-strip b {
+  position: relative;
+  height: 6px;
+  background: linear-gradient(90deg, #31d9ff, #8761ff 50%, #ff35a1);
+  box-shadow: 0 0 6px #914dff99;
 }
 @media (max-width: 920px) {
   .app-frame .top { grid-template-columns: minmax(0,1fr) minmax(0,max-content) minmax(0,1fr); gap: 4px }
   .app-frame .top .nav .nv { padding-inline: 8px }
+  .app-frame .top .brand b { font-size: 10px; letter-spacing: .1em }
   .app-frame .stg-panels { grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
   .app-frame .loading-panel { grid-column: 1 / -1; grid-row: 2 }
 }

@@ -450,6 +450,53 @@ pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Res
     Ok(core.parent().context("Missing VODKA directory")?.to_owned())
 }
 
+/// Replace a preflighted set of component files and retain the original bytes.
+pub(crate) fn replace_components(
+    root: &Path,
+    entries: &[(PathBuf, Vec<u8>)],
+    verify: impl FnOnce() -> Result<()>,
+) -> Result<PathBuf> {
+    let mut journal = Journal {
+        backups: tempfile::Builder::new().prefix(".stg-vise-rollback-").tempdir_in(root)?,
+        changed: Vec::new(),
+        created: Vec::new(),
+    };
+    let pending = root.join(".stg-vise-pending");
+    let mut marker = fs::OpenOptions::new().write(true).create_new(true).open(&pending)?;
+    writeln!(marker, "{}", journal.backups.path().display())?;
+    marker.sync_all()?;
+    drop(marker);
+    let result = (|| {
+        let list: Vec<_> = entries.iter().map(|(rel, _)| rel).collect();
+        fs::write(journal.backups.path().join("paths.json"), serde_json::to_vec_pretty(&list)?)?;
+        let mut staged = Vec::with_capacity(entries.len());
+        for (rel, bytes) in entries {
+            journal.ensure_parent(root, rel)?;
+            let dest = root.join(rel);
+            staged.push((stage(&dest, bytes)?, dest, bytes));
+        }
+        for (file, dest, bytes) in staged {
+            journal.replace(&dest, file, bytes, false)?;
+        }
+        verify()
+    })();
+    match result {
+        Ok(()) => {
+            let backup = journal.backups.keep();
+            fs::remove_file(pending)?;
+            Ok(backup)
+        }
+        Err(error) => {
+            let backup = journal.backups.path().to_owned();
+            let error = journal.restore(error);
+            if !backup.exists() {
+                fs::remove_file(pending)?;
+            }
+            Err(error)
+        }
+    }
+}
+
 pub(super) fn apply(
     package: Package,
     root: &Path,

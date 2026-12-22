@@ -88,7 +88,7 @@ export function downloads(manage=false){
     <small>Installed · ${esc(p.installed)} | Latest · ${esc(p.latest||'Unchecked')}</small>
     <small>${esc(p.status)}</small>
     ${online&&p.manual===false&&p.actions.includes('update')?`<label><input type="checkbox" data-batch="${p.id}" ${skip.has(p.id)?'':'checked'}> Include in Update all</label>`:''}
-    ${p.actions.map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' ')}
+    ${p.actions.filter(action=>action!=='update').map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' ')}
     <button class="btn" data-do="notes" data-index="${n}">Release notes</button>
     <button class="btn" data-do="project" data-index="${n}">Project</button></article>`}).join('')
  }

@@ -11,6 +11,8 @@ fn requested_restart(source: &str, text: &str, expected: &str) -> bool {
 }
 
 fn check_component_transaction(root: &Path) -> Result<()> {
+    anyhow::ensure!(crate::mods::metadata(&root.join(".stg-vise-pending"))?.is_none(),
+        "VISE update unfinished. Restore the backup listed in .stg-vise-pending before playing.");
     let dir = root.join(".stg-kerosene");
     if crate::mods::metadata(&dir)?.is_some() {
         anyhow::ensure!(crate::mods::check_dir(&dir)? && crate::mods::metadata(&dir.join("pending"))?.is_none(),
