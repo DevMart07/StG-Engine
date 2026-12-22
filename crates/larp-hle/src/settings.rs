@@ -2172,7 +2172,8 @@ mod tests {
         };
         press(TOGGLE);
         press(NEXT_PAGE);
-        press(UP); // Wrap to performance alerts at the bottom of Display.
+        press(UP); // StG session restart follows the overlay rows.
+        press(UP); // Performance alerts
         for (action, label, mode) in [
             (LEFT, "auto", Mode::Auto),
             (LEFT, "off", Mode::Off),
@@ -2242,7 +2243,8 @@ mod tests {
         };
         press(TOGGLE);
         press(NEXT_PAGE);
-        press(UP);
+        press(UP); // StG session restart
+        press(UP); // Performance alerts
         press(UP); // Overlay opacity
         press(UP); // Settings menu size
         press(UP); // Performance overlay position
