@@ -130,11 +130,11 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more) {
-    transition:background-color 120ms ease,color 120ms ease,filter 100ms ease
+    transition:background-color 220ms ease,color 220ms ease,filter 220ms ease
   }
   .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more):enabled:hover {filter:brightness(1.12)}
   .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more):enabled:active {filter:brightness(.86)}
-  .app-frame .progress-track:not(.indeterminate) .progress-fill {transition:width 150ms ease-out}
+  .app-frame .progress-track:not(.indeterminate) .progress-fill {transition:width 220ms ease-out}
   .app-frame .progress-track.indeterminate .progress-fill {animation:stg-arrive 240ms ease-out both}
 }
 @keyframes stg-arrive {from{opacity:.5;transform:scaleX(.88)}to{opacity:1;transform:scaleX(1)}}
@@ -215,13 +215,9 @@
 .stg-downloads #signed-packages article {margin-bottom:14px}
 .stg-downloads #signed-packages button {margin-bottom:6px}
 
-/* Only the backgrounds rotate. The original harbour remains beneath the four fades. */
+/* Keep the logo and labels stationary while artwork fades behind them. */
 .stg-scene,.stg-scene > i,.stg-scene::after {position:absolute;inset:0;pointer-events:none}
-.stg-scene {z-index:-1;background:center 52% / cover url('./harbour.svg?no-inline')}
-.stg-scene > i {opacity:0;background:center 52% / cover no-repeat;animation:stg-dusk 150s linear infinite}
 .stg-scene::after {content:"";background:linear-gradient(180deg,#050922bb,transparent 35%,#05081bae 82%,#050716ed),radial-gradient(ellipse 42% 100% at center,#040619ed 18%,#050a1d99 57%,transparent)}
-@keyframes stg-dusk {0%,21%,100% {opacity:0} 1%,20% {opacity:1}}
-.stg-running .stg-scene > i,.stg-hidden .stg-scene > i {animation-play-state:paused}
 .stg-hero img {filter:drop-shadow(0 9px 16px #020415)}
 .stg-hero .stg-version,.stg-hero .stg-hardware {background:#060d20d9;color:#edf6ff;padding:3px 9px;border-radius:6px;max-width:28%;text-align:right}
 .stg-shortcuts {display:flex;align-items:center;margin-right:14px;gap:14px}
@@ -230,17 +226,12 @@
 .top .brand .brand-mark {filter:drop-shadow(0 0 2px #39caff)}
 .verdict small {display:block;max-width:62ch;color:var(--fg-subtle);font-size:12px;line-height:1.35}
 @media (prefers-reduced-motion:no-preference) {
-  .stg-library[open],.stg-shortcuts button,.btn {transition:background-color .14s,color .14s,transform .12s}
-  .stg-library[open],#pane > section,.notice {animation:stg-appear .14s ease-out}
+  .stg-library[open],.stg-shortcuts button,.btn {transition:background-color .24s,color .24s,transform .24s}
+  .stg-library[open],#pane > section,.notice {animation:stg-appear .24s ease-out}
   .stg-shortcuts button:active,.btn:enabled:active {transform:translateY(1px)}
 }
 @keyframes stg-appear {from {opacity:.5;transform:translateY(2px)}}
-@media (prefers-reduced-motion:reduce) {.stg-scene > i {animation:none;opacity:0}}
 
-.stg-scene > i:nth-child(1) {background-image:url('./afterhours.svg?no-inline');animation-delay:28.5s}
-.stg-scene > i:nth-child(2) {background-image:url('./causeway.svg?no-inline');animation-delay:58.5s}
-.stg-scene > i:nth-child(3) {background-image:url('./palms.svg?no-inline');animation-delay:88.5s}
-.stg-scene > i:nth-child(4) {background-image:url('./expressway.svg?no-inline');animation-delay:118.5s}
 .stg-credits {display:flex;flex-wrap:wrap;gap:8px;margin-block:16px}
 .stg-credits .btn {white-space:normal;height:auto;padding:8px 12px}
 dialog.stg-library > header:first-child {
@@ -250,13 +241,59 @@ dialog.stg-library > header:first-child {
 dialog .version-actions {position:sticky;bottom:0;background:var(--bg-elevated);z-index:2;padding-block:10px}
 #launch-more:has(+ #launch-menu:popover-open) svg {transform:rotate(0deg)}
 @media (prefers-reduced-motion:no-preference) {
-  #launch-more svg, .dropdown-trigger > svg, .stg-tools [role=switch] i::before, .switch-track::after {transition:transform .18s ease-out}
-  :root:not(.stg-running,.stg-hidden) :is(dialog[open],.action-menu:popover-open,.version-view,.dropdown-list,details[open] > :not(summary),[role=tooltip]) {animation:stg-fade .16s ease-out}
-  .app-frame, .theme-chip, .switch-track {transition:background-color .17s,border-color .17s,box-shadow .17s}
+  #launch-more svg, .dropdown-trigger > svg, .stg-tools [role=switch] i::before, .switch-track::after {transition:transform .24s ease-out}
+  :root:not(.stg-running,.stg-hidden) :is(dialog[open],.action-menu:popover-open,.version-view,.dropdown-list,details[open] > :not(summary),[role=tooltip]) {animation:stg-fade .22s ease-out}
+  .app-frame, .theme-chip, .switch-track {transition:background-color .24s,border-color .24s,box-shadow .24s}
   .theme-chip:enabled:hover {transform:translateY(-1px)}
-  .stg-library progress::-webkit-progress-value {transition:width .15s ease-out}
+  .stg-library progress::-webkit-progress-value {transition:width .22s ease-out}
 }
 @keyframes stg-fade {from {opacity:.25}}
 @media (prefers-reduced-motion:reduce) {
   #launch-more svg, .theme-chip, .btn, dialog, .stg-library progress::-webkit-progress-value {animation:none;transition:none}
+}
+
+/* A CSS animation owns the 30s clock. Pausing pauses both fill and advancement. */
+stg-artwork {position:absolute;inset:0;pointer-events:none}
+.stg-scene {z-index:-1;background:#101b3a}
+.stg-scene > i {opacity:0;background:center 52% / cover no-repeat}
+.stg-scene > i.show {opacity:1}
+.stg-scene > i:nth-child(1){background-image:url('./harbour.svg?no-inline')}
+.stg-scene > i:nth-child(2){background-image:url('./orbit.svg?no-inline')}
+.stg-scene > i:nth-child(3){background-image:url('./causeway.svg?no-inline')}
+.stg-scene > i:nth-child(4){background-image:url('./palms.svg?no-inline')}
+.stg-scene > i:nth-child(5){background-image:url('./expressway.svg?no-inline')}
+.stg-scene > i:nth-child(6){background-image:url('./afterhours.svg?no-inline')}
+.art-strip {position:absolute;inset:auto auto 12px 12px;display:flex;align-items:center;z-index:2;
+  background:#03091bca;border-radius:12px;width:min(28%,250px);padding:0 6px;pointer-events:auto}
+.art-strip button {border:none;background:none;display:grid;align-items:center;place-content:stretch;
+  color:white;height:30px;padding:0 3px;cursor:pointer;flex:1;min-width:0}
+.art-strip button::before,.art-strip b {content:"";grid-area:1/1;height:3px;border-radius:4px;align-self:center}
+.art-strip button::before {background:#ffffff49}
+.art-strip button.past::before {background:#a3d8fb}
+.art-strip button:hover::before {background:#fff}
+.art-strip b {background:linear-gradient(90deg,#23cbff,#ff53ae);transform-origin:left}
+.art-strip [data-art-settings] {flex:none;place-content:center}
+.art-strip [data-art-settings]::before {display:none}
+.art-settings {pointer-events:auto;padding:20px;max-width:min(400px,90vw);border:1px solid var(--border);
+  color:var(--fg);background:var(--bg-elevated);border-radius:16px;max-height:85vh;overflow:auto}
+.art-settings[open] {display:grid;gap:14px}
+.art-settings::backdrop {background:#020618a6}
+.art-settings header {display:flex;align-items:center;justify-content:space-between;position:sticky;top:-20px;
+  margin:-20px -20px 0;padding:14px 20px;z-index:2;background:var(--bg-elevated)}
+.art-settings input[type=file] {max-width:100%}
+.art-picker {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.art-picker [aria-pressed=true] {outline:2px solid #21bffa}
+@keyframes art-time {from {transform:scaleX(0)}to {transform:scaleX(1)}}
+.tabs .pf:has(+ #settings-profile-bar:popover-open) svg {transform:rotate(180deg)}
+.stg-tools details > summary {list-style:none}
+.stg-tools details > summary::before {content:"";display:inline-block;width:6px;height:6px;margin:0 10px 2px 3px;
+  border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
+.stg-tools details[open] > summary::before {transform:rotate(45deg)}
+@media (prefers-reduced-motion:no-preference) {
+  stg-artwork[data-auto] .art-strip b {animation:art-time 30s linear both}
+  :is(.stg-hidden,.stg-running) .art-strip b, stg-artwork:is([data-paused],:has(dialog[open])) .art-strip b {animation-play-state:paused!important}
+  :root:not(.stg-running,.stg-hidden) .stg-scene > i {transition:opacity 1.15s ease-in-out}
+  .tabs .pf svg,.stg-tools summary::before {transition:transform 245ms cubic-bezier(.2,.8,.2,1)}
+  :root:not(.stg-running,.stg-hidden) #settings-profile-bar:popover-open {animation:stg-appear .23s ease-out}
+  .art-strip button::before {transition:background-color .2s}
 }

@@ -1,3 +1,4 @@
+import './artwork'
 import { bannerVersion } from './release'
 import { invoke } from '@tauri-apps/api/core'
 import { icons } from './controls'
@@ -23,7 +24,7 @@ function workers() {
 export function home() {
   return `<section class="stg-home">
     <div class="stg-hero">
-      <div class="stg-scene" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <stg-artwork></stg-artwork>
       <img src="${logo}" alt="StG" draggable="false">
 
       <div class="stg-emblem">ENGINE</div>
