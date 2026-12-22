@@ -5,11 +5,8 @@ import { state } from './state'
 import { esc } from './ui'
 import { formatBytes } from './render'
 import { refreshMods } from './pages/mods'
-import { showLibrary } from './library'
+import { startup, modTitle, eventName, preferences, savePreferences, blocked, updateError, type Item, type Row, type Provider } from './startup-updates'
 
-type Provider = {id:'vise'|'kerosene',installed:string,latest:string,channel:string,status:string,actions:string[],manual:boolean}
-type Item = {id:string, version:string, date:string, notes:string, size:number, sha256:string, dependencies:string[], mods:string}
-type Row = {local:string, name:string, version:string, status:string}
 type Meter = {received:number, remaining:number, speed:number, eta:number|null, verifying:boolean}
 const descriptions:Record<string,string> = {
  'vise_core.dll':'Required for VISE plugins · requires a matching xinput proxy',
@@ -22,26 +19,33 @@ const descriptions:Record<string,string> = {
  'vise-mnk.asi':'Keyboard and mouse · VISE',
  'Vise_Performance_Diagnostics.asi':'Performance recording · VISE + PresentMon · manage in Tools'
 }
-export function downloads(){
+export function downloads(manage=false){
  if(document.querySelector('.stg-library')) return
  const dialog=document.createElement('dialog')
  dialog.className='stg-library stg-downloads'
- dialog.setAttribute('aria-label','Downloads and updates')
- dialog.innerHTML=`<header><h2>Updates &amp; downloads</h2><button class="btn" data-do="close">Close</button></header>
+ dialog.setAttribute('aria-label',manage?'Manage mods':'Downloads and updates')
+ const title=manage?'Manage mods':'Updates &amp; downloads'
+ dialog.innerHTML=`<header><h2>${title}</h2><button class="btn" data-do="close">Close</button></header>
  <strong>StG Engine · ${stgVersion}</strong>
- <p><span id="last-check"></span> · Review updates before installing.</p>
+ <p><span id="last-check"></span></p>
  <div><select aria-label="Release channel"><option value="stable">Stable</option><option value="development">Development</option><option value="experimental">Experimental</option></select>
  <button class="btn" data-do="check">Check for updates</button>
+ <button class="btn" data-do="mod-check">Check for mod updates</button>
  <button class="btn" data-do="all" disabled>Update all</button>
  <label><input type="checkbox"> Pause downloads while playing</label></div>
- <output aria-live="polite">Check StG, VISE and Kerosene. Each channel is checked independently.</output>
+ <section id="automatic" ${manage?'hidden':''}>
+ <label><input type="checkbox" data-pref="engine"> Check StG at startup</label>
+ <label><input type="checkbox" data-pref="mods"> Check mods at startup</label>
+ <label><input type="checkbox" data-pref="install"> Install verified managed updates automatically</label>
+ <small>StG setup requires a restart. Manual mods stay under your control.</small>
+ </section>
+ <div id="feed-status"></div>
+ <output aria-live="polite"></output>
  <progress hidden></progress><div id="package-actions" hidden><button class="btn" data-do="pause">Pause</button><button class="btn" data-do="cancel">Cancel</button></div>
  <section id="signed-packages"></section>
- <div><button class="btn" data-do="library">Game library</button><button class="btn" data-do="system">System · Dependencies</button></div>
- <small id="runtime-summary"></small>
- <header><h3>Components and mods</h3></header>
- <section id="official"></section><small>Legacy vise-luau.asi blocked following a Defender detection. Do not restore it or exclude it from scanning.</small><small>Manage enabled items in Mods. Manual components stay in their existing folders.</small>
- <section id="inventory"></section>`
+ <section id="official"></section>
+ <div ${manage?'':'hidden'}><small>Legacy vise-luau.asi blocked following a Defender detection. Do not restore it or exclude it from scanning.</small>
+ <section id="inventory"></section></div>`
  document.body.append(dialog)
  const channel=dialog.querySelector('select')!
  const pause=dialog.querySelector('input')!
@@ -57,18 +61,36 @@ export function downloads(){
  const all=dialog.querySelector<HTMLButtonElement>('[data-do="all"]')!
  const last=dialog.querySelector<HTMLElement>('#last-check')!
  const official=dialog.querySelector<HTMLElement>('#official')!
+ const prefs=preferences()
+ const feedStatus=dialog.querySelector<HTMLElement>('#feed-status')!
+ for(const input of dialog.querySelectorAll<HTMLInputElement>('[data-pref]')){
+   const key=input.dataset.pref as keyof typeof prefs
+   input.checked=prefs[key]
+   input.onchange=()=>{prefs[key]=input.checked;savePreferences(prefs)}
+ }
  let providers:Provider[]=[]
  let online=false, applying=false
  const skip=new Set<string>()
  const selected=()=>providers.filter(p=>online&&p.manual===false&&p.actions.includes('update')&&!skip.has(p.id))
  function showProviders(){
-   official.innerHTML=providers.map((p,n)=>`<article><b>${p.id==='vise'?'VISE':'Kerosene'}</b> · ${esc(p.channel)}
+   official.innerHTML=providers.map((p,n)=>{
+    if(!manage){
+      if(!online)return ''
+      const text=/verification|digest|signature/i.test(p.status)?'Security verification failed':
+       !p.latest?'Update source unavailable':p.installed==='Missing'?'':p.actions.includes('update')?'Update available':
+       p.installed===p.latest&&!/blocked|review|interrupted/i.test(p.status)?'Up to date':'Compatibility review required'
+      if(!text)return ''
+      return `<article><b>${modTitle(p.id)}</b> · ${text}${p.latest?' · '+esc(p.latest):''}
+      ${p.actions.includes('update')?`<button class="btn" data-do="provider" data-index="${n}" data-action="update">Update</button>`:''}
+      ${text.includes('review')?'<small>See Mods for details.</small>':''}</article>`
+    }
+    return `<article><b>${p.id==='vise'?'VISE':'Kerosene'}</b> · ${esc(p.channel)}
     <small>Installed · ${esc(p.installed)} | Latest · ${esc(p.latest||'Unchecked')}</small>
     <small>${esc(p.status)}</small>
     ${online&&p.manual===false&&p.actions.includes('update')?`<label><input type="checkbox" data-batch="${p.id}" ${skip.has(p.id)?'':'checked'}> Include in Update all</label>`:''}
     ${p.actions.map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' ')}
     <button class="btn" data-do="notes" data-index="${n}">Release notes</button>
-    <button class="btn" data-do="project" data-index="${n}">Project</button></article>`).join('')
+    <button class="btn" data-do="project" data-index="${n}">Project</button></article>`}).join('')
  }
  official.onchange=e=>{
    const el=e.target as HTMLInputElement
@@ -81,7 +103,7 @@ export function downloads(){
    try{
      const result=await invoke<Provider[]>('provider_check',{online:check})
      if(ticket!==providerTicket)return
-     providers=result;online=check;showProviders()
+     providers=result;startup.providers=result;online=check;showProviders()
    }catch(e){if(ticket===providerTicket)official.textContent='Unavailable · '+String(e)}
    draw()
  }
@@ -111,7 +133,7 @@ export function downloads(){
  let ready=new Set<string>()
  let retry=''
  const say=(text:string)=>{output.textContent=text}
- const eligible=()=>items.filter(i=>rows.some(r=>r.name===i.id && r.status==='Compatible update available'))
+ const eligible=()=>items.filter(i=>(!manage||i.id!=='engine')&&rows.some(r=>r.name===i.id && r.status==='Compatible update available'))
    .sort((a,b)=>Number(a.id==='engine')-Number(b.id==='engine'))
  function lock(value:boolean){
    busy=value
@@ -125,12 +147,13 @@ export function downloads(){
    list.innerHTML=rows.map((r,index)=>`<article><b>${esc(r.name)}</b> · ${esc(r.version)}<small>${esc(descriptions[r.name]||'')} · ${esc(r.status)}</small>${r.local ? `<button class="btn" data-do="local" data-index="${index}">${r.local==='remove'?'Remove from plugins':'Install reviewed local ASI'}</button>` : ''}</article>`).join('')
    packages.innerHTML=items.map((i,index)=>{
      const row=rows.find(r=>r.name===i.id)
-     const remove=row?.status==='Up to date'
+     if(manage?i.id==='engine':i.id!=='engine'&&row?.status!=='Compatible update available')return ''
+     const remove=i.id!=='engine'&&row?.status==='Up to date'
      const enabled=!!row && ['Compatible update available','Ready to install','Up to date'].includes(row.status)
      const apply=ready.has(i.sha256)
      const label=remove?'Remove from plugins':apply?(i.id==='engine'?'Install and restart':'Install'):retry===i.id?'Resume / Retry':'Download'
-     return `<article><b>${esc(i.id)} · ${esc(i.version)}</b> · ${formatBytes(i.size)}
-       <small>${esc(i.date)} · ${esc(i.notes)} · ${esc(i.dependencies.join(', ')||'No additional dependencies')} · ${esc(i.mods)}</small>
+     return `<article><b>${esc(modTitle(i.id))} · ${esc(i.version)}</b> · ${formatBytes(i.size)}
+       <small>${esc(i.date)} · ${esc(i.notes)} · ${manage?esc(i.dependencies.join(', ')||'No additional dependencies'):esc(row?.status||'Checking compatibility')}</small>
        ${enabled?`<button class="btn" data-do="${remove?'remove':apply?'apply':'fetch'}" data-index="${index}">${label}</button>`:esc(row?.status||'Waiting for compatibility check')}</article>`
    }).join('')
  }
@@ -140,21 +163,21 @@ export function downloads(){
     if(ticket!==epoch)return
     rows=result.filter(r=>!['Kerosene.asi','vise_core.dll'].includes(r.name));draw()
  }
- channel.onchange=()=>{localStorage.setItem(pref,channel.value);items=[];ready.clear();rows=[];stamp();draw();void inventory().catch(e=>say(String(e)));say('Check the selected channel to refresh compatibility.')}
+ channel.onchange=()=>{feedStatus.textContent='';localStorage.setItem(pref,channel.value);items=[];startup.items=[];startup.feed='';ready.clear();rows=[];stamp();draw();void inventory().catch(e=>say(String(e)));say('Check the selected channel to refresh compatibility.')}
  pause.onchange=()=>localStorage.setItem('stg.pause',String(pause.checked))
  dialog.oncancel=e=>{if(busy)e.preventDefault()}
  dialog.onclose=()=>dialog.remove()
  function ensureIdle(){
-    if(state.process?.active||state.starting||state.savingCount||state.runtimeBusy||state.modsBusy||state.stopping||state.updateInstalling)throw Error('Finish the current operation before installing.')
+    if(blocked())throw Error('Finish the current operation before installing.')
  }
  async function fetchItem(i:Item){
    actions.hidden=meter.hidden=false;meter.max=i.size;meter.value=0;retry=i.id
    const progress=new Channel<Meter>()
    progress.onmessage=m=>{
      meter.value=m.received
-     say(i.id+' · '+(m.verifying?'Verifying':'Downloading')+' · '+formatBytes(m.remaining)+' left'+(m.speed?' · '+formatBytes(m.speed)+'/s':'')+(m.eta?' · '+m.eta+'s left':''))
+     say(modTitle(i.id)+' · '+(m.verifying?'Verifying':'Downloading')+' · '+formatBytes(m.remaining)+' left'+(m.speed?' · '+formatBytes(m.speed)+'/s':'')+(m.eta?' · '+m.eta+'s left':''))
    }
-   say('Starting '+i.id+'…')
+   say('Starting '+modTitle(i.id)+'…')
    const path=await invoke<string|null>('catalog_fetch',{id:i.id,digest:i.sha256,pause:pause.checked,progress})
    actions.hidden=meter.hidden=true
    if(!path){retry='';throw Error('Download cancelled')}
@@ -166,11 +189,10 @@ export function downloads(){
    if(!op)return
    if(op==='cancel'&&applying){await invoke('provider_cancel').catch(e=>say(String(e)));return}
    if(op==='pause'||op==='cancel'){await invoke('catalog_control',{cancel:op==='cancel'}).catch(e=>say(String(e)));return}
-   if(busy)return
-   if(['close','library','system'].includes(op)){
+   if(busy||(startup.busy&&op!=='close'))return
+   if(op==='close'){
      dialog.close();dialog.remove()
-     if(op==='library') showLibrary()
-     if(op==='system') document.querySelector<HTMLButtonElement>('.nav [data-tab="System"]')?.click()
+
      return
    }
    lock(true)
@@ -192,6 +214,10 @@ export function downloads(){
        say(await invoke<string>('catalog_local',{id:row.name,file}))
        await inventory()
        if(state.tab==='Mods')await refreshMods()
+     }else if(op==='mod-check'){
+       await discover(true)
+       say('Official mod check finished.')
+       localStorage.setItem('stg.check.'+channel.value,new Date().toLocaleString());stamp()
      }else if(op==='check'){
        items=[];rows=[];epoch++;ready.clear();draw();say('Checking signed catalog…')
        const [feed]=await Promise.allSettled([
@@ -200,8 +226,8 @@ export function downloads(){
        ])
        localStorage.setItem('stg.check.'+channel.value,new Date().toLocaleString());stamp()
        if(feed.status==='fulfilled')items=feed.value.items.filter(p=>p.id!=='game')
-       const summary=feed.status==='rejected'?'StG and managed plugins unavailable · '+String(feed.reason):items.length?'Authenticated catalog · review each package':'No packages for this channel.'
-       say(summary)
+       const summary=feed.status==='rejected'?updateError(feed.reason):items.length?'Authenticated catalog · review each package':'No packages for this channel.'
+       startup.channel=channel.value;startup.items=items;startup.feed=summary;startup.message='';feedStatus.textContent=summary; say('')
        try{await inventory()}catch(e){say(summary+'\nInventory unavailable · '+String(e))}
      }else if(op==='all'){
        ensureIdle()
@@ -216,7 +242,7 @@ export function downloads(){
          for(const p of batch)if(!ready.has(p.sha256))await fetchItem(p)
          for(const p of batch){
            ensureIdle()
-           say('Installing '+p.id+'…')
+           say('Installing '+modTitle(p.id)+'…')
            await invoke('catalog_apply',{id:p.id,digest:p.sha256,remove:false})
            completed.push(p.id)
            if(p.id==='engine')return say('StG setup started.')
@@ -227,7 +253,7 @@ export function downloads(){
        finally{if(completed.length&&state.tab==='Mods')await refreshMods()}
      }else if(op==='fetch'){
        await fetchItem(i)
-       say('Verified. Review before installing.')
+       say(i.id==='engine'?'Restart required. Install to open verified setup.':'Verified. Review before installing.')
      }else if(i){
        ensureIdle()
        if(!window.confirm((op==='remove'?'Remove from active plugins · ':i.id==='engine'?'Close StG and open verified setup · ':'Install · ')+i.id+' '+i.version+'?'))return
@@ -237,8 +263,21 @@ export function downloads(){
    }catch(error){say(String(error))}
    finally{actions.hidden=meter.hidden=true;draw();lock(false)}
  }
- dialog.querySelector('#runtime-summary')!.textContent=state.packages.map(p=>p.id+' · '+p.status).join('   ') || 'Review required runtime packages under System.'
+ function startupState(){
+   if(!dialog.isConnected)return
+   channel.disabled=startup.busy
+   dialog.querySelectorAll<HTMLButtonElement>('button:not([data-do=close])').forEach(b=>b.disabled=startup.busy)
+   if(startup.busy){say(startup.progress);return}
+   draw()
+   stamp()
+   if(startup.channel===channel.value){items=startup.items;feedStatus.textContent=startup.feed;draw()}
+   say(startup.message)
+   if(startup.providers.length){providers=startup.providers;online=providers.some(p=>!!p.latest||p.status.includes('Check failed'));showProviders()}
+   else if(manage)void discover(false)
+   void inventory().catch(e=>say(String(e)))
+ }
+ window.addEventListener(eventName,startupState)
+ dialog.addEventListener('close',()=>window.removeEventListener(eventName,startupState),{once:true})
  dialog.showModal()
- void discover(false)
- void inventory().catch(e=>list.textContent=String(e))
+ startupState()
 }

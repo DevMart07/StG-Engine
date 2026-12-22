@@ -140,7 +140,7 @@ function wireEvents(): void {
     try {
       if (button.dataset.downloads !== undefined) {
         document.querySelector<HTMLElement>('#update-menu:popover-open')?.hidePopover()
-        return (await import('./downloads')).downloads()
+        return (await import('./downloads')).downloads(button.dataset.downloads==='mods')
       }
       if (button.dataset.library !== undefined) return (await import('./library')).showLibrary()
       if (button.dataset.worker || button.dataset.stgSwitch || button.dataset.stgRoute || button.dataset.stgTool) return await sessionClick(button, renderPane)
@@ -622,6 +622,7 @@ async function main(): Promise<void> {
   void refreshBindings()
   const runtimes = state.config.paths.larpExe ? refreshRuntimes(false) : undefined
   drawUpdateUi()
+  void import('./startup-updates').then(m=>m.startupUpdates()).catch(()=>{})
   // Keep the Play checklist visible while recommendations load in the background.
   void refreshSetup()
 

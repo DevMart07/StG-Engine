@@ -393,6 +393,7 @@ fn mod_action(dir: &Path, i: &Item, download: &Path, remove: bool) -> Result<()>
         "Staged file changed"
     );
     if let Some(pin) = &i.previous {
+        retain_previous(dir, &dest, pin)?;
         ensure!(
             mods::matches_pin(&dest, &pin.to_uppercase()),
             "Plugin changed"
@@ -401,6 +402,25 @@ fn mod_action(dir: &Path, i: &Item, download: &Path, remove: bool) -> Result<()>
     } else {
         tmp.persist_noclobber(&dest)?;
     }
+    Ok(())
+}
+
+// Keep only known content under a non-loadable name. Never overwrite an
+// existing recovery file, including after an interrupted replacement.
+fn retain_previous(dir: &Path, dest: &Path, pin: &str) -> Result<()> {
+    hex::<32>(pin)?;
+    let recovery = dir.join(".stg-previous");
+    mods::create_dir(&recovery)?;
+    let saved = recovery.join(format!("{}.bak", pin.to_ascii_lowercase()));
+    let expected = pin.to_ascii_uppercase();
+    if !saved.try_exists()? {
+        let mut tmp = tempfile::NamedTempFile::new_in(&recovery)?;
+        std::io::copy(&mut File::open(dest)?, &mut tmp)?;
+        tmp.as_file().sync_all()?;
+        ensure!(mods::matches_pin(tmp.path(), &expected), "Previous plugin changed");
+        tmp.persist_noclobber(&saved)?;
+    }
+    ensure!(mods::matches_pin(&saved, &expected), "Check the plugin recovery copy");
     Ok(())
 }
 
@@ -710,6 +730,20 @@ mod tests {
             abi: "".into(),
             previous: None,
         }
+    }
+    #[test]
+    fn recovery_copy_is_verified_before_replacement() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("test.asi");
+        fs::write(&path, b"old")?;
+        let hash = format!("{:x}", Sha256::digest(b"old"));
+        retain_previous(dir.path(), &path, &hash)?;
+        let saved = dir.path().join(".stg-previous").join(format!("{hash}.bak"));
+        assert_eq!(fs::read(&saved)?, b"old");
+        fs::write(&saved, b"unexpected")?;
+        assert!(retain_previous(dir.path(), &path, &hash).is_err());
+        assert_eq!(fs::read(&path)?, b"old");
+        Ok(())
     }
     #[test]
     fn legacy_release_order() -> Result<()> {

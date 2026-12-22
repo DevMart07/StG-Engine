@@ -79,6 +79,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
       ${row(t('Native mods'), { kind: 'native' }, !disabled, list.noMods ? 'LARP_NO_MODS=1' : '', list.noMods)}
     </div>
     <div class="page-cols"><div class="page-main mod-list">
+    <button class="btn" data-downloads="mods">Manage components and mod updates</button>
     <details class="mod-group">
       <summary>Component versions and compatibility</summary>
       <p class="mod-note">Switches below control the next launch. VISE plugins require the loader and proxy, scripts require Luau, and Kerosene requires ViceHook.</p>
