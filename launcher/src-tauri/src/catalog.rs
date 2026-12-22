@@ -18,7 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, ipc::Channel};
-const VERSION: &str = "0.1.0-dev.9";
+const VERSION: &str = "0.1.0-dev.10";
 const NAMES: &[&str] = &[
     "vise-mnk.asi",
     "vise-vfs.asi",
@@ -715,13 +715,14 @@ mod tests {
     fn legacy_release_order() -> Result<()> {
         let mut item = fixture();
         item.minimum = "0.1.0-dev.8B".into();
-        item.version = "0.1.0-dev.9".into();
+        item.version = "0.1.0-dev.10".into();
         compatible_with(&item, "0.1.0-dev.8D")?;
+        compatible_with(&item, "0.1.0-dev.9")?;
         assert!(compatible_with(&item, "0.1.0-dev.8A").is_err());
         item.version = "0.1.0-dev.8D".into();
-        assert!(compatible_with(&item, "0.1.0-dev.9").is_err());
-        item.version = "0.1.0-dev.9+repack".into();
-        assert!(compatible_with(&item, "0.1.0-dev.9").is_err());
+        assert!(compatible_with(&item, "0.1.0-dev.10").is_err());
+        item.version = "0.1.0-dev.10+repack".into();
+        assert!(compatible_with(&item, "0.1.0-dev.10").is_err());
         Ok(())
     }
     #[test]

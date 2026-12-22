@@ -47,7 +47,7 @@ function fixture() {
     invoke: async (key, args) => { calls.push([key, args]) },
   }
   s.isTauri = () => false
-  s.stgVersion = '0.1.0-dev.9'
+  s.stgVersion = '0.1.0-dev.10'
   runInNewContext(script, s)
   return s
 }

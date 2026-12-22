@@ -64,7 +64,7 @@ function fixture(renderMenu = false) {
       },
     },
   }
-  state.stgVersion = '0.1.0-dev.9'
+  state.stgVersion = '0.1.0-dev.10'
   script.runInNewContext(state)
   if (!renderMenu) state.drawUpdateUi = () => {}
   return state
