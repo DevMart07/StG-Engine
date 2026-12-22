@@ -951,22 +951,77 @@ fn take_recording(this: This) -> Option<TakenRecording> {
     Some((host, earlier, gate, uploads, state))
 }
 
+// Inspired by Larp More Better 0.8.1 list::detach. Keep locked take_recording
+// and bound the linear search by the input length, even for many repeated IDs.
+// No map allocation in the small case. No extra storage survives submission.
+type Places = std::ops::Range<usize>;
+type SmallIndex = smallvec::SmallVec<[(This, Places); 8]>;
+type LargeIndex = crate::host::FastMap<This, Places>;
+
+trait SubmissionIndex {
+    fn places(&self, key: This) -> Option<Places>;
+    fn remember(&mut self, key: This, places: Places);
+}
+
+impl SubmissionIndex for SmallIndex {
+    fn places(&self, key: This) -> Option<Places> {
+        self.iter().find(|e| e.0 == key).map(|e| e.1.clone())
+    }
+
+    fn remember(&mut self, key: This, places: Places) {
+        self.push((key, places));
+    }
+}
+
+impl SubmissionIndex for LargeIndex {
+    fn places(&self, key: This) -> Option<Places> {
+        self.get(&key).cloned()
+    }
+
+    fn remember(&mut self, key: This, places: Places) {
+        self.insert(key, places);
+    }
+}
+
+#[test]
+fn inline_index_preserves_repeat_order() {
+    for size in 0..=8 {
+        let mut index = SmallIndex::new();
+        let mut control = LargeIndex::default();
+        for n in (1..=size).chain((1..=size).rev()) {
+            let key = n as This;
+            assert_eq!(index.places(key), control.places(key));
+            if index.places(key).is_none() {
+                index.remember(key, n..n + 2);
+                control.remember(key, n..n + 2);
+            }
+        }
+        assert!(!index.spilled());
+    }
+}
+
 /// Takes the host sides of submitted lists without waits for memory values
 /// (each once, however often the submission names it): what was taken,
 /// and which of them run in what order. A list cut at its bottom-of-pipe
 /// writes ([`end_at_write`]) gives its parts in order, its upload memory and
 /// draw state going with the last.
 pub(crate) fn detach(lists: &[This]) -> (Vec<Detached>, Vec<usize>) {
+    if lists.len() <= 8 {
+        detach_indexed(lists, SmallIndex::new())
+    } else {
+        detach_indexed(lists, LargeIndex::default())
+    }
+}
+
+fn detach_indexed(lists: &[This], mut seen: impl SubmissionIndex) -> (Vec<Detached>, Vec<usize>) {
     let mut taken: Vec<Detached> = Vec::with_capacity(lists.len());
-    // The lists taken, with the places of their host lists in `taken`.
-    let mut seen = crate::host::FastMap::<This, std::ops::Range<usize>>::default();
     let mut order = Vec::with_capacity(lists.len());
     for &this in lists {
         if this.is_null() {
             continue;
         }
-        if let Some(places) = seen.get(&this) {
-            order.extend(places.clone());
+        if let Some(places) = seen.places(this) {
+            order.extend(places);
             continue;
         }
         let Some((host, earlier, _, uploads, state)) = take_recording(this) else {
@@ -987,7 +1042,7 @@ pub(crate) fn detach(lists: &[This]) -> (Vec<Detached>, Vec<usize>) {
         });
         let places = start..taken.len();
         order.extend(places.clone());
-        seen.insert(this, places);
+        seen.remember(this, places);
     }
     (taken, order)
 }
