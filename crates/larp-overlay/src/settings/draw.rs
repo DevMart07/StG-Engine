@@ -51,7 +51,7 @@ fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
     let y = CLOSE.center().y;
     let x = CLOSE.x + 10.0;
     let width = text(c, x, y, "Close", style, if hover { t.fg } else { t.muted });
-    widgets::key_cap(c, t, Point::new(x + width + 8.0, y), "Esc");
+    widgets::key_cap(c, t, Point::new(x + width + 8.0, y), view.close_key);
 }
 
 fn lead(c: &mut Canvas, t: &Theme, view: &SettingsView) {

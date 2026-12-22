@@ -60,7 +60,9 @@ fn arrow(key: &str) -> Option<Point> {
 }
 
 fn cap_width(key: &str) -> f32 {
-    if let Some(d) = arrow(key) {
+    if matches!(key, "×" | "○" | "□") {
+        CAP_MIN
+    } else if let Some(d) = arrow(key) {
         if d.x == 0.0 { CAP_MIN } else { CAP_STYLE.size + CAP_PADDING * 2.0 }
     } else {
         (text::measure(key, CAP_STYLE).min(CAP_LABEL_MAX) + CAP_PADDING * 2.0).max(CAP_MIN)
@@ -71,7 +73,19 @@ fn cap_width(key: &str) -> f32 {
 pub fn key_cap(canvas: &mut Canvas, theme: &Theme, at: Point, key: &str) -> f32 {
     let rect = Rect::new(at.x, at.y - CAP_HEIGHT / 2.0, cap_width(key), CAP_HEIGHT);
     canvas.outline(rect, CAP_RADIUS, BORDER, theme.line_strong);
-    if let Some(d) = arrow(key) {
+    // Draw the pad shapes with the same strokes as navigation arrows.
+    // The embedded text face does not cover every controller symbol.
+    if matches!(key, "×" | "○" | "□") {
+        let c = rect.center();
+        let p = |x, y| Point::new(c.x + x, c.y + y);
+        if key == "×" {
+            canvas.line(&[p(-4., -4.), p(4., 4.)], 1.6, theme.fg);
+            canvas.line(&[p(-4., 4.), p(4., -4.)], 1.6, theme.fg);
+        } else {
+            canvas.outline(Rect::new(c.x - 5., c.y - 5., 10., 10.),
+                if key == "○" { 5. } else { 0. }, 1.5, theme.fg);
+        }
+    } else if let Some(d) = arrow(key) {
         let c = rect.center();
         let p =
             |along: f32, across: f32| Point::new(c.x + d.x * along - d.y * across, c.y + d.y * along + d.x * across);

@@ -342,7 +342,7 @@ mod tests {
             rows: vec![Row::Setting(Setting {
                 label: "Shadows".into(), control: Control::Switch(false), changed: false, tag: None,
             })],
-            info: Default::default(), status: None, hints: vec![], hover: None,
+            info: Default::default(), status: None, hints: vec![], close_key: "Esc", hover: None,
         };
         let output = Output {
             size: (1901, 1067), percent: 85, opacity: 80, position: PanelPosition::TopLeft,

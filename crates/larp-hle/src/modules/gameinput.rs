@@ -713,6 +713,14 @@ fn menu_page_and_reset_shortcuts() {
         let keys: Vec<_> = vks.iter().map(|&virtual_key| KeyState { virtual_key, ..Default::default() }).collect();
         menu_held(&PadState { buttons, ..Default::default() }, &keys, 0, false)
     };
+    for (button, action) in [
+        (UP, crate::settings::UP), (DOWN, crate::settings::DOWN),
+        (LEFT, crate::settings::LEFT), (RIGHT, crate::settings::RIGHT),
+        (LEFT_SHOULDER, PREV_PAGE), (RIGHT_SHOULDER, NEXT_PAGE),
+        (A, crate::settings::CONFIRM), (X, RESET),
+    ] {
+        assert_eq!(held(button, &[]), action);
+    }
     assert_eq!(held(0, &[0x09]), NEXT_PAGE);
     for shift in [0x10, 0xA0, 0xA1] {
         assert_eq!(held(0, &[shift]), 0);
@@ -864,6 +872,10 @@ fn menu_input(
     chord: bool,
 ) -> (Option<PadState>, Vec<KeyState>, u32) {
     let held = menu_held(&pad, &keys, back.held, chord);
+    // F10 consumes these before the ordinary keyboard activity check.
+    if !pad.pressed() && !keys.is_empty() && (mnk::menu_open() || held & crate::settings::TOGGLE != 0) {
+        note_input(LastInput::KeyboardMouse);
+    }
     let anything = !keys.is_empty() || pad.pressed();
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
     let (taken, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);

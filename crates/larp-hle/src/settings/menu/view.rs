@@ -1,12 +1,20 @@
 //! Build a picture and its row-to-item map together, only on changes.
 
 use super::*;
+use crate::modules::gameinput::{self, LastInput, mnk::{self, PromptMode}};
 use catalog::Kind;
 use change::{Steps, default_value, effective, waits_for_start};
 use larp_game::settings::{Target as OptionTarget, When};
 use larp_overlay::{KeyHint, settings::{Control, Info, Row, Setting, Tag}};
 
 pub(super) fn refresh(s: &mut State, now: Instant, mut dirty: bool) {
+    // Same startup choice as apps/larp/src/run.rs. The existing physical
+    // activity detector already ignores idle axes and synthetic pad events.
+    static MODE: std::sync::OnceLock<PromptMode> = std::sync::OnceLock::new();
+    let mode = *MODE.get_or_init(|| PromptMode::from_env().unwrap_or_else(mnk::prompt_mode));
+    let prompts = prompt_style(mode, gameinput::last_input());
+    dirty |= prompts != s.menu.prompts;
+    s.menu.prompts = prompts;
     let generation = overlay::advisor::generation();
     if s.menu.sampled.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500)) {
         let stats = overlay::settings_stats();
@@ -74,7 +82,8 @@ pub(super) fn build(s: &mut State) -> SettingsView {
         scroll: s.menu.positions[page].scroll,
         info: item.map(|i| info(s, i)).unwrap_or_default(),
         status: s.menu.status.clone().or_else(|| item.and_then(|i| status(s, i))),
-        hints: hints(s.menu.rebind.is_some()),
+        close_key: close_key(s.menu.prompts, s.menu.rebind.is_some()),
+        hints: hints(s.menu.prompts, s.menu.rebind.is_some(), s.menu.armed),
         hover: s.menu.hover,
         rows,
     };
@@ -86,7 +95,27 @@ pub(super) fn build(s: &mut State) -> SettingsView {
     view
 }
 
-fn hints(listening: bool) -> Vec<KeyHint> {
+fn prompt_style(mode: PromptMode, last: Option<LastInput>) -> PromptMode {
+    if mode != PromptMode::Auto {
+        return mode;
+    }
+    match last {
+        Some(LastInput::Pad) => PromptMode::Xbox,
+        Some(LastInput::PlayStationPad) => PromptMode::PlayStation,
+        _ => PromptMode::Keys,
+    }
+}
+
+fn close_key(mode: PromptMode, listening: bool) -> &'static str {
+    match mode {
+        PromptMode::PlayStation if !listening => "○",
+        PromptMode::Xbox if !listening => "B",
+        _ if listening => "F10",
+        _ => "Esc",
+    }
+}
+
+fn hints(mode: PromptMode, listening: bool, armed: bool) -> Vec<KeyHint> {
     let hint = |keys: &[&str], action: &str| KeyHint {
         keys: keys.iter().map(|k| (*k).into()).collect(),
         action: action.into(),
@@ -94,10 +123,40 @@ fn hints(listening: bool) -> Vec<KeyHint> {
     if listening {
         return vec![hint(&["Esc"], "Cancel"), hint(&["Delete"], "Clear"), hint(&["F10"], "Hide")];
     }
+    let (prev, next, accept, reset) = match mode {
+        PromptMode::PlayStation => ("L1", "R1", "×", "□"),
+        PromptMode::Xbox => ("LB", "RB", "A", "X"),
+        _ => ("PgUp", "PgDn", "Enter", "Del"),
+    };
     vec![
-        hint(&["↑", "↓"], "Move"), hint(&["←", "→"], "Change"),
-        hint(&["Tab"], "Next tab"), hint(&["F10"], "Hide"),
+        hint(&["Up", "Down"], "Move"), hint(&["Left", "Right"], "Change"),
+        hint(&[prev, next], "Tabs"), hint(&[reset], "Reset"),
+        hint(&[accept], if armed { "Confirm" } else { "Select" }),
+        hint(&[close_key(mode, false)], "Back"),
     ]
+}
+
+#[test]
+fn pad_hints_follow_manual_mode_and_last_device() {
+    use PromptMode::*;
+    for (device, mode, tabs, select, reset, close) in [
+        (LastInput::PlayStationPad, PlayStation, ["L1", "R1"], "×", "□", "○"),
+        (LastInput::Pad, Xbox, ["LB", "RB"], "A", "X", "B"),
+        (LastInput::KeyboardMouse, Keys, ["PgUp", "PgDn"], "Enter", "Del", "Esc"),
+    ] {
+        assert_eq!(prompt_style(Auto, Some(device)), mode);
+        for manual in [PlayStation, Xbox, Keys] {
+            assert_eq!(prompt_style(manual, Some(device)), manual);
+        }
+        let footer = hints(mode, false, true);
+        assert_eq!(footer[2].keys, tabs);
+        assert_eq!(footer[3].keys, [reset]);
+        assert_eq!(footer[4].keys, [select]);
+        assert_eq!(footer[4].action, "Confirm");
+        assert_eq!(footer[5].keys, [close]);
+        assert_eq!(close_key(mode, false), close);
+        assert_eq!(hints(mode, true, false)[0].keys, ["Esc"]);
+    }
 }
 
 fn value(opt: &Opt, number: Option<f64>) -> String {

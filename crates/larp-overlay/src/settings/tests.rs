@@ -41,6 +41,7 @@ fn page() -> SettingsView {
             reset: true,
         },
         status: None,
+        close_key: "Esc",
         hints: vec![],
         hover: None,
     }

@@ -31,6 +31,7 @@ pub struct SettingsView {
     /// What just happened: "Upscaling mode: Balanced".
     pub status: Option<Status>,
     pub hints: Vec<KeyHint>,
+    pub close_key: &'static str,
     /// What the pointer is on, to light it.
     pub hover: Option<Target>,
 }

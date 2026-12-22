@@ -108,6 +108,7 @@ pub(super) struct Menu {
     shown: Option<SettingsView>,
     reveal: bool,
     limiter_seen: u64,
+    prompts: crate::modules::gameinput::mnk::PromptMode,
     sampled: Option<Instant>,
     stats: (Option<f32>, Option<Vram>),
     /// How each frame generator stands, sampled with `stats`.
