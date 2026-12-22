@@ -131,6 +131,8 @@ pub(crate) async fn stg_diagnostics(action: String) -> Result<String, String> {
 fn diagnostics(action: &str) -> Result<String, String> {
     static ROUTE: Mutex<()> = Mutex::new(());
     #[cfg(windows)]
+    if let Some(level) = action.strip_prefix("Cue:") { return markers::volume(level); }
+    #[cfg(windows)]
     if let Some(keys) = action.strip_prefix("Keys:") {
         return markers::configure(keys);
     }

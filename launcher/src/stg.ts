@@ -70,6 +70,7 @@ const routes = {
 let pending = false
 let feedback = ''
 let finished = false
+let cueLevel = '1'
 let keyMode = 'Shift'
 let wasPlaying = false
 const playing = () => !!state.process?.active && state.process.kind === 'play'
@@ -98,6 +99,7 @@ export function tools() {
       <p>1. Turn recording on before Play. Approve the Windows prompt to capture frame times.</p>
       <p>2. Keyboard markers are immediate. Hold the shortcut briefly while the game has focus. The Start Test Route button instead waits five seconds.</p>
       <details><summary>In-game markers · this launcher session</summary>
+      <p>Confirmation sound after a saved hotkey</p><div class="stg-routes">${['Off','Quiet','Medium'].map((label,i)=>`<button class="btn" data-stg-tool="Cue" data-level="${i}" aria-pressed="${String(i)===cueLevel}">${String(i)===cueLevel?'✓ ':''}${label}</button>`).join('')}</div>
       <p>Top row numbers 1 route start, 2 route end, 3 stutter, 4 late texture, 5 visual glitch, 6 general event. Route end keeps recording active. Choose another combination if a mod uses these keys.</p>
       <div class="stg-routes">${['Shift','Alt','Off'].map(mode => `<button class="btn" data-stg-tool="Keys" data-marker-mode="${mode}" aria-pressed="${mode === keyMode}">${mode === keyMode ? '✓ ' : ''}${mode === 'Off' ? 'Shortcuts off' : 'Ctrl + ' + mode + ' + 1–6'}</button>`).join('')}</div>
       </details>
@@ -156,7 +158,15 @@ export async function sessionClick(button: HTMLButtonElement, redraw: () => void
     pending = true
     syncSession()
     try {
-      if (tool === 'Keys' && button.dataset.markerMode) {
+      if (tool === 'Cue' && button.dataset.level) {
+        feedback=await invoke<string>('stg_diagnostics',{action:'Cue:'+button.dataset.level})
+        cueLevel=button.dataset.level
+        for(const b of document.querySelectorAll<HTMLButtonElement>('[data-stg-tool=Cue]')){
+          const chosen=b.dataset.level===cueLevel
+          b.setAttribute('aria-pressed',String(chosen))
+          b.textContent=(chosen?'✓ ':'')+(b.textContent??'').replace(/^✓ /,'')
+        }
+      } else if (tool === 'Keys' && button.dataset.markerMode) {
         const mode = button.dataset.markerMode
         feedback = await invoke<string>('stg_diagnostics', { action: 'Keys:' + mode })
         keyMode = mode

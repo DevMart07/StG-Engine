@@ -1,5 +1,39 @@
 use super::*;
 
+// A fresh correlation value for each child, never a command or a user-supplied path.
+fn restart_token() -> String {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    let word = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", word(), word())
+}
+fn requested_restart(source: &str, text: &str, expected: &str) -> bool {
+    source == "stderr" && !expected.is_empty() && text.strip_prefix("STG_RESTART:") == Some(expected)
+}
+
+fn check_component_transaction(root: &Path) -> Result<()> {
+    let dir = root.join(".stg-kerosene");
+    if crate::mods::metadata(&dir)?.is_some() {
+        anyhow::ensure!(crate::mods::check_dir(&dir)? && crate::mods::metadata(&dir.join("pending"))?.is_none(),
+            "Kerosene installation unfinished. Open Updates and use Rollback before playing.");
+    }
+    Ok(())
+}
+
+#[test]
+fn restart_requires_matching_child_and_stderr() {
+    let key=restart_token();
+    let msg=format!("STG_RESTART:{key}");
+    assert!(requested_restart("stderr",&msg,&key));
+    assert!(!requested_restart("stdout",&msg,&key));
+    assert!(!requested_restart("stderr",&msg,&restart_token()));
+    assert!(!requested_restart("stderr","STG_RESTART:",""));
+    let root=tempfile::tempdir().unwrap();
+    assert!(check_component_transaction(root.path()).is_ok());
+    fs::create_dir_all(root.path().join(".stg-kerosene/pending")).unwrap();
+    assert!(check_component_transaction(root.path()).is_err());
+}
+
+
 const MAX_LAUNCHER_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 fn open_launcher_log(logs: &Path) -> std::io::Result<File> {
@@ -202,6 +236,10 @@ impl Runner {
         let root = runtime_dir(&config.paths.larp_exe)?;
         let launcher = crate::shortcut::launcher_path(&app)?;
         let installation = crate::instance::lock_runner(&app, &root, &launcher)?;
+        check_component_transaction(&root)?;
+        if let Some(dir) = launcher.parent() {
+            check_component_transaction(dir)?;
+        }
         #[cfg(windows)]
         if kind == Kind::Play {
             crate::mods::prepare_recording(&config, &launcher)?;
@@ -401,12 +439,26 @@ impl Runner {
                 ensure_nvprofile(&config.paths.larp_exe, root, output);
             }
         }
-        let report = self.execute(
-            first,
-            output,
-            kind == Kind::Play && config.launch.auto_minimize,
-            kind == Kind::Play && config.launch.performance_recording,
-        )?;
+        // Keep the reservation, original overrides and lease until the last child exits.
+        let report = loop {
+            let mut restart = false;
+            let report = self.execute(
+                first,
+                output,
+                kind == Kind::Play && config.launch.auto_minimize,
+                kind == Kind::Play && config.launch.performance_recording,
+                &mut restart,
+            )?;
+            if !restart || !report.exit.success() || kind != Kind::Play {
+                break report;
+            }
+            self.check_cancelled()?;
+            check_component_transaction(root)?;
+            config.validate()?;
+            output.note("Restart confirmed. Launching with the same profile.");
+            first = planned(ctx, config, root, kind, false)?;
+            apply_truekeys_compat(&mut first, kind, &config.paths.game_dir, ctx.mouse_override().as_deref());
+        };
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
             && !self.active.lock().unwrap().cancelled
@@ -414,7 +466,7 @@ impl Runner {
             output.message("Applying NVIDIA shader profile (UAC prompt)…");
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
                 let recheck = planned(ctx, config, root, kind, false)?;
-                return self.execute(recheck, output, false, false);
+                return self.execute(recheck, output, false, false, &mut false);
             }
         }
         if self.should_translate(kind, &report, &config.launch.prepare_mode)? {
@@ -424,7 +476,7 @@ impl Runner {
             output.note("This runtime uses translate. Compatibility mode may leave the gameplay cache unchanged.");
             self.check_cancelled()?;
             let fallback = planned(ctx, config, root, kind, true)?;
-            let mut report = self.execute(fallback, output, false, false)?;
+            let mut report = self.execute(fallback, output, false, false, &mut false)?;
             report.compatibility_mode = true;
             return Ok(report);
         }
@@ -456,11 +508,18 @@ impl Runner {
 
     fn execute(
         &self,
-        command: Command,
+        mut command: Command,
         output: &mut Output,
         minimize_window: bool,
         _recording: bool,
+        restart: &mut bool,
     ) -> Result<RunReport> {
+        command.env_remove("STG_RESTART_TOKEN");
+        let token = if output.status.kind == Kind::Play && cfg!(windows) {
+            let token = restart_token();
+            command.env("STG_RESTART_TOKEN", &token);
+            token
+        } else { String::new() };
         self.check_cancelled()?;
         let started = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -534,6 +593,10 @@ impl Runner {
                 timeout = tracker.poll(|message| output.note(message));
             }
             for line in &lines {
+                if requested_restart(line.source, &line.text, &token) {
+                    *restart = true;
+                    continue;
+                }
                 let lower = line.text.to_ascii_lowercase();
                 #[cfg(windows)]
                 if let Some(tracker) = markers.as_mut() {
@@ -611,6 +674,17 @@ impl Runner {
             && let Some(path) = log_file.as_deref()
         {
             diagnostics.preparation.observe_log_file(path, started);
+        }
+        #[cfg(windows)]
+        if *restart && _recording && exit.as_ref().is_some_and(|e| e.success()) {
+            let tracker = markers.as_ref().ok_or_else(|| anyhow::anyhow!("Cannot verify recording shutdown. Restart manually."))?;
+            output.note("Waiting for the previous capture to finish…");
+            for _ in 0..240 {
+                self.check_cancelled()?;
+                if tracker.finished() { break; }
+                thread::sleep(Duration::from_millis(250));
+            }
+            anyhow::ensure!(tracker.finished(), "Capture finalisation unconfirmed. Recording preserved. Restart manually when finished.");
         }
         Ok(RunReport {
             exit: exit.unwrap(),

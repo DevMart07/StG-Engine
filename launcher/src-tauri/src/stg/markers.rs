@@ -51,6 +51,43 @@ pub(super) fn configure(mode: &str) -> Result<String, String> {
     Ok("Marker shortcut updated for this launcher session.".into())
 }
 
+static VOLUME: AtomicU8 = AtomicU8::new(1);
+pub(super) fn volume(value: &str) -> Result<String, String> {
+    let v = value
+        .parse::<u8>()
+        .ok()
+        .filter(|v| *v <= 2)
+        .ok_or("Unknown sound level")?;
+    VOLUME.store(v, Ordering::Relaxed);
+    Ok(format!(
+        "Marker confirmation · {}",
+        ["Off", "Quiet", "Medium"][v as usize]
+    ))
+}
+fn cue() {
+    let v = VOLUME.load(Ordering::Relaxed);
+    if v == 0 {
+        return;
+    }
+    // One short PCM stream per successful manual edge. No default sound or persistent thread.
+    let _=std::thread::Builder::new().name("marker cue".into()).spawn(move || {
+        #[link(name="winmm")]
+        unsafe extern "system" {fn PlaySoundW(data:*const u8,module:isize,flags:u32)->i32;}
+        let mut wav=b"RIFF....WAVEfmt \x10\0\0\0\x01\0\x01\0\xc0\x5d\0\0\x80\xbb\0\0\x02\0\x10\0data....".to_vec();
+        let size=4800u32;
+        wav[4..8].copy_from_slice(&(36+size).to_le_bytes());
+        wav[40..44].copy_from_slice(&size.to_le_bytes());
+        for i in 0..2400 {
+            let t=i as f32/24000.;
+            let env=(t*250.).min(1.)*(1.-t*10.).powi(2);
+            let phase=t*std::f32::consts::TAU;
+            let sample=(env*1700.*v as f32*((phase*740.).sin()+0.38*(phase*1110.).sin())) as i16;
+            wav.extend_from_slice(&sample.to_le_bytes());
+        }
+        // SND_MEMORY | SND_NODEFAULT | SND_NOSTOP, synchronous on this short-lived thread.
+        unsafe { PlaySoundW(wav.as_ptr(),0,0x16); }
+    });
+}
 fn key_event(previous: &mut u8, mask: u8) -> Option<&'static str> {
     let old = std::mem::replace(previous, mask);
     (old == 0 && mask.count_ones() == 1).then(|| EVENTS[mask.trailing_zeros() as usize])
@@ -102,7 +139,13 @@ pub(crate) struct Tracker {
     evidence: Evidence,
 }
 
-fn session(root: &Path, pid: u32, created: u64, frequency: i64) -> Result<PathBuf> {
+fn find_session(
+    root: &Path,
+    pid: u32,
+    created: u64,
+    frequency: i64,
+    finished: bool,
+) -> Result<PathBuf> {
     ensure!(crate::mods::check_dir(root)?, "No telemetry folder");
     let prefix = format!("session-{pid}-");
     let mut matched = None;
@@ -122,14 +165,26 @@ fn session(root: &Path, pid: u32, created: u64, frequency: i64) -> Result<PathBu
             continue;
         }
         // PID reuse is normal. An older interrupted session can have a truncated manifest.
-        let Ok(raw) = fs::read_to_string(file) else { continue };
-        let Ok(m) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) else { continue };
+        let Ok(raw) = fs::read_to_string(file) else {
+            continue;
+        };
+        let Ok(m) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}'))
+        else {
+            continue;
+        };
         if m["SessionId"].as_str() == Some(name.as_ref())
             && m["GamePid"] == pid
             && m["ProcessCreationFileTime"] == created
             && m["QpcFrequency"] == frequency
-            && m["Status"] == "recording"
-            && crate::mods::metadata(&dir.join("route-end.json"))?.is_none()
+            && (if finished {
+                m["PresentMonExitCode"] == 0
+                    && m["RecoveryExitCode"] == 0
+                    && m["GameExitedObservedQpc"].is_number()
+                    && m["AnalysisCompletedUtc"].is_string()
+            } else {
+                m["Status"] == "recording"
+                    && crate::mods::metadata(&dir.join("route-end.json"))?.is_none()
+            })
         {
             ensure!(matched.is_none(), "Ambiguous recording");
             matched = Some(dir);
@@ -139,6 +194,9 @@ fn session(root: &Path, pid: u32, created: u64, frequency: i64) -> Result<PathBu
 }
 
 impl Tracker {
+    pub(crate) fn finished(&self) -> bool {
+        find_session(&self.root, self.pid, self.created, self.frequency, true).is_ok()
+    }
     pub(crate) fn new(child: &std::process::Child) -> Option<Self> {
         let (mut created, mut exit, mut kernel, mut user, mut frequency) = (0, 0, 0, 0, 0);
         // Child owns the live handle for this call. FILETIME is two little-endian DWORDs.
@@ -217,6 +275,8 @@ impl Tracker {
     fn write(&self, event: &str, log: impl FnOnce(String)) {
         if let Err(e) = self.append(event) {
             log(format!("Marker {event} skipped. {e}"))
+        } else if !event.starts_with("Auto") {
+            cue();
         }
     }
 
@@ -229,7 +289,8 @@ impl Tracker {
         );
         unsafe { GetSystemTime(&mut utc) };
         let [y, m, _, d, h, min, s, ms] = utc;
-        let file = session(&self.root, self.pid, self.created, self.frequency)?.join("markers.csv");
+        let file = find_session(&self.root, self.pid, self.created, self.frequency, false)?
+            .join("markers.csv");
         let meta = crate::mods::metadata(&file)?;
         ensure!(
             meta.as_ref().is_none_or(|m| m.is_file()),
@@ -249,6 +310,7 @@ impl Tracker {
             self.frequency, self.pid
         );
         out.write_all(row.as_bytes())?;
+        out.flush()?;
         Ok(())
     }
 }
@@ -304,6 +366,15 @@ mod tests {
         t.append("Stutter")?;
         fs::write(dir.join("route-end.json"), "{}")?;
         assert!(t.append("General").is_err());
+        assert!(!t.finished());
+        let mut final_state = manifest;
+        final_state["PresentMonExitCode"] = 0.into();
+        final_state["RecoveryExitCode"] = 0.into();
+        final_state["GameExitedObservedQpc"] = 987.into();
+        final_state["AnalysisCompletedUtc"] = "now".into();
+        final_state["Status"] = "route-only".into();
+        fs::write(dir.join("session-manifest.json"), final_state.to_string())?;
+        assert!(t.finished());
         let marks = fs::read_to_string(dir.join("markers.csv"))?;
         assert_eq!(marks.lines().count(), 3);
         assert!(marks.contains("RouteStart") && marks.contains("Stutter"));
