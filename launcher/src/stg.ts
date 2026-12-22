@@ -11,6 +11,7 @@ import { renderConsoleProfileControl } from './pages/settings/presets'
 
 export const logo = new URL('../../branding/StG-Clean.png', import.meta.url).href
 export const session = { profile: 'auto', engine: false, observe: false, second: false, audit: false, card: false }
+const workerProfiles = ['auto', 'A', 'B', 'C']
 export function worker() {
   return session.profile === 'auto' ? (state.config.launch.console === 'series-x' ? 'A' : 'B') : session.profile
 }
@@ -23,7 +24,7 @@ function workers() {
   }
   const effective = worker()
   return `<div class="stg-workers" role="group" aria-label="DirectStorage workers">
-    ${['auto','A','B','C'].map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}">${p === 'auto' ? 'Auto' : 'Profile ' + p}</button>`).join('')}
+    ${workerProfiles.map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}">${p === 'auto' ? 'Auto' : 'Profile ' + p}</button>`).join('')}
   </div><small>${session.profile === 'auto' ? 'Auto selects ' : ''}Profile ${effective}. ${descriptions[effective]}</small>`
 }
 
@@ -192,7 +193,7 @@ export async function sessionClick(button: HTMLButtonElement, redraw: () => void
       else if (tool === 'Game') await invoke('stg_game_folder', {config: state.config})
     } finally { pending = false; syncSession() }
   } else if (choice || key) {
-    if (choice && ['A','B','auto'].includes(choice)) session.profile = choice
+    if (choice && workerProfiles.includes(choice)) session.profile = choice
     if (key && Object.hasOwn(switches,key)) {
       const field = key as keyof typeof switches
       session[field] = !session[field]
