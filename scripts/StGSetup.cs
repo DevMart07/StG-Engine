@@ -107,13 +107,13 @@ static class StGSetup {
         string src = AppDomain.CurrentDomain.BaseDirectory;
         string marker = Path.Combine(root, ".stg-owner");
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.8D";
+        const string owner = "StG Engine 0.1.0-dev.9";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);

@@ -5,7 +5,7 @@ Var Portable
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-dev.8D"
+Name "StG Engine 0.1.0-dev.9"
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$LOCALAPPDATA\StG Engine"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
@@ -69,7 +69,7 @@ Section "StG Engine (required)"
   ${EndIf}
   !insertmacro apply install
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.8D"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.9"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\vodka-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

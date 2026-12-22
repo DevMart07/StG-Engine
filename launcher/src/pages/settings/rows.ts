@@ -1,3 +1,4 @@
+import { stgVersion } from '../../release'
 import { experimentalOverrides } from '../../graphics-presets'
 import { renderPins } from '../../runner-settings'
 import { advancedGroup, advancedGroups, gameTabPathKeys, hdrSliderFields, icons } from '../../controls'
@@ -140,7 +141,7 @@ export function renderSection(section: Section, filtering: boolean): string {
     case 'version':
       return filtering ? '' : `<div class="version-view">
         <img width="108" src="/stg-small.png" alt="StG"><h2>About &amp; Credits</h2>
-        <p><strong>StG Engine 0.1.0-dev.8D</strong> · Build ${esc(state.boot.stgBuild ?? 'development')}<br>
+        <p><strong>StG Engine ${stgVersion}</strong> · Build ${esc(state.boot.stgBuild ?? 'development')}<br>
         Independently maintained by the StG community.</p>
         <div class="stg-credits">
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-vodka">VODKA — SKUZA &amp; contributors</button>

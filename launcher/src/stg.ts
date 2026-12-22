@@ -1,3 +1,4 @@
+import { bannerVersion } from './release'
 import { invoke } from '@tauri-apps/api/core'
 import { icons } from './controls'
 import { state } from './state'
@@ -26,7 +27,7 @@ export function home() {
       <img src="${logo}" alt="StG" draggable="false">
 
       <div class="stg-emblem">ENGINE</div>
-      <div class="stg-version">0.1.0 &nbsp;/&nbsp; DEV.8C</div>
+      <div class="stg-version">${bannerVersion}</div>
       <div class="stg-hardware" id="stg-hardware"></div>
     </div>
     <div class="stg-panels">
