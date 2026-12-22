@@ -1,8 +1,9 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Build,
     [Parameter(Mandatory)][string]$Out,
     [Parameter(Mandatory)][string]$Compiler,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{12}-[0-9]{14}$')][string]$BuildId
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{12}-[0-9]{14}$')][string]$BuildId,
+    [string]$ShaderDirectory
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
@@ -11,7 +12,7 @@ $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
 StG Engine 0.1.0-dev.9 • private development build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
-Includes selected RC.3 changes and compiled application shaders from skuza-oss/vodka b0c053da7b81931509e30a712cb88161e4160186.
+Includes selected VODKA 0.9.0 changes by SKUZA and contributors (e71f45ab581e2a6e4562e3dd4413ee72a29add5b), with unchanged application shaders from skuza-oss/vodka b0c053da7b81931509e30a712cb88161e4160186.
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
 For matching source and build instructions contact the distributor of this copy.
 No game content, third-party VISE loader, PresentMon or commercial drivers included.
@@ -39,7 +40,7 @@ $recorder="$([IO.Path]::GetDirectoryName($Build))\portable-recorder\package\diag
 foreach($n in 'Start-SessionCapture.ps1','Finish-Route.ps1','Session-Status.ps1','Analyze-Session.ps1','Analyze-FinalDiagnostics.ps1','SessionAnalysis.cs','Mark-Route.ps1','ViseCaptureController.exe','Vise_Performance_Diagnostics.asi'){
  $files["diagnostics\$n"]="$recorder\$n"
 }
-$shader="$root\target\shader-replace"
+$shader=if($ShaderDirectory){(Get-Item -LiteralPath $ShaderDirectory).FullName}else{"$root\target\shader-replace"}
 $retired=Get-Content -Raw "$root\crates\larp-gpu\src\retired_shaders.rs"
 $names=[string[]]@(Get-ChildItem -LiteralPath $shader -File | ForEach-Object {
     if($_.Name -cnotmatch '^[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(dxil|views|interface|cbvs|srvs|tsrvs|tuavs)$'){throw "Unexpected file $_"}
@@ -51,10 +52,10 @@ $hash=[Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography
 foreach($name in $names){
     $path=[IO.Path]::GetFullPath("$shader\$name")
     $hash.AppendData([Text.Encoding]::UTF8.GetBytes($name+[char]0))
-    $hash.AppendData([Convert]::FromHexString((Get-FileHash -LiteralPath $path).Hash))
+    $hash.AppendData(([byte[]]((Get-FileHash -LiteralPath $path).Hash -split '(..)' | Where-Object { $_ } | ForEach-Object { [Convert]::ToByte($_,16) })))
     $files['shader-replace\'+$name.Replace('/','\')]=$path
 }
-$pin=[Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
+$pin=[BitConverter]::ToString($hash.GetHashAndReset()).Replace('-','').ToLowerInvariant()
 $hash.Dispose()
 if(!(Select-String -Quiet -SimpleMatch -Path "$root\launcher\src-tauri\src\pcsetup.rs" -Pattern ('const SHADER_PACK_SHA256: &str = "'+$pin+'";'))){throw "Unexpected replacement shader fingerprint $pin"}
 Set-Content "$Out\vodka-portable.txt" 'StG Engine' -Encoding ascii
@@ -65,7 +66,7 @@ $lines=foreach($name in $files.Keys){
     'SetOutPath "$PLUGINSDIR\app\'+[IO.Path]::GetDirectoryName($name)+'"'
     'File "/oname='+[IO.Path]::GetFileName($name)+'" "'+$path+'"'
 }
-$lines|Set-Content "$Out\files.nsh" -Encoding utf8BOM
+[IO.File]::WriteAllLines("$Out\files.nsh",[string[]]$lines,[Text.UTF8Encoding]::new($true))
 $files.Keys|ForEach-Object {(Get-FileHash -LiteralPath $files[$_]).Hash+' '+$_}|Set-Content "$Out\payload.txt" -Encoding ascii
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
 if($LASTEXITCODE){throw 'Setup helper failed'}
