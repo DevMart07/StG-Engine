@@ -704,6 +704,7 @@ struct Job {
     queue_age: Duration,
     depth: usize,
     guard_hit: bool,
+    urgent_remaining: bool,
 }
 
 // SAFETY: as for `Lane`.
@@ -1049,6 +1050,10 @@ struct ReaderWindow {
     max_depth: usize,
     wait: Duration,
     max_wait: Duration,
+    queued_16ms: u64,
+    queued_50ms: u64,
+    service_50ms: u64,
+    urgent_backlog: u64,
     service: Duration,
     max_service: Duration,
     execute: Duration,
@@ -1064,6 +1069,10 @@ impl ReaderWindow {
         self.max_depth = self.max_depth.max(job.depth);
         self.wait += job.queue_age;
         self.max_wait = self.max_wait.max(job.queue_age);
+        self.queued_16ms += u64::from(job.queue_age >= Duration::from_millis(16));
+        self.queued_50ms += u64::from(job.queue_age >= Duration::from_millis(50));
+        self.service_50ms += u64::from(service >= Duration::from_millis(50));
+        self.urgent_backlog += u64::from(job.urgent_remaining);
         self.service += service;
         self.max_service = self.max_service.max(service);
         self.execute += execute;
@@ -1085,6 +1094,8 @@ impl ReaderWindow {
             guard_active = self.guard_active, guard_raises = self.guard_raises, max_depth = self.max_depth,
             wait_us = us(self.wait), max_wait_us = us(self.max_wait), service_us = us(self.service),
             max_service_us = us(self.max_service), execute_us = us(self.execute),
+            queued_ge16ms = self.queued_16ms, queued_ge50ms = self.queued_50ms,
+            service_ge50ms = self.service_50ms, starts_with_urgent_pending = self.urgent_backlog,
             read_us = us(read), inflate_us = us(inflate), unpack_us = us(unpack), "STG dstorage"
         );
     }
@@ -1270,11 +1281,18 @@ impl Lanes {
             self.busy_primaries += 1;
             // A helper can wake on submit, see an idle primary, and sleep
             // again. Taking the last primary changes that predicate too.
-            if self.busy_primaries == self.primary_workers && self.burst_needed() {
+            // The post-pop summary was just computed under this lock. The
+            // last primary makes the urgent-lane escape unconditional.
+            if self.wake_after_primary(&job) {
                 work.notify_all();
             }
         }
         Some(job)
+    }
+
+    fn wake_after_primary(&self, job: &Job) -> bool {
+        self.busy_primaries == self.primary_workers
+            && self.burst_threshold.is_some_and(|n| job.depth > n || job.urgent_remaining)
     }
 
     fn burst_needed(&self) -> bool {
@@ -1415,7 +1433,7 @@ impl Lanes {
         lane.clock += size;
         // No other lane can change under the scheduler lock. The queue
         // depth before this pop is exactly one above the published depth.
-        let (remaining, stream_yield) = self.publish_pressure();
+        let (remaining, stream_yield, urgent_remaining) = self.publish_pressure();
         let queue_age = submitted.at.elapsed();
         let depth = remaining + 1;
         let boost = ReadBoost::for_read(burst, depth, class, queue_age, stream_yield, guard);
@@ -1430,6 +1448,7 @@ impl Lanes {
             boost,
             queue_age,
             depth,
+            urgent_remaining,
             guard_hit: guard && !stream_yield && boost == ReadBoost::Urgent,
         })
     }
@@ -1501,7 +1520,7 @@ impl Lanes {
         batch.limit = lane.room();
         drop(batch);
         lane.flush();
-        let (waiting, _) = self.publish_pressure();
+        let (waiting, _, _) = self.publish_pressure();
         stats::depth(waiting);
         waiting != 0
     }
@@ -1516,10 +1535,10 @@ impl Lanes {
     // never call into the GPU device or take a second queue lock here.
     // Always forward pressure. The GPU owns its publication policy and
     // returns the legacy yield switch. The reader guard never enables shedding.
-    fn publish_pressure(&self) -> (usize, bool) {
+    fn publish_pressure(&self) -> (usize, bool, bool) {
         let (waiting, oldest, urgent) = self.queued_pressure();
         let enabled = larp_gpu::list::update_dstorage_pressure(waiting, oldest, urgent);
-        (waiting, enabled)
+        (waiting, enabled, urgent)
     }
 
     // Submitted reads are FIFO within a lane. A staging refusal must
@@ -2734,6 +2753,50 @@ mod queue_tests {
             let (started, burst) = spawn_workers(primary, helpers, |i, _| i < primary - 1).unwrap();
             assert_eq!((started, burst), (primary - 1, 0));
             assert_eq!(burst_threshold(started, burst, threads, true), None);
+        }
+    }
+
+    #[test]
+    fn queue_tails_are_separate_from_service_tails() {
+        let mut lanes = test_lanes(4096);
+        lanes.lanes.insert(1, Lane::new(1, 16));
+        push_read(&mut lanes, 1, 8);
+        push_read(&mut lanes, 1, 8);
+        let mut window = ReaderWindow::default();
+        for (age, service) in [(16, 50), (50, 0)] {
+            let mut job = lanes.start().unwrap();
+            job.queue_age = Duration::from_millis(age);
+            window.record(&job, false, false, false, Duration::ZERO, Duration::from_millis(service));
+            lanes.finish(&job, Ok(()));
+        }
+        assert_eq!((window.queued_16ms, window.queued_50ms), (2, 1));
+        assert_eq!((window.service_50ms, window.urgent_backlog), (1, 1));
+    }
+
+    #[test]
+    fn last_primary_reuses_exact_post_pop_pressure() {
+        for threshold in [None, Some(3), Some(4), Some(6)] {
+            for class in -1..=2 {
+                for count in 0..=7 {
+                    let mut lanes = test_lanes(4096);
+                    lanes.burst_threshold = threshold;
+                    lanes.primary_workers = 2;
+                    lanes.lanes.insert(1, Lane::new(-1, 16));
+                    lanes.lanes.insert(2, Lane::new(class, 16));
+                    push_read(&mut lanes, 1, 8);
+                    push_read(&mut lanes, 1, 8);
+                    for _ in 0..count {
+                        push_read(&mut lanes, 2, 8);
+                    }
+                    let first = lanes.start().unwrap();
+                    assert!(!lanes.wake_after_primary(&first));
+                    let second = lanes.start().unwrap();
+                    assert_eq!(lanes.wake_after_primary(&second), lanes.burst_needed());
+                    assert_eq!(second.depth, count + 1);
+                    lanes.finish(&first, Ok(()));
+                    lanes.finish(&second, Ok(()));
+                }
+            }
         }
     }
 
