@@ -419,7 +419,7 @@ export default {
   "Open releases": "リリースを開く",
   "Overrides lock the corresponding F10 controls. Choose Inherit to use the environment or game settings.": "上書き設定を使うと、対応する F10 の項目はロックされます。環境変数やゲームの設定を使う場合は「継承」を選んでください。",
   "StG Engine core": "StG Engine core",
-  "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.": "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.",
+  "Path to the StG Engine runtime executable (stg-engine.exe).": "Path to the StG Engine runtime executable (stg-engine.exe).",
   "Path to the VODKA core": "VODKA コアのパス",
   "Pinned in Settings → Game & Launcher": "「設定 → ゲームとランチャー」で固定済み",
   "Previous launcher settings": "以前のランチャー設定",

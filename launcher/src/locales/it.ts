@@ -423,7 +423,7 @@ export default {
   "Open releases": "Vedi versioni",
   "Overrides lock the corresponding F10 controls. Choose Inherit to use the environment or game settings.": "Le impostazioni forzate bloccano i relativi comandi nel menu F10. Scegli «Eredita» per usare le impostazioni dell’ambiente o del gioco.",
   "StG Engine core": "StG Engine core",
-  "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.": "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.",
+  "Path to the StG Engine runtime executable (stg-engine.exe).": "Path to the StG Engine runtime executable (stg-engine.exe).",
   "Path to the VODKA core": "Percorso di VODKA Core",
   "Pinned in Settings → Game & Launcher": "Fissato in Impostazioni → Gioco e launcher",
   "Previous launcher settings": "Impostazioni precedenti del launcher",

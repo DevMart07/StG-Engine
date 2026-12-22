@@ -109,7 +109,7 @@ static class StGSetup {
         string lease = Path.Combine(root, ".vodka-install.lock");
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.11.1";
+        const string owner = "StG Engine 0.1.0-dev.11.2";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
@@ -127,6 +127,14 @@ static class StGSetup {
             lines = r.ReadToEnd().Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries);
         var files = lines.ToDictionary(line => line.Substring(65), line => line.Substring(0,64));
         files.Add("Uninstall.exe", null);
+        // Retire only the known prior StG executables within the payload journal.
+        // A stock or modified executable is never removed.
+        var oldNames = new System.Collections.Generic.Dictionary<string,string>();
+        if (files.ContainsKey("stg-engine.exe") && files.ContainsKey("stg-launcher.exe")) {
+            oldNames.Add("vodka.exe", "FAD5E123235F58E23FBF4950EDFEF512D8DE3126849D4660F2C4539BC6E0AE40");
+            oldNames.Add("vodka-launcher.exe", "EE8321903DDD023D41E9A89428DF7D51F00F96002DD621404537D3941223758A");
+            foreach (var legacy in oldNames) files.Add(legacy.Key, legacy.Value);
+        }
         string payloadId;
         using (var sha = SHA256.Create())
             payloadId = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(
@@ -139,7 +147,7 @@ static class StGSetup {
             var path = Path.Combine(root, item.Key);
             Safe(path);
             if (File.Exists(path)) using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) {}
-            if (remove) continue;
+            if (remove || oldNames.ContainsKey(item.Key)) continue;
             var input = Path.Combine(src, "app", item.Key);
             bytes += new FileInfo(input).Length;
             if (item.Value != null && Hash(input) != item.Value)
@@ -201,6 +209,14 @@ static class StGSetup {
             File.WriteAllText(stamp, payloadId);
             for (int i = 0; i < names.Length; i++) {
                 string name = names[i], dest = Path.Combine(root, name), slot = Path.Combine(journal, i.ToString());
+                if (oldNames.ContainsKey(name)) {
+                    if (upgrade && File.Exists(dest)) {
+                        if (Hash(dest) != oldNames[name])
+                            throw new IOException("Unexpected legacy executable. Upgrade with the matching earlier StG setup first: " + name);
+                        File.Move(dest, slot);
+                    }
+                    continue;
+                }
                 if (remove && files[name] != null && File.Exists(dest) && Hash(dest) != files[name]) continue;
                 if (!remove) {
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));

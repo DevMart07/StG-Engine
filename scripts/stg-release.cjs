@@ -27,7 +27,7 @@ function build(key,pin,origin,channel,version,minimum,notes,installer){
 if(process.argv[2]==='--self-test'){
  const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519')
  const pin=publicKey.export({type:'spki',format:'der'}).subarray(-32).toString('hex')
- const args=['https://test.invalid','development','0.1.0-dev.11.1','0.1.0-dev.11','test',fs.readFileSync(process.argv[3])]
+ const args=['https://test.invalid','development','0.1.0-dev.11.2','0.1.0-dev.11','test',fs.readFileSync(process.argv[3])]
  const item=JSON.parse(JSON.parse(build(privateKey,pin,...args)).payload).items[0]
  assert.throws(()=>build(privateKey,'00'.repeat(32),...args))
  assert.throws(()=>build(privateKey,pin,'http://test.invalid',...args.slice(1)))

@@ -337,7 +337,7 @@ fn apply(
         }
         ensure!(version == CURRENT, "Refresh release details");
         ensure!(
-            cfg.paths.larp_exe == root.join("vodka.exe"),
+            cfg.paths.larp_exe == root.join("stg-engine.exe"),
             "Select the paired local StG core first"
         );
         let list = mods::list(&cfg);

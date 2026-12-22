@@ -811,6 +811,7 @@ fn check_runner_names(path: &Path, resolved: Option<&Path>) -> Result<()> {
             );
             ensure!(
                 !name.eq_ignore_ascii_case("vodka-launcher.exe")
+                    && !name.eq_ignore_ascii_case("stg-launcher.exe")
                     && !name.eq_ignore_ascii_case("larp-launcher.exe"),
                 LAUNCHER
             );
@@ -889,6 +890,20 @@ fn migrate_core_for_build(paths: &mut Paths, beside: Option<&Path>, build: &str)
         validate_path("larpExe", path).is_ok()
             && (build == "dev" || crate::updater::installed_build_id(path).as_deref() == Some(build))
     };
+    if let Some(dir) = beside {
+        let bundled = dir.join("stg-engine.exe");
+        let selected = &paths.larp_exe;
+        if (selected.as_os_str().is_empty()
+            || (selected.parent() == Some(dir)
+                && selected.file_name().is_some_and(|name| {
+                    name.eq_ignore_ascii_case("vodka.exe") || name.eq_ignore_ascii_case("larp.exe")
+                })))
+            && replacement(&bundled)
+        {
+            paths.larp_exe = bundled;
+            return true;
+        }
+    }
     let is_legacy_name = paths
         .larp_exe
         .file_name()

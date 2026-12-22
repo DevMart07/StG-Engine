@@ -424,7 +424,7 @@ export default {
   "Open releases": "查看發行版本",
   "Overrides lock the corresponding F10 controls. Choose Inherit to use the environment or game settings.": "強制套用的設定會鎖定 F10 選單中的對應選項。選擇「繼承」即可使用環境或遊戲設定。",
   "StG Engine core": "StG Engine core",
-  "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.": "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.",
+  "Path to the StG Engine runtime executable (stg-engine.exe).": "Path to the StG Engine runtime executable (stg-engine.exe).",
   "Path to the VODKA core": "VODKA 核心路徑",
   "Pinned in Settings → Game & Launcher": "已在「設定 → 遊戲與啟動器」中固定",
   "Previous launcher settings": "先前的啟動器設定",

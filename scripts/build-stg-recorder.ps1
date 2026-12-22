@@ -2,7 +2,7 @@
 param([Parameter(Mandatory)][string]$StG)
 $ErrorActionPreference='Stop'
 $source="$StG\diagnostics-dev3"
-$work="$StG\build\portable-recorder"
+$work="$StG\build\portable-recorder-stg-names"
 $out="$work\package\diagnostics"
 $cmake=((Select-String '^CMAKE_COMMAND:INTERNAL=' "$source\native\build-stg\CMakeCache.txt").Line -split '=',2)[1]
 foreach($d in $out,"$work\src","$work\validation"){[IO.Directory]::CreateDirectory($d)|Out-Null}
@@ -14,7 +14,7 @@ foreach($name in 'CMakeLists.txt','project_path.h.in','diagnostics.cpp','diagnos
  $s=$s -replace '(?m)^constexpr wchar_t (disable_path|disable_gpu_path|output_dir)\[\] = VISE_PERF_ROOT L"/(disable.flag|disable-gpu.flag|telemetry)";',''
  $s=$s.Replace('VISE_PERF_ROOT L"/Start-SessionCapture.ps1"','std::wstring(VISE_PERF_ROOT) + L"/Start-SessionCapture.ps1"')
  }elseif($name -eq 'capture_controller.cpp'){
- $s=$s.Replace('#include "project_path.h"','#include "stg-recorder.h"').Replace('L"C:/GTAVI/StG/releases/StG-Engine-0.1.0-dev.3/vodka.exe"','portable_dir()+L"/../vodka.exe"')
+ $s=$s.Replace('#include "project_path.h"','#include "stg-recorder.h"').Replace('L"C:/GTAVI/StG/releases/StG-Engine-0.1.0-dev.3/stg-engine.exe"','portable_dir()+L"/../stg-engine.exe"').Replace('L"C:/GTAVI/StG/releases/StG-Engine-0.1.0-dev.3/vodka.exe"','portable_dir()+L"/../vodka.exe"')
  }
  [IO.File]::WriteAllText("$work\src\$name",$s)
 }

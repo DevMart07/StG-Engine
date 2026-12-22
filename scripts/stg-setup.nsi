@@ -5,7 +5,7 @@ Var Portable
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-dev.11.1"
+Name "StG Engine 0.1.0-dev.11.2"
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
@@ -20,7 +20,7 @@ SetCompressor /SOLID lzma
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Choose shortcuts. Setup installs missing Microsoft Visual C++ and WebView2 components. Graphics drivers are never replaced. Check your GPU in PC Setup before Play."
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\vodka-launcher.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\stg-launcher.exe"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -69,8 +69,8 @@ Section "StG Engine (required)"
   ${EndIf}
   !insertmacro apply install
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.11.1"
-  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\vodka-launcher.exe"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.11.2"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${KEY}" "Publisher" "StG Community"
@@ -79,14 +79,14 @@ SectionEnd
 Section "Start menu shortcut"
   ${If} $Portable == 0
     IfFileExists "$SMPROGRAMS\StG Engine.lnk" +3
-    CreateShortcut "$SMPROGRAMS\StG Engine.lnk" "$INSTDIR\vodka-launcher.exe"
+    CreateShortcut "$SMPROGRAMS\StG Engine.lnk" "$INSTDIR\stg-launcher.exe"
     WriteRegDWORD HKCU "${KEY}" "CreatedMenu" 1
   ${EndIf}
 SectionEnd
 Section /o "Desktop shortcut"
   ${If} $Portable == 0
     IfFileExists "$DESKTOP\StG Engine.lnk" +3
-    CreateShortcut "$DESKTOP\StG Engine.lnk" "$INSTDIR\vodka-launcher.exe"
+    CreateShortcut "$DESKTOP\StG Engine.lnk" "$INSTDIR\stg-launcher.exe"
     WriteRegDWORD HKCU "${KEY}" "CreatedDesktop" 1
   ${EndIf}
 SectionEnd

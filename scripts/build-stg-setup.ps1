@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Parameter(Mandatory)][string]$Build,
     [Parameter(Mandatory)][string]$Out,
     [Parameter(Mandatory)][string]$Compiler,
@@ -10,7 +10,7 @@ $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
-StG Engine 0.1.0-dev.11.1 • private development build $BuildId
+StG Engine 0.1.0-dev.11.2 • private development build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
 Includes selected VODKA 0.9.0 changes by SKUZA and contributors (e71f45ab581e2a6e4562e3dd4413ee72a29add5b), with unchanged application shaders from skuza-oss/vodka b0c053da7b81931509e30a712cb88161e4160186.
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
@@ -19,8 +19,8 @@ No game content, third-party VISE loader, PresentMon or commercial drivers inclu
 Do not redistribute this preview without matching source and a complete rights review.
 "@
 $files=[ordered]@{
-    'vodka.exe'="$runtime\vodka.exe"
-    'vodka-launcher.exe'="$Build\launcher\release\larp-launcher.exe"
+    'stg-engine.exe'="$runtime\vodka.exe"
+    'stg-launcher.exe'="$Build\launcher\release\larp-launcher.exe"
     'LICENSE'="$root\LICENSE"
     'licenses\libdeflate-COPYING.txt'="$root\third-party\libdeflate-1.27\COPYING"
     'licenses\opus-COPYING.txt'="$root\third-party\opus-1.5.2\COPYING"
@@ -31,12 +31,12 @@ $files=[ordered]@{
     'licenses\NIS-LICENSE.txt'="$root\crates\larp-gpu\src\nis\LICENSE.txt"
     'licenses\VI-Ultrawide-CREDITS.txt'="$root\crates\larp-ultrawide\CREDITS.txt"
 }
-foreach($name in 'vodka.exe','vodka-launcher.exe'){
+foreach($name in 'stg-engine.exe','stg-launcher.exe'){
     $bytes=[IO.File]::ReadAllBytes($files[$name])
     if([BitConverter]::ToUInt16($bytes,4+[BitConverter]::ToInt32($bytes,60)) -ne 0x8664 -or
        ![Text.Encoding]::ASCII.GetString($bytes).Contains("VODKA-BUILD-ID:$BuildId;")){throw "Wrong build: $name"}
 }
-$recorder="$([IO.Path]::GetDirectoryName($Build))\portable-recorder\package\diagnostics"
+$recorder="$([IO.Path]::GetDirectoryName($Build))\portable-recorder-stg-names\package\diagnostics"
 foreach($n in 'Start-SessionCapture.ps1','Finish-Route.ps1','Session-Status.ps1','Analyze-Session.ps1','Analyze-FinalDiagnostics.ps1','SessionAnalysis.cs','Mark-Route.ps1','ViseCaptureController.exe','Vise_Performance_Diagnostics.asi'){
  $files["diagnostics\$n"]="$recorder\$n"
 }

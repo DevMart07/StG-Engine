@@ -423,7 +423,7 @@ export default {
   "Open releases": "Sürümleri göster",
   "Overrides lock the corresponding F10 controls. Choose Inherit to use the environment or game settings.": "Zorlanan ayarlar F10 menüsündeki ilgili seçenekleri kilitler. Ortamın veya oyunun ayarlarını kullanmak için \"Devral\" seçeneğini belirleyin.",
   "StG Engine core": "StG Engine core",
-  "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.": "StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.",
+  "Path to the StG Engine runtime executable (stg-engine.exe).": "Path to the StG Engine runtime executable (stg-engine.exe).",
   "Path to the VODKA core": "VODKA çekirdeğinin yolu",
   "Pinned in Settings → Game & Launcher": "Ayarlar → Oyun ve başlatıcı bölümünde sabitlendi",
   "Previous launcher settings": "Önceki başlatıcı ayarları",

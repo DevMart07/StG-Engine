@@ -32,7 +32,7 @@ export const pathFields: PathFieldMeta[] = [
     label: 'StG Engine core',
     shortLabel: 'StG Engine core',
     ext: 'exe',
-    help: 'StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.',
+    help: 'Path to the StG Engine runtime executable (stg-engine.exe).',
   },
   {
     key: 'dataDir',

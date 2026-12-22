@@ -72,7 +72,7 @@ impl RunningChild {
     ) -> Result<Self> {
         use anyhow::Context;
         Ok(Self {
-            child: installation.spawn(cmd).context("Starting vodka.exe")?,
+            child: installation.spawn(cmd).context("Starting stg-engine.exe")?,
             stop_deadline: None,
         })
     }
