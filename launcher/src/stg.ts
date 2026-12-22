@@ -18,13 +18,13 @@ export function worker() {
 
 function workers() {
   const descriptions: Record<string, string> = {
-    A: 'Four primary workers, no burst helpers. Fixed worker capacity throughout the drive.',
-    B: 'On this PC, two primary workers and two adaptive burst helpers. Compare with A for pacing.',
-    C: 'Uses stock worker selection and preserves inherited LARP overrides.',
+    A: 'Four regular loading workers. A steady worker count for comparison with B.',
+    B: 'Extra help when loading backs up. On this PC, two regular workers and up to two helpers.',
+    C: 'Stock loading rules. Existing LARP settings still apply.',
   }
   const effective = worker()
   return `<div class="stg-workers" role="group" aria-label="DirectStorage workers">
-    ${workerProfiles.map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}">${p === 'auto' ? 'Auto' : 'Profile ' + p}</button>`).join('')}
+    ${workerProfiles.map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}"><b>${p === 'auto' ? 'Auto' : p}</b><span>${({auto:'Recommended', A:'Steady', B:'Adaptive', C:'Stock'})[p]}</span></button>`).join('')}
   </div><small>${session.profile === 'auto' ? 'Auto selects ' : ''}Profile ${effective}. ${descriptions[effective]}</small>`
 }
 
@@ -40,7 +40,7 @@ export function home() {
     </div>
     <div class="stg-panels">
       <section><h2>${icons.setup}Console</h2><div id="stg-console"></div><small id="stg-display"></small></section>
-      <section><h2>${icons.settings}DirectStorage</h2><div id="stg-worker">${workers()}</div></section>
+      <section class="loading-panel"><h2>${icons.settings}Game loading</h2><div id="stg-worker">${workers()}</div></section>
       <section><h2>${icons.console}Rendering</h2><div id="stg-render"></div>
         <button class="stg-link" data-jump-settings="graphics">Graphics settings ${icons.chevron}</button></section>
     </div>
@@ -87,8 +87,7 @@ export function tools() {
   const toggle = (id: keyof typeof switches) => `<button role="switch" aria-checked="${session[id]}" data-stg-switch="${id}">${switches[id][0]}<i></i></button><small>${switches[id][1]}</small>`
   const marker = (id: keyof typeof routes) => `<button class="btn" data-stg-route="${id}" disabled>${routes[id]}</button>`
   return `<div class="stg-tools">
-    <section><h2>Quick Tools</h2>
-      <p>Find your existing files in Windows or review the hardware available to the game.</p>
+    <section class="tool-shortcuts"><h2>Folders and support</h2>
       <div class="stg-routes">
         <button class="btn" data-stg-tool="Game">Open Game Folder</button>
         <button class="btn" data-stg-tool="Saves">Open Saves Folder</button>
@@ -96,16 +95,14 @@ export function tools() {
         <button class="btn" data-stg-tool="Mods">Open Mods Folder</button>
         <button class="btn" data-tab="System">View System Information</button>
       </div>
-      <h3>Troubleshooting</h3><p>Review recent messages or find logs to share when reporting a problem.</p>
       <div class="stg-routes"><button class="btn" data-tab="Logs">View Recent Logs</button>
         <button class="btn" data-action="open-logs">Open Log Folder</button></div>
     </section>
-    <section><h2>Performance Testing</h2>
+    <section class="tool-recording"><h2>Gameplay recording</h2>
       <button role="switch" aria-checked="${!!state.config.launch.performanceRecording}" data-stg-tool="Recording" aria-describedby="stg-help">Performance Recording<i></i></button>
       <p id="stg-help">Records FPS, stuttering and hardware usage to help identify performance problems. Leave this off for normal gameplay. Applies on your next launch.</p>
       <strong id="stg-status"></strong>
-      <p>1. Turn recording on before Play. Approve the Windows prompt to capture frame times.</p>
-      <p>2. Keyboard markers are immediate. Hold the shortcut briefly while the game has focus. The Start Test Route button instead waits five seconds.</p>
+      <p>Enable before Play and approve the Windows prompt. Use the route buttons or in-game shortcuts to mark a consistent drive.</p>
       <details><summary>In-game markers · this launcher session</summary>
       <p>Confirmation sound after a saved hotkey</p><div class="stg-routes">${['Off','Quiet','Medium'].map((label,i)=>`<button class="btn" data-stg-tool="Cue" data-level="${i}" aria-pressed="${String(i)===cueLevel}">${String(i)===cueLevel?'✓ ':''}${label}</button>`).join('')}</div>
       <p>Top row numbers 1 route start, 2 route end, 3 stutter, 4 late texture, 5 visual glitch, 6 general event. Route end keeps recording active. Choose another combination if a mod uses these keys.</p>
@@ -116,8 +113,8 @@ export function tools() {
       <p>3. Save before quitting. Wait for confirmation, then close the game normally. Check status again after analysis.</p>
       <div class="stg-routes">${marker('Finish')}<button class="btn" data-stg-route="Status">Check Recording Status</button>
       <button class="btn" data-stg-route="Open">Open Recorded Results</button></div>
-      <p role="status" id="stg-feedback">${esc(feedback)}</p></section>
-    <section><details><summary>Advanced Diagnostics</summary>
+      <p role="status" id="stg-feedback">${esc(feedback)}</p>
+    <details class="tool-advanced"><summary>Advanced diagnostics</summary>
       <p>Developer tools for troubleshooting. They may reduce performance, work independently of recording and reset when you close the launcher.</p>
       ${toggle('engine')}${toggle('observe')}${toggle('audit')}${toggle('card')}${toggle('second')}
       <button class="btn" data-jump-settings="advanced">Advanced settings</button></details></section>

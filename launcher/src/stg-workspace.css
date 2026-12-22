@@ -1,0 +1,97 @@
+/* Application chrome is independent of page content and stays mounted. */
+.app-frame .top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  height: 94px;
+  padding: 28px var(--gutter) 12px;
+}
+.app-frame .top .brand { justify-self: start; min-width: 0 }
+.app-frame .top .brand .brand-mark { width: 58px; height: 40px; transform: none }
+.app-frame .top .brand b { display: none }
+.app-frame .top .nav {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  gap: 3px;
+  height: 46px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.app-frame .top .nav .nv {
+  border-radius: 9px;
+  justify-content: center;
+  padding-inline: clamp(10px, 1.5vw, 22px);
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.app-frame .top .nav .slab {
+  inset-block: 4px;
+  width: var(--w, 0px);
+  transform: translateX(var(--x, 0px));
+}
+@media (prefers-reduced-motion:no-preference) {
+  .app-frame .top .nav .slab.placed {
+    transition: transform 390ms cubic-bezier(.22,.75,.22,1), width 390ms cubic-bezier(.22,.75,.22,1);
+  }
+  .stg-workers button, .app-frame .seg-btn {
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  }
+}
+:where(.app-frame) :is(.nv:not([aria-selected=true]), .seg-btn:not([aria-checked=true]), .stg-workers button:not([aria-pressed=true])):is(:hover,:focus-visible) {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+.app-frame .canvas { min-height: 0; scrollbar-gutter: stable; overscroll-behavior: contain }
+.app-frame .canvas-inner { width: min(100%, 1320px); margin-inline: auto }
+.app-frame .stg-panels { grid-template-columns: minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr) }
+.app-frame .stg-workers { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; padding:4px; }
+.app-frame .stg-workers button {
+  min-width: 0;
+  height: 48px;
+  width: 100%;
+  display:grid;
+  place-content:center;
+  gap:4px;
+  padding: 5px 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  text-align: center;
+  transform: none;
+  filter: none;
+}
+.stg-workers button b { font-size: 15px; line-height: 1 }
+.stg-workers button span { font-size: 10px; font-weight: 500; line-height: 1.2 }
+.app-frame #topbar-launch { font-size: 23px; letter-spacing: .055em; text-shadow: 0 1px 2px #071123a6 }
+.app-frame #topbar-launch svg { width: 21px; height:21px }
+.app-frame .stg-tools { grid-template-columns: minmax(0,1fr); gap: 12px; max-width: 1040px }
+.stg-tools .tool-shortcuts { display:grid; gap:8px }
+.stg-tools .tool-shortcuts h2 { margin: 0 }
+.stg-tools .tool-shortcuts .stg-routes { margin:0 }
+.stg-tools .tool-advanced { border-top: 1px solid var(--border); padding-top: 10px }
+.stg-tools #stg-feedback:empty { display: none }
+.stg-hero .art-strip button[aria-pressed=true] { flex-grow: 2.4 }
+.stg-hero stg-artwork[data-auto] .art-strip b {
+  background: linear-gradient(90deg, #39baff 0%, #39baff 40%, #22d3ff 58%, #7955ef 78%, #ff087c 100%);
+  background-size: 250% 100%;
+}
+.stg-hero stg-artwork:not([data-auto]) .art-strip b {
+  background: var(--beam);
+  transform: none;
+}
+@media (max-width: 920px) {
+  .app-frame .top { grid-template-columns: minmax(0,1fr) minmax(0,max-content) minmax(0,1fr); gap: 4px }
+  .app-frame .top .nav .nv { padding-inline: 8px }
+  .app-frame .stg-panels { grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
+  .app-frame .loading-panel { grid-column: 1 / -1; grid-row: 2 }
+}
+@media (max-width: 740px) {
+  .app-frame .top { grid-template-columns: minmax(0,1fr); height: 81px }
+  .app-frame .top .brand, .app-frame .top .grow { display:none }
+  .app-frame .top .nav { justify-self: center; max-width:100% }
+}
+@media (prefers-reduced-motion:reduce) {
+  .app-frame .top .nav .slab, .app-frame .top .nav .nv, .stg-workers button { transition: none }
+}

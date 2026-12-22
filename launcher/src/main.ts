@@ -108,6 +108,7 @@ import './shell.css'
 import './redesign.css'
 import './stg.css'
 import './dropdown.css'
+import './stg-workspace.css'
 import { sessionClick } from './stg'
 import { showRow, stepRow } from './pages/settings/selector'
 

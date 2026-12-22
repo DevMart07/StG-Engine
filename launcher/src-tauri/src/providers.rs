@@ -211,7 +211,13 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
             "Missing"
         }
         .into();
-        r.status.push_str("Automatic installation and repair blocked. The reviewed 0.9.7 Windows runner bundles a different ViceHook and Luau. Defender previously flagged vise-luau.asi. No approved Luau-free bundle or validated migration for existing native plugins. Keep your current loader. Do not restore quarantined files.");
+        r.status.push_str(if r.latest == "0.9.7" {
+            "Update unavailable. VISE 0.9.7 replaces ViceHook and the proxy/core together. The Windows runner also includes Luau. A supported migration for this RPC, recorder and plugin stack has not been verified. See Release notes and keep the installed loader."
+        } else if r.latest.is_empty() {
+            "The installed VISE foundation is retained. Check official releases for package status."
+        } else {
+            "Update unavailable. This release has no verified compatible Windows foundation package in StG. See Release notes."
+        });
         return r;
     }
     if let Err(e) = managed::inventory(root, &mut r) {
