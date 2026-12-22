@@ -18,9 +18,9 @@ use tauri::{Manager, ipc::Channel};
 mod managed;
 const K: &str = "ACDevkit/Kerosene";
 const V: &str = "letilav0/VISE";
-const CURRENT: &str = "0.14.2-alpha";
-const ARCHIVE: &str = "66E75693733D5F0900007D3D38BE8C2AF951F5146AD56C8BA6EBF31615F22456";
-const SIZE: u64 = 11814815;
+const CURRENT: &str = "0.14.5-alpha";
+const ARCHIVE: &str = "499CDBD3E5A0D3D32EBA5689A3531C4BDC996DBF641D42320F0DE3C4D23463EA";
+const SIZE: u64 = 11870655;
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static RUN: Mutex<()> = Mutex::new(());
 #[derive(Serialize, Default)]
@@ -67,7 +67,7 @@ fn channel(v: &Version) -> &'static str {
         _ => "other",
     }
 }
-fn get(url: &str, size: u64, progress: Option<&Channel<String>>) -> Result<Vec<u8>> {
+fn get(url: &str, size: u64, progress: Option<&Channel<String>>, launcher: Option<&Launcher>) -> Result<Vec<u8>> {
     let client = reqwest::blocking::Client::builder()
         .user_agent("StG-Engine-component-check")
         .https_only(true)
@@ -108,6 +108,7 @@ fn get(url: &str, size: u64, progress: Option<&Channel<String>>) -> Result<Vec<u
     let mut prev = 0;
     loop {
         if progress.is_some() {
+            ensure!(!launcher.is_some_and(|s| s.runner.busy()), "Transfer stopped for gameplay. Retry after closing the game.");
             cancelled()?
         }
         let n = response.read(&mut buf).context("Interrupted download")?;
@@ -133,6 +134,7 @@ fn discover(repo: &str) -> Result<(Version, String)> {
     let releases: Vec<Release> = serde_json::from_slice(&get(
         &format!("https://api.github.com/repos/{repo}/releases?per_page=10"),
         4 << 20,
+        None,
         None,
     )?)?;
     let (v, r) = releases
@@ -209,7 +211,7 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
             "Missing"
         }
         .into();
-        r.status.push_str("Automatic installation and repair blocked. Windows flagged vise-luau.asi on the StG development system. The Windows runner includes Luau and a different ViceHook. Compatibility and security review required. Do not restore quarantined files.");
+        r.status.push_str("Automatic installation and repair blocked. The reviewed 0.9.7 Windows runner bundles a different ViceHook and Luau. Defender previously flagged vise-luau.asi. No approved Luau-free bundle or validated migration for existing native plugins. Keep your current loader. Do not restore quarantined files.");
         return r;
     }
     if let Err(e) = managed::inventory(root, &mut r) {
@@ -280,9 +282,25 @@ fn apply(
     CANCEL.store(false, Ordering::Release);
     ensure!(id == "kerosene", "This component requires security review");
     let root = root()?;
+    let state = app.state::<Launcher>();
+    // Keep network waits out of installation, gameplay and settings locks.
+    // Recheck local ownership and dependencies inside the transaction.
+    let mut download = if matches!(action.as_str(), "install" | "repair" | "update" | "auto_update") {
+        ensure!(!state.runner.busy(), "Stop gameplay before updating");
+        ensure!(version == CURRENT, "Refresh release details");
+        let _ = progress.send("Checking official LARP release".into());
+        ensure!(discover(K)?.0.to_string() == CURRENT, "Release changed. Refresh first.");
+        cancelled()?;
+        ensure!(!state.runner.busy(), "Retry after closing the game");
+        let bytes = get(
+            &format!("https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip"),
+            SIZE, Some(&progress), Some(&state),
+        )?;
+        let _ = progress.send("Verifying archive and staging files".into());
+        Some(package(bytes)?)
+    } else { None };
     let _guard = crate::updater::begin_file_transaction()?;
     let _installation = crate::instance::lock_install(&root)?;
-    let state = app.state::<Launcher>();
     crate::change_mod(&state, || {
         let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
         let mut r = Row {
@@ -290,6 +308,10 @@ fn apply(
             ..Default::default()
         };
         managed::inventory(&root, &mut r)?;
+        let action = if action == "auto_update" {
+            ensure!(!r.manual && r.installed == "0.14.2-alpha", "Automatic update requires an enabled managed alpha installation");
+            "update".to_string()
+        } else { action };
         ensure!(
             r.actions.contains(&action),
             "Component changed or action blocked. Refresh Updates. {}",
@@ -323,21 +345,7 @@ fn apply(
         space(
             crate::platform::checks::free_gb(&root).context("Cannot check available disk space")?,
         )?;
-        let _ = progress.send("Checking official LARP release".into());
-        ensure!(
-            discover(K)?.0.to_string() == CURRENT,
-            "Release changed. Refresh first."
-        );
-        cancelled()?;
-        let bytes = get(
-            &format!(
-                "https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip"
-            ),
-            SIZE,
-            Some(&progress),
-        )?;
-        let _ = progress.send("Verifying archive and staging files".into());
-        let mut z = package(bytes)?;
+        let mut z = download.take().context("Unsupported action")?;
         managed::install(&root, &mut z, &action, Some(&progress), false)?;
         Ok("Verified Kerosene installation. Gameplay compatibility needs testing.".into())
     })
@@ -368,6 +376,7 @@ mod tests {
                 ),
                 SIZE,
                 None,
+                None,
             )?
         } else {
             fs::read(&path)?
@@ -389,7 +398,8 @@ mod tests {
         managed::remove(root)?;
         assert!(!asi.exists());
         assert_eq!(fs::read_to_string(&cfg)?, "keep");
-        let old = path.with_file_name("Kerosene-0.13.5-alpha-larp.zip");
+        let historical = path.parent().unwrap().parent().unwrap().join("providers8d");
+        let old = historical.join("Kerosene-0.13.5-alpha-larp.zip");
         let data = fs::read(old)?;
         ensure!(
             format!("{:X}", Sha256::digest(&data))
@@ -414,6 +424,30 @@ mod tests {
         managed::install(root, &mut z, "update", None, false)?;
         managed::toggle(root, false)?;
         managed::toggle(root, true)?;
+        managed::remove(root)?;
+        assert_eq!(prev, fs::read(&asi)?);
+        // Recreate a dev.9 adoption with a parked manual original.
+        let state = root.join(".stg-kerosene");
+        mods::rename_new(&asi, &state.join("0.original"))?;
+        let mut earlier = zip::ZipArchive::new(Cursor::new(fs::read(historical.join("Kerosene-0.14.2-alpha-larp.zip"))?))?;
+        let mut intermediate = vec![];
+        earlier.by_name("mods/Kerosene.asi")?.read_to_end(&mut intermediate)?;
+        fs::write(&asi, &intermediate)?;
+        fs::write(state.join("owned.json"), br#"{"owned":{"0":true}}"#)?;
+        let inventory = || -> Result<Row> {
+            let mut r = Row {latest: CURRENT.into(), ..Default::default()};
+            managed::inventory(root, &mut r)?;
+            Ok(r)
+        };
+        assert!(!inventory()?.manual && inventory()?.actions.contains(&"update".into()));
+        managed::toggle(root, false)?;
+        assert!(!inventory()?.actions.contains(&"update".into()));
+        managed::toggle(root, true)?;
+        assert!(managed::install(root, &mut z, "update", None, true).is_err());
+        managed::recover(root)?;
+        assert_eq!(intermediate, fs::read(&asi)?);
+        managed::install(root, &mut z, "update", None, false)?;
+        assert_eq!(inventory()?.installed, CURRENT);
         managed::remove(root)?;
         assert_eq!(prev, fs::read(&asi)?);
         assert_eq!(fs::read_to_string(&cfg)?, "keep");
