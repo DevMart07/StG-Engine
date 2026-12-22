@@ -17,6 +17,7 @@ export function worker() {
 }
 
 function workers() {
+  const names: Record<string, string> = { auto: 'Recommended', A: 'Steady', B: 'Adaptive', C: 'Stock' }
   const descriptions: Record<string, string> = {
     A: 'Four regular loading workers. A steady worker count for comparison with B.',
     B: 'Extra help when loading backs up. On this PC, two regular workers and up to two helpers.',
@@ -24,7 +25,7 @@ function workers() {
   }
   const effective = worker()
   return `<div class="stg-workers" role="group" aria-label="DirectStorage workers">
-    ${workerProfiles.map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}"><b>${p === 'auto' ? 'Auto' : p}</b><span>${({auto:'Recommended', A:'Steady', B:'Adaptive', C:'Stock'})[p]}</span></button>`).join('')}
+    ${workerProfiles.map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}"><b>${p === 'auto' ? 'Auto' : p}</b><span>${names[p]}</span></button>`).join('')}
   </div><small>${session.profile === 'auto' ? 'Auto selects ' : ''}Profile ${effective}. ${descriptions[effective]}</small>`
 }
 
