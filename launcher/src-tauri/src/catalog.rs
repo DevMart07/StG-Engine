@@ -20,7 +20,6 @@ use std::{
 use tauri::{Manager, ipc::Channel};
 const VERSION: &str = "0.1.0-dev.8D";
 const NAMES: &[&str] = &[
-    "vise-luau.asi",
     "vise-mnk.asi",
     "vise-vfs.asi",
     "Vise_RPC_V2.asi",
@@ -163,6 +162,7 @@ fn compatible_with(item: &Item, installed: &str) -> Result<()> {
             && Version::parse(&item.minimum)? <= Version::parse(installed)?,
         "Incompatible update"
     );
+    ensure!(!item.sha256.eq_ignore_ascii_case("6607AEE7DB670825B49363A04A9BB8A00C2858A844F25C6E91D1F2D6544DCAED"), "Blocked legacy Luau package");
     match item.id.as_str() {
         "engine" => ensure!(
             Version::parse(&item.version)? > Version::parse(installed)?
@@ -397,7 +397,6 @@ fn approved(name: &str) -> Option<&'static str> {
         "Vise_RPC_V2.asi" => {
             Some("B42758615C97BFAF7E3F3A76CA23CB4C73CBC0FEDE89AF8DAB19EA335961B460")
         }
-        "vise-luau.asi" => Some("6607AEE7DB670825B49363A04A9BB8A00C2858A844F25C6E91D1F2D6544DCAED"),
         "vise-mnk.asi" => Some("6D7583FD1A0A08C03E0DAEC527CE0602C2EFA8E8C0F5BF5330ABE7D695F384FA"),
         "vise-vfs.asi" => Some("55E9961450505F916E128784D9560AF049788755EEBCCCBAED1DE0C4409EADF7"),
         _ => None,
@@ -764,7 +763,7 @@ mod tests {
         for name in NAMES {
             hex::<32>(approved(name).context("Missing approved pin")?)?;
         }
-        for name in ["../bad.asi", "ViceHook.dll", "Kerosene.asi", mods::REC] {
+        for name in ["vise-luau.asi", "../bad.asi", "ViceHook.dll", "Kerosene.asi", mods::REC] {
             assert!(approved(name).is_none());
         }
         Ok(())

@@ -6,6 +6,7 @@ import { formatBytes } from './render'
 import { refreshMods } from './pages/mods'
 import { showLibrary } from './library'
 
+type Provider = {id:'vise'|'kerosene',installed:string,latest:string,channel:string,status:string,actions:string[],manual:boolean}
 type Item = {id:string, version:string, date:string, notes:string, size:number, sha256:string, dependencies:string[], mods:string}
 type Row = {local:string, name:string, version:string, status:string}
 type Meter = {received:number, remaining:number, speed:number, eta:number|null, verifying:boolean}
@@ -32,13 +33,13 @@ export function downloads(){
  <button class="btn" data-do="check">Check for updates</button>
  <button class="btn" data-do="all" disabled>Update all</button>
  <label><input type="checkbox"> Pause downloads while playing</label></div>
- <output aria-live="polite">Check StG, managed plugins and the official stable VISE release together.</output>
+ <output aria-live="polite">Check StG, VISE and Kerosene. Each channel is checked independently.</output>
  <progress hidden></progress><div id="package-actions" hidden><button class="btn" data-do="pause">Pause</button><button class="btn" data-do="cancel">Cancel</button></div>
  <section id="signed-packages"></section>
  <div><button class="btn" data-do="library">Game library</button><button class="btn" data-do="system">System · Dependencies</button></div>
  <small id="runtime-summary"></small>
  <header><h3>Components and mods</h3></header>
- <output id="vise-result"></output><small>VISE manual releases · github.com/letilav0/VISE/releases<br>Check ABI and mod compatibility before replacing your loader.</small><small>Manage enabled items in Mods. Manual components stay in their existing folders.</small>
+ <section id="official"></section><small>Legacy vise-luau.asi blocked following a Defender detection. Do not restore it or exclude it from scanning.</small><small>Manage enabled items in Mods. Manual components stay in their existing folders.</small>
  <section id="inventory"></section>`
  document.body.append(dialog)
  const channel=dialog.querySelector('select')!
@@ -54,7 +55,52 @@ export function downloads(){
  pause.checked=localStorage.getItem('stg.pause')!=='false'
  const all=dialog.querySelector<HTMLButtonElement>('[data-do="all"]')!
  const last=dialog.querySelector<HTMLElement>('#last-check')!
- const vise=dialog.querySelector<HTMLElement>('#vise-result')!
+ const official=dialog.querySelector<HTMLElement>('#official')!
+ let providers:Provider[]=[]
+ let online=false, applying=false
+ const skip=new Set<string>()
+ const selected=()=>providers.filter(p=>online&&p.manual===false&&p.actions.includes('update')&&!skip.has(p.id))
+ function showProviders(){
+   official.innerHTML=providers.map((p,n)=>`<article><b>${p.id==='vise'?'VISE':'Kerosene'}</b> · ${esc(p.channel)}
+    <small>Installed · ${esc(p.installed)} | Latest · ${esc(p.latest||'Unchecked')}</small>
+    <small>${esc(p.status)}</small>
+    ${online&&p.manual===false&&p.actions.includes('update')?`<label><input type="checkbox" data-batch="${p.id}" ${skip.has(p.id)?'':'checked'}> Include in Update all</label>`:''}
+    ${p.actions.map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' ')}
+    <button class="btn" data-do="notes" data-index="${n}">Release notes</button>
+    <button class="btn" data-do="project" data-index="${n}">Project</button></article>`).join('')
+ }
+ official.onchange=e=>{
+   const el=e.target as HTMLInputElement
+   if(el.dataset.batch){if(el.checked)skip.delete(el.dataset.batch);else skip.add(el.dataset.batch);draw()}
+ }
+ let providerTicket=0
+ async function discover(check:boolean){
+   const ticket=++providerTicket
+   online=false;providers=[];official.textContent=check?'Checking official releases…':'Checking installed components…'
+   try{
+     const result=await invoke<Provider[]>('provider_check',{online:check})
+     if(ticket!==providerTicket)return
+     providers=result;online=check;showProviders()
+   }catch(e){if(ticket===providerTicket)official.textContent='Unavailable · '+String(e)}
+   draw()
+ }
+ async function installProvider(p:Provider,action:string){
+   ensureIdle()
+   if(!p.actions.includes(action)) throw Error('Check compatibility again.')
+   const progress=new Channel<string>()
+   progress.onmessage=m=>say(p.id+' · '+m)
+   applying=true;actions.hidden=meter.hidden=false;meter.removeAttribute('value')
+   const pauseButton=actions.querySelector<HTMLButtonElement>('[data-do=pause]')!
+   pauseButton.hidden=true
+   try{
+     say('Checking '+p.id+'…')
+     return await invoke<string>('provider_apply',{id:p.id,action,version:p.latest,progress})
+   }finally{
+     applying=false;meter.hidden=actions.hidden=true;pauseButton.hidden=false
+     await discover(false)
+     if(state.tab==='Mods')await refreshMods()
+   }
+ }
  const stamp=()=>last.textContent='Last check · '+(localStorage.getItem('stg.check.'+channel.value)||'Never')
  stamp()
  let busy=false
@@ -71,10 +117,10 @@ export function downloads(){
    channel.disabled=value
    pause.disabled=value
    dialog.querySelectorAll('button').forEach(b=>b.disabled=value && !actions.contains(b))
-   all.disabled=value||!eligible().length
+   all.disabled=value||!(eligible().length+selected().length)
  }
  function draw(){
-   all.disabled=busy||!eligible().length
+   all.disabled=busy||!(eligible().length+selected().length)
    list.innerHTML=rows.map((r,index)=>`<article><b>${esc(r.name)}</b> · ${esc(r.version)}<small>${esc(descriptions[r.name]||'')} · ${esc(r.status)}</small>${r.local ? `<button class="btn" data-do="local" data-index="${index}">${r.local==='remove'?'Remove from plugins':'Install reviewed local ASI'}</button>` : ''}</article>`).join('')
    packages.innerHTML=items.map((i,index)=>{
      const row=rows.find(r=>r.name===i.id)
@@ -91,7 +137,7 @@ export function downloads(){
     const ticket=++epoch
     const result=await invoke<Row[]>('catalog_inventory',{config:state.config})
     if(ticket!==epoch)return
-    rows=result;draw()
+    rows=result.filter(r=>!['Kerosene.asi','vise_core.dll'].includes(r.name));draw()
  }
  channel.onchange=()=>{localStorage.setItem(pref,channel.value);items=[];ready.clear();rows=[];stamp();draw();void inventory().catch(e=>say(String(e)));say('Check the selected channel to refresh compatibility.')}
  pause.onchange=()=>localStorage.setItem('stg.pause',String(pause.checked))
@@ -117,6 +163,7 @@ export function downloads(){
    const button=(e.target as HTMLElement).closest('button')
    const op=button?.dataset.do
    if(!op)return
+   if(op==='cancel'&&applying){await invoke('provider_cancel').catch(e=>say(String(e)));return}
    if(op==='pause'||op==='cancel'){await invoke('catalog_control',{cancel:op==='cancel'}).catch(e=>say(String(e)));return}
    if(busy)return
    if(['close','library','system'].includes(op)){
@@ -128,7 +175,15 @@ export function downloads(){
    lock(true)
    try {
      const i=items[Number(button?.dataset.index)]
-     if(op==='local'){
+     if(op==='notes'||op==='project'){
+       const p=providers[Number(button?.dataset.index)]
+       await invoke('open_link',{name:'provider-'+p.id+(op==='notes'?'-notes':'')})
+     }else if(op==='provider'){
+       const p=providers[Number(button?.dataset.index)]
+       const action=button!.dataset.action!
+       if(!window.confirm(action.toUpperCase()+' · '+p.id+' '+p.latest+'?'+(p.manual?' This adopts a manual installation. StG will back up the affected originals for restoration on removal.':'')+' Review the release and close the game before proceeding.'))return
+       say(await installProvider(p,action))
+     }else if(op==='local'){
        const row=rows[Number(button?.dataset.index)]
        const file=row.local==='install'?await open({filters:[{name:'Reviewed plugin',extensions:['asi']}]}):null
        if(row.local==='install' && !file)return
@@ -138,12 +193,10 @@ export function downloads(){
        if(state.tab==='Mods')await refreshMods()
      }else if(op==='check'){
        items=[];rows=[];epoch++;ready.clear();draw();say('Checking signed catalog…')
-       vise.textContent='Checking VISE…'
-       const [feed,release]=await Promise.allSettled([
+       const [feed]=await Promise.allSettled([
           invoke<{items:Item[]}>('catalog_check',{channel:channel.value}),
-          invoke<string>('stg_component_status')
+          discover(true)
        ])
-       vise.textContent=release.status==='fulfilled'?release.value:'VISE unavailable · '+String(release.reason)
        localStorage.setItem('stg.check.'+channel.value,new Date().toLocaleString());stamp()
        if(feed.status==='fulfilled')items=feed.value.items.filter(p=>p.id!=='game')
        const summary=feed.status==='rejected'?'StG and managed plugins unavailable · '+String(feed.reason):items.length?'Authenticated catalog · review each package':'No packages for this channel.'
@@ -153,10 +206,12 @@ export function downloads(){
        ensureIdle()
        await inventory()
        const batch=eligible()
-       if(!batch.length)return say('No compatible updates available for this installation.')
-       if(!window.confirm('Verify and apply these updates in order?\n'+batch.map(p=>p.id+' '+p.version).join('\n')+'\nEach change is separate. Setup closes the launcher if included.'))return
+       const external=selected()
+       if(!batch.length&&!external.length)return say('No compatible updates available for this installation.')
+       if(!window.confirm('Verify and apply these updates in order?\n'+[...external.map(p=>({id:p.id,version:p.latest})),...batch].map(p=>p.id+' '+p.version).join('\n')+'\nEach change is separate. Setup closes the launcher if included.'))return
        const completed:string[]=[]
        try{
+         for(const p of external){await installProvider(p,'update');completed.push(p.id)}
          for(const p of batch)if(!ready.has(p.sha256))await fetchItem(p)
          for(const p of batch){
            ensureIdle()
@@ -183,5 +238,6 @@ export function downloads(){
  }
  dialog.querySelector('#runtime-summary')!.textContent=state.packages.map(p=>p.id+' · '+p.status).join('   ') || 'Review required runtime packages under System.'
  dialog.showModal()
+ void discover(false)
  void inventory().catch(e=>list.textContent=String(e))
 }

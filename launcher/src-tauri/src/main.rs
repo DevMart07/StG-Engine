@@ -25,6 +25,7 @@ mod library;
 mod transfer;
 #[cfg(windows)]
 mod catalog;
+mod providers;
 mod updater;
 mod window_state;
 
@@ -748,6 +749,10 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("report-issue", diagnostics::ISSUE_URL),
     ("fluxer", "https://fluxer.gg/KWtkSeP9"),
     ("kofi", "https://ko-fi.com/skuza"),
+    ("provider-vise", "https://github.com/letilav0/VISE"),
+    ("provider-kerosene", "https://github.com/ACDevkit/Kerosene"),
+    ("provider-vise-notes", "https://github.com/letilav0/VISE/releases"),
+    ("provider-kerosene-notes", "https://github.com/ACDevkit/Kerosene/releases"),
     ("larpcity-releases", "https://github.com/larpcity/larp/releases"),
     ("nvidia-driver", "https://www.nvidia.com/en-us/geforce/drivers/"),
 ];
@@ -1034,6 +1039,9 @@ fn main() {
             #[cfg(windows)]
             library::library_cancel,
             #[cfg(windows)]
+            providers::provider_check,
+            providers::provider_apply,
+            providers::provider_cancel,
             catalog::catalog_check,
             #[cfg(windows)]
             catalog::catalog_control,
