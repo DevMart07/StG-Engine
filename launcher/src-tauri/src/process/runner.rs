@@ -453,11 +453,13 @@ impl Runner {
                 break report;
             }
             self.check_cancelled()?;
+            let validation = Instant::now();
             check_component_transaction(root)?;
             config.validate()?;
             output.note("Restart confirmed. Launching with the same profile.");
             first = planned(ctx, config, root, kind, false)?;
             apply_truekeys_compat(&mut first, kind, &config.paths.game_dir, ctx.mouse_override().as_deref());
+            output.note(format!("Restart validation and launch planning took {} ms.", validation.elapsed().as_millis()));
         };
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
@@ -526,6 +528,7 @@ impl Runner {
             .unwrap_or_default()
             .as_secs();
         let launch_time = SystemTime::now();
+        let spawn_start = Instant::now();
         let mut running = crate::platform::RunningChild::spawn(command, &mut output.installation)?;
         // The Unix wrapper's PID cannot identify a guest crash record.
         let pid = if !crate::platform::WRAPPED {
@@ -534,6 +537,7 @@ impl Runner {
             0
         };
         if output.status.kind == Kind::Play {
+            output.note(format!("Game process {pid} spawned in {} ms.", spawn_start.elapsed().as_millis()));
             crate::stg::note_play(pid, launch_time);
         }
         let stdout = running.child.stdout.take().unwrap();
@@ -594,6 +598,7 @@ impl Runner {
             }
             for line in &lines {
                 if requested_restart(line.source, &line.text, &token) {
+                    output.note("Restart requested. Waiting for the game process to exit.");
                     *restart = true;
                     continue;
                 }
@@ -658,6 +663,9 @@ impl Runner {
                 if exit.is_some() {
                     output.installation.reaped();
                     exited_at = Some(Instant::now());
+                    if *restart {
+                        output.note("Game process exit confirmed.");
+                    }
                 }
             }
             if lines.is_empty()
@@ -678,13 +686,19 @@ impl Runner {
         #[cfg(windows)]
         if *restart && _recording && exit.as_ref().is_some_and(|e| e.success()) {
             let tracker = markers.as_ref().ok_or_else(|| anyhow::anyhow!("Cannot verify recording shutdown. Restart manually."))?;
-            output.note("Waiting for the previous capture to finish…");
+            let wait = Instant::now();
+            output.note("Verifying recording shutdown and recovery…");
+            let mut released = false;
             for _ in 0..240 {
                 self.check_cancelled()?;
-                if tracker.finished() { break; }
+                if tracker.released() {
+                    released = true;
+                    break;
+                }
                 thread::sleep(Duration::from_millis(250));
             }
-            anyhow::ensure!(tracker.finished(), "Capture finalisation unconfirmed. Recording preserved. Restart manually when finished.");
+            anyhow::ensure!(released || tracker.released(), "Capture finalisation unconfirmed. Recording preserved. Restart manually when finished.");
+            output.note(format!("Recording released after {} ms. Report generation may continue separately.", wait.elapsed().as_millis()));
         }
         Ok(RunReport {
             exit: exit.unwrap(),

@@ -139,6 +139,42 @@ pub(crate) struct Tracker {
     evidence: Evidence,
 }
 
+// The pinned recorder publishes checking-analysis only after controller exit,
+// writer verification and recovery. The remaining reports are session-local.
+// Never infer report status from this gate. A partial manifest must still
+// follow the legacy path (wait for analysis, or time out without relaunch).
+fn capture_released(m: &serde_json::Value) -> bool {
+    if m["PresentMonExitCode"] != 0 || m["RecoveryExitCode"] != 0
+        || !m["GameExitedObservedQpc"].as_u64().is_some_and(|q| q > 0)
+    {
+        return false;
+    }
+    if m["AnalysisCompletedUtc"].is_string() {
+        return true;
+    }
+    let Some(count) = m["StagedSamples"].as_u64().filter(|n| *n > 0) else {
+        return false;
+    };
+    m["Status"] == "checking-analysis"
+        && m["InvalidRouteMarker"].is_null()
+        && m["WriterDroppedSamples"] == 0
+        && m["WriterDroppedEvents"] == 0
+        && ["StagingRecoveryVerified", "CpuStopConfirmed", "ViseFlushConfirmed",
+            "WrittenTelemetryFlushed", "WrittenTelemetrySequenceVerified"]
+            .iter().all(|key| m[*key] == true)
+        && ["RecoveredSamples", "LiveWrittenRows", "LastVerifiedSample", "WriterLastSample"]
+            .iter().all(|key| m[*key] == count)
+        && match m["WriterStopReason"].as_str() {
+            Some("host shutdown") => m["RouteEndRequestQpc"].is_null(),
+            Some("route end") => matches!(
+                (m["ControllerStartedQpc"].as_u64(), m["RouteEndRequestQpc"].as_u64()),
+                (Some(start), Some(end)) if start > 0 && start <= end
+                    && end <= m["GameExitedObservedQpc"].as_u64().unwrap_or_default()
+            ),
+            _ => false,
+        }
+}
+
 fn find_session(
     root: &Path,
     pid: u32,
@@ -177,10 +213,7 @@ fn find_session(
             && m["ProcessCreationFileTime"] == created
             && m["QpcFrequency"] == frequency
             && (if finished {
-                m["PresentMonExitCode"] == 0
-                    && m["RecoveryExitCode"] == 0
-                    && m["GameExitedObservedQpc"].is_number()
-                    && m["AnalysisCompletedUtc"].is_string()
+                capture_released(&m)
             } else {
                 m["Status"] == "recording"
                     && crate::mods::metadata(&dir.join("route-end.json"))?.is_none()
@@ -194,7 +227,7 @@ fn find_session(
 }
 
 impl Tracker {
-    pub(crate) fn finished(&self) -> bool {
+    pub(crate) fn released(&self) -> bool {
         find_session(&self.root, self.pid, self.created, self.frequency, true).is_ok()
     }
     pub(crate) fn new(child: &std::process::Child) -> Option<Self> {
@@ -366,15 +399,41 @@ mod tests {
         t.append("Stutter")?;
         fs::write(dir.join("route-end.json"), "{}")?;
         assert!(t.append("General").is_err());
-        assert!(!t.finished());
+        assert!(!t.released());
         let mut final_state = manifest;
         final_state["PresentMonExitCode"] = 0.into();
         final_state["RecoveryExitCode"] = 0.into();
         final_state["GameExitedObservedQpc"] = 987.into();
+        final_state["Status"] = "checking-analysis".into();
+        let mut ready = final_state.clone();
+        let fields = serde_json::json!({
+            "StagingRecoveryVerified":true,"CpuStopConfirmed":true,"ViseFlushConfirmed":true,
+            "WrittenTelemetryFlushed":true,"WrittenTelemetrySequenceVerified":true,
+            "StagedSamples":2,"RecoveredSamples":2,"LiveWrittenRows":2,"LastVerifiedSample":2,
+            "WriterLastSample":2,"WriterDroppedSamples":0,"WriterDroppedEvents":0,
+            "WriterStopReason":"route end","ControllerStartedQpc":5,"RouteEndRequestQpc":980
+        });
+        ready.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        fs::write(dir.join("session-manifest.json"), ready.to_string())?;
+        assert!(t.released());
+        t.created += 1;
+        assert!(!t.released());
+        t.created -= 1;
+        for key in fields.as_object().unwrap().keys() {
+            let mut missing = ready.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            assert!(!capture_released(&missing), "{key}");
+        }
+        for (key, bad) in [("RecoveryExitCode", 6), ("PresentMonExitCode", 1),
+            ("WriterDroppedSamples", 1), ("LiveWrittenRows", 1), ("RouteEndRequestQpc", 988)] {
+            let mut invalid = ready.clone();
+            invalid[key] = bad.into();
+            assert!(!capture_released(&invalid), "{key}");
+        }
         final_state["AnalysisCompletedUtc"] = "now".into();
         final_state["Status"] = "route-only".into();
         fs::write(dir.join("session-manifest.json"), final_state.to_string())?;
-        assert!(t.finished());
+        assert!(t.released());
         let marks = fs::read_to_string(dir.join("markers.csv"))?;
         assert_eq!(marks.lines().count(), 3);
         assert!(marks.contains("RouteStart") && marks.contains("Stutter"));
