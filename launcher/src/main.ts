@@ -498,18 +498,19 @@ function wireEvents(): void {
   )
 
   window.addEventListener('focus', () => {
+    if (state.process?.active && state.process.kind === 'play') return
     if (state.tab === 'Mods') void refreshMods()
     void refreshSettings()
   })
 
   window.setInterval(() => {
-    if (!document.hidden && (state.tab === 'Settings' || state.tab === 'Play')) {
+    if (!document.hidden && !state.process?.active && (state.tab === 'Settings' || state.tab === 'Play')) {
       void refreshSettings()
     }
   }, 2500)
 
   window.setInterval(() => {
-    if (!state.process?.active || !state.telemetry.startedAt) return
+    if (document.hidden || !state.process?.active || !state.telemetry.startedAt) return
     updateTopbarLiveChip()
     updateShaderDrawer()
   }, 1000)
