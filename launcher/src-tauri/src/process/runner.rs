@@ -691,13 +691,16 @@ impl Runner {
             let mut released = false;
             for _ in 0..240 {
                 self.check_cancelled()?;
-                if tracker.released() {
+                if tracker.release_check().is_ok() {
                     released = true;
                     break;
                 }
                 thread::sleep(Duration::from_millis(250));
             }
-            anyhow::ensure!(released || tracker.released(), "Capture finalisation unconfirmed. Recording preserved. Restart manually when finished.");
+            if !released {
+                tracker.release_check().map_err(|why| anyhow::anyhow!(
+                    "{why}. Recording preserved. Close the recorder before pressing Play again."))?;
+            }
             output.note(format!("Recording released after {} ms. Report generation may continue separately.", wait.elapsed().as_millis()));
         }
         Ok(RunReport {

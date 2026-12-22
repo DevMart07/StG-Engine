@@ -175,6 +175,31 @@ fn capture_released(m: &serde_json::Value) -> bool {
         }
 }
 
+// A terminated process cannot emit the two in-process stop markers. Exit 6
+// alone is ambiguous: also require the recovery tool's intact, flushed output.
+// The session remains partial even when it is safe to release the next child.
+fn detached(dir: &Path, m: &serde_json::Value) -> Result<bool> {
+    let Some(n) = m["StagedSamples"].as_u64().filter(|n| *n > 0) else { return Ok(false) };
+    if m["PresentMonExitCode"] != 0 || m["RecoveryExitCode"] != 6
+        || !matches!(m["Status"].as_str(), Some("checking-analysis" | "partial"))
+        || m["WrittenTelemetryFlushed"] != true || m["WrittenTelemetrySequenceVerified"] != true
+        || m["CpuStopConfirmed"] != false || m["ViseFlushConfirmed"] != false
+        || m["RecoveredSamples"] != n || m["LiveWrittenRows"] != n || m["LastVerifiedSample"] != n
+        || !matches!((m["ControllerStartedQpc"].as_u64(), m["GameExitedObservedQpc"].as_u64()),
+            (Some(start), Some(end)) if start > 0 && end > start)
+    { return Ok(false) }
+    let log = dir.join("telemetry-recovery.log");
+    let output = dir.join("vise-telemetry-final.csv");
+    if !crate::mods::metadata(&log)?.is_some_and(|s| s.is_file() && s.len() < 4096)
+        || !crate::mods::metadata(&output)?.is_some_and(|s| s.is_file() && s.len() > n)
+    { return Ok(false) }
+    let proof = fs::read_to_string(log)?;
+    Ok(proof.trim_start_matches('\u{feff}').lines().eq([
+        format!("StagedSamples={n}"), format!("RecoveredSamples={n}"),
+        "CpuStopped=0".into(), "Damaged=0".into(), "OutputFlushed=1".into()
+    ]))
+}
+
 fn find_session(
     root: &Path,
     pid: u32,
@@ -212,14 +237,16 @@ fn find_session(
             && m["GamePid"] == pid
             && m["ProcessCreationFileTime"] == created
             && m["QpcFrequency"] == frequency
-            && (if finished {
-                capture_released(&m)
-            } else {
-                m["Status"] == "recording"
-                    && crate::mods::metadata(&dir.join("route-end.json"))?.is_none()
-            })
         {
             ensure!(matched.is_none(), "Ambiguous recording");
+            if finished {
+                ensure!(m["PresentMonExitCode"] == 0, "PresentMon exit not confirmed");
+                ensure!(capture_released(&m) || detached(&dir, &m)?,
+                    "Recorder recovery or flush not verified (recovery {})", m["RecoveryExitCode"]);
+            } else {
+                ensure!(m["Status"] == "recording"
+                    && crate::mods::metadata(&dir.join("route-end.json"))?.is_none(), "Recording closed");
+            }
             matched = Some(dir);
         }
     }
@@ -227,8 +254,12 @@ fn find_session(
 }
 
 impl Tracker {
-    pub(crate) fn released(&self) -> bool {
-        find_session(&self.root, self.pid, self.created, self.frequency, true).is_ok()
+    pub(crate) fn release_check(&self) -> Result<()> {
+        find_session(&self.root, self.pid, self.created, self.frequency, true).map(|_| ())
+    }
+    #[cfg(test)]
+    fn released(&self) -> bool {
+        self.release_check().is_ok()
     }
     pub(crate) fn new(child: &std::process::Child) -> Option<Self> {
         let (mut created, mut exit, mut kernel, mut user, mut frequency) = (0, 0, 0, 0, 0);
@@ -401,6 +432,27 @@ mod tests {
         assert!(t.append("General").is_err());
         assert!(!t.released());
         let mut final_state = manifest;
+        let mut partial = final_state.clone();
+        partial.as_object_mut().unwrap().extend(serde_json::json!({
+            "PresentMonExitCode":0,"RecoveryExitCode":6,"Status":"checking-analysis",
+            "CpuStopConfirmed":false,"ViseFlushConfirmed":false,"ControllerStartedQpc":5,
+            "GameExitedObservedQpc":987,"WrittenTelemetryFlushed":true,
+            "WrittenTelemetrySequenceVerified":true,"LiveWrittenRows":871,
+            "LastVerifiedSample":871,"StagedSamples":871,"RecoveredSamples":871
+        }).as_object().unwrap().clone());
+        fs::write(dir.join("session-manifest.json"), partial.to_string())?;
+        assert!(!t.released());
+        fs::write(dir.join("vise-telemetry-final.csv"), vec![b'x'; 900])?;
+        let proof = "\u{feff}StagedSamples=871\r\nRecoveredSamples=871\r\nCpuStopped=0\r\nDamaged=0\r\nOutputFlushed=1\r\n";
+        fs::write(dir.join("telemetry-recovery.log"), proof)?;
+        assert!(t.released());
+        partial["Status"] = "partial".into();
+        assert!(detached(&dir, &partial)?);
+        fs::write(dir.join("telemetry-recovery.log"), proof.replace("Damaged=0","Damaged=1"))?;
+        assert!(!t.released());
+        fs::write(dir.join("telemetry-recovery.log"), proof)?;
+        partial["RecoveredSamples"] = 870.into();
+        assert!(!detached(&dir, &partial)?);
         final_state["PresentMonExitCode"] = 0.into();
         final_state["RecoveryExitCode"] = 0.into();
         final_state["GameExitedObservedQpc"] = 987.into();
