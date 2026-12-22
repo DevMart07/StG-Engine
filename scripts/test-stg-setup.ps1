@@ -19,6 +19,12 @@ function Invoke-Fixture([string]$Mode,[int]$Expected=0) {
 }
 Invoke-Fixture check
 Invoke-Fixture install
+$lease=[IO.File]::OpenRead("$dest\.vodka-install.lock")
+try {
+ Invoke-Fixture install 1
+ Invoke-Fixture remove 1
+ if(!(Test-Path "$dest\demo.txt")){throw 'Active installation changed'}
+} finally { $lease.Dispose() }
 Set-Content "$dest\my-save.txt" 'keep'
 Set-Content "$dest\my-mod.asi" 'keep'
 Set-Content "$app\demo.txt" 'broken'

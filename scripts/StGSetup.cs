@@ -106,6 +106,8 @@ static class StGSetup {
         if (drive.DriveType != DriveType.Fixed) throw new IOException("Choose a fixed local drive.");
         string src = AppDomain.CurrentDomain.BaseDirectory;
         string marker = Path.Combine(root, ".stg-owner");
+        string lease = Path.Combine(root, ".vodka-install.lock");
+        Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
         const string owner = "StG Engine 0.1.0-dev.10";
         bool remove = mode == "remove";
@@ -118,7 +120,7 @@ static class StGSetup {
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
         if (installed != null ? installed != owner && !upgrade :
-            remove || (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any()))
+            remove || (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any(p => p != lease)))
             throw new IOException("Use an empty folder or the same StG setup installation.");
         string[] lines;
         using (var r = new StreamReader(typeof(StGSetup).Assembly.GetManifestResourceStream("payload")))
@@ -156,6 +158,14 @@ static class StGSetup {
             if (!VisualCpp() || !WebView()) throw new IOException("Portable setup requires Visual C++ x64 and WebView2.");
         } else if (!remove) throw new IOException("Unknown operation.");
         Directory.CreateDirectory(root);
+        // The user can launch during prerequisite setup. Hold the same file
+        // as the runner through repair and commit. Never unlink the lock.
+        Safe(lease);
+        using (var held = File.Open(lease, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
+        Safe(marker);
+        if ((File.Exists(marker) ? File.ReadAllText(marker) : null) != installed ||
+            (installed == null && Directory.EnumerateFileSystemEntries(root).Any(p => p != lease)))
+            throw new IOException("Installation changed during setup. Close the launcher and retry.");
         if (!File.Exists(marker)) File.WriteAllText(marker, owner);
         // Only numbered journal files correspond to embedded entries. No paths from disk.
         var names = files.Keys.OrderBy(n => n, StringComparer.Ordinal).ToArray();
@@ -209,6 +219,7 @@ static class StGSetup {
                 if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
         }
         return 0;
+        }
     }
     static int Main(string[] args) {
         try {
