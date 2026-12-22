@@ -10,9 +10,9 @@ use std::{
 fn folder(base: &Path) -> PathBuf {
     #[cfg(windows)]
     if mods::diag_root(base) != base.join("diagnostics") {
-        return base.ancestors().nth(2).unwrap().join("Artwork/Banners");
+        return base.ancestors().nth(2).unwrap().join("Artwork").join("Banners");
     }
-    base.join("Artwork/Banners")
+    base.join("Artwork").join("Banners")
 }
 
 fn dimensions(b: &[u8], ext: &str) -> Option<(u32, u32)> {
@@ -118,7 +118,8 @@ pub(crate) async fn artwork_folder(
         reply((|| {
             let files = candidates(&dir)?;
             if open {
-                crate::open_directory(&dir)?
+                crate::open_directory(&dir)?;
+                return Ok(vec![dir.display().to_string()]);
             }
             Ok(files
                 .iter()

@@ -190,6 +190,12 @@ fn register(
 pub fn enter(app: &AppHandle) -> Result<()> {
     // One per-user owner even if two portable launchers point at the same
     // data. Only coordination files live here, never portable settings.
+    #[cfg(windows)]
+    let dir = {
+        let state = app.state::<crate::Launcher>();
+        state.base.join("instance")
+    };
+    #[cfg(not(windows))]
     let dir = app.path().app_local_data_dir()?.join("instance");
     let arg = std::env::args_os().nth(1);
     let restart = arg

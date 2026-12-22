@@ -79,7 +79,12 @@ class StgArtwork extends HTMLElement {
     this.querySelector<HTMLButtonElement>('[data-art-settings]')!.onclick=()=>{dialog.showModal();this.pause()}
     dialog.onclose=this.pause
     this.querySelector<HTMLButtonElement>('[data-folder]')!.onclick=async()=>{
-      try{await invoke('artwork_folder',{open:true})}catch{status.textContent='Cannot open the banner folder. Check access.'}
+      try {
+        const [path] = await invoke<string[]>('artwork_folder', { open: true })
+        status.textContent = path
+      } catch {
+        status.textContent = 'Cannot open the banner folder. Check access.'
+      }
     }
     this.querySelector<HTMLButtonElement>('[data-refresh]')!.onclick=()=>void this.refresh()
     this.querySelector<HTMLButtonElement>('[data-close]')!.onclick=()=>dialog.close()

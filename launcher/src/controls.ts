@@ -29,10 +29,10 @@ export const pathFields: PathFieldMeta[] = [
   },
   {
     key: 'larpExe',
-    label: 'VODKA core',
-    shortLabel: 'VODKA core',
+    label: 'StG Engine core',
+    shortLabel: 'StG Engine core',
     ext: 'exe',
-    help: 'Path to the VODKA core',
+    help: 'StG Engine runtime executable. The filename vodka.exe is retained for recorder and updater compatibility.',
   },
   {
     key: 'dataDir',

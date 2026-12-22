@@ -62,7 +62,7 @@
 @media(max-height:710px) {.stg-hardware {max-width:26%;text-align:right;font-size:11px}}
 @media(max-width:750px) {.stg-panels {grid-template-columns:1fr}}
 
-.stg-tools {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:1220px;margin:auto}
+.stg-tools {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;max-width:1220px;margin:auto}
 .stg-tools p {font:14px/1.5 var(--font-sans);color:var(--fg-muted);margin:10px 0 16px}
 .stg-tools h3 {margin:20px 0 5px;color:var(--warn);font-size:14px}
 .stg-tools [role=switch] {display:flex;align-items:center;justify-content:space-between;width:100%;border:0;background:none;color:var(--fg);font:500 14px/1.4 var(--font-sans);padding:8px 0;cursor:pointer;text-align:left}
@@ -299,5 +299,9 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
 .art-picker button {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .art-strip button[data-scene] {grid-template-columns:minmax(0,1fr);padding-inline:2px}
 .art-strip button[aria-pressed=true] {flex-grow:2}
+.art-strip button[aria-pressed=true]::before {background:#16b5fe66}
+.stg-workers button:focus-visible,.art-strip button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.top .nav .nv:not([aria-selected=true]):is(:hover,:focus-visible),
+.stg-home .seg-btn:not([aria-checked=true]):is(:hover,:focus-visible) {background:#838da326;color:var(--fg)}
 .art-strip b {width:100%;display:block}
 @media (prefers-reduced-motion:reduce) {.art-strip b {transform:none!important}}

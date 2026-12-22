@@ -4,6 +4,7 @@ use std::{path::Path, process::Command, sync::Mutex};
 #[derive(Clone, Copy, Default)]
 struct Options {
     four_workers: Option<bool>,
+    inherit_workers: bool,
     engine: bool,
     observe: bool,
     second: bool,
@@ -32,10 +33,12 @@ pub(crate) fn stg_set_options(
         "auto" => None,
         "A" => Some(true),
         "B" => Some(false),
+        "C" => None,
         _ => return Err("Unknown StG worker profile".into()),
     };
     *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Options {
         four_workers,
+        inherit_workers: profile == "C",
         engine,
         observe,
         second,
@@ -54,6 +57,9 @@ pub(crate) fn apply(child: &mut Command, console: &str) {
 
 impl Options {
     fn configure(self, child: &mut Command, console: &str) {
+        if self.inherit_workers {
+            return;
+        }
         child.env("LARP_DEFER_LISTS", "0");
         child.env_remove("DARNER_DSTORAGE_WORKERS");
         child.env_remove("LARP_DSTORAGE_STARVATION_GUARD");
@@ -76,6 +82,25 @@ impl Options {
                 child.env_remove(key);
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn profile_c_preserves_child_environment() {
+    let mut child = Command::new("fixture");
+    child.env("LARP_DSTORAGE_WORKERS", "7");
+    child.env("LARP_DEFER_LISTS", "1");
+    child.env("LARP_CARD_TIMES", "2");
+    child.env_remove("LARP_DSTORAGE_STARVATION_GUARD");
+    let before = child.get_envs().map(|(key, value)| {
+        (key.to_owned(), value.map(|value| value.to_owned()))
+    }).collect::<Vec<_>>();
+    for console in ["series-s", "series-x"] {
+        Options { inherit_workers: true, ..Options::default() }.configure(&mut child, console);
+        assert!(child.get_envs().eq(before.iter().map(|(key, value)| {
+            (key.as_os_str(), value.as_deref())
+        })));
     }
 }
 
@@ -222,6 +247,7 @@ mod tests {
                 let mut cmd = Command::new("unused");
                 Options {
                     four_workers: profile,
+                    inherit_workers: false,
                     engine: mask & 1 != 0,
                     observe: mask & 2 != 0,
                     second: mask & 4 != 0,

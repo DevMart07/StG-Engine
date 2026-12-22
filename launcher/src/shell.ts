@@ -436,6 +436,8 @@ export function selectSub(label: string): void {
   document.querySelector<HTMLElement>('[data-sub][aria-selected=true]')?.focus()
 }
 
+const priorMarkedTab = new WeakMap<HTMLElement, HTMLElement>()
+
 export function positionMarks(): void {
   for (const mark of document.querySelectorAll<HTMLElement>('.slab, .ul')) {
     const selected = mark.parentElement?.querySelector<HTMLElement>('[aria-selected=true]')
@@ -446,9 +448,11 @@ export function positionMarks(): void {
       mark.getBoundingClientRect()
       mark.classList.add('placed')
     }
-    if (selected && mark.parentElement && mark.parentElement.scrollWidth > mark.parentElement.clientWidth) {
+    if (selected && priorMarkedTab.get(mark) !== selected && mark.parentElement
+        && mark.parentElement.scrollWidth > mark.parentElement.clientWidth) {
       selected.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
+    if (selected) priorMarkedTab.set(mark, selected)
   }
 }
 

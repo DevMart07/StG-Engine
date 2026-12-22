@@ -44,7 +44,7 @@ export function downloads(manage=false){
  <progress hidden></progress><div id="package-actions" hidden><button class="btn" data-do="pause">Pause</button><button class="btn" data-do="cancel">Cancel</button></div>
  <section id="signed-packages"></section>
  <section id="official"></section>
- <div ${manage?'':'hidden'}><small>Legacy vise-luau.asi blocked following a Defender detection. Do not restore it or exclude it from scanning.</small>
+ <div ${manage?'':'hidden'}>
  <section id="inventory"></section></div>`
  document.body.append(dialog)
  const channel=dialog.querySelector('select')!
@@ -140,10 +140,10 @@ export function downloads(manage=false){
    channel.disabled=value
    pause.disabled=value
    dialog.querySelectorAll('button').forEach(b=>b.disabled=value && !actions.contains(b))
-   all.disabled=value||!(eligible().length+selected().length)
+   all.disabled=value||startup.busy||blocked()||!(eligible().length+selected().length)
  }
  function draw(){
-   all.disabled=busy||!(eligible().length+selected().length)
+   all.disabled=busy||startup.busy||blocked()||!(eligible().length+selected().length)
    list.innerHTML=rows.map((r,index)=>`<article><b>${esc(r.name)}</b> · ${esc(r.version)}<small>${esc(descriptions[r.name]||'')} · ${esc(r.status)}</small>${r.local ? `<button class="btn" data-do="local" data-index="${index}">${r.local==='remove'?'Remove from plugins':'Install reviewed local ASI'}</button>` : ''}</article>`).join('')
    packages.innerHTML=items.map((i,index)=>{
      const row=rows.find(r=>r.name===i.id)
@@ -239,12 +239,12 @@ export function downloads(manage=false){
        const completed:string[]=[]
        try{
          for(const p of external){await installProvider(p,'update');completed.push(p.id)}
-         for(const p of batch)if(!ready.has(p.sha256))await fetchItem(p)
          for(const p of batch){
+           if(!ready.has(p.sha256))await fetchItem(p)
            ensureIdle()
            say('Installing '+modTitle(p.id)+'…')
            await invoke('catalog_apply',{id:p.id,digest:p.sha256,remove:false})
-           completed.push(p.id)
+           completed.push(modTitle(p.id))
            if(p.id==='engine')return say('StG setup started.')
            await inventory()
          }

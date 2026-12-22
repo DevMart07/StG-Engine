@@ -281,7 +281,7 @@ export const settingCopy: Record<string, SettingCopy> = {
   },
   version: { label: 'Version', description: 'Version' },
   gameDir: { label: 'Game', description: 'The folder with game_scarlett_master.exe.' },
-  larpExe: { label: 'VODKA core' },
+  larpExe: { label: 'StG Engine core' },
   dataDir: { label: 'Saves and settings' },
   cacheDir: { label: 'Shader cache', description: 'Compiled shaders. Keep it on a fast SSD.' },
   bindings: {

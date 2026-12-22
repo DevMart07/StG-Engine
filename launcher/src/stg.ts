@@ -16,9 +16,15 @@ export function worker() {
 }
 
 function workers() {
+  const descriptions: Record<string, string> = {
+    A: 'Four primary workers, no burst helpers. Fixed worker capacity throughout the drive.',
+    B: 'On this PC, two primary workers and two adaptive burst helpers. Compare with A for pacing.',
+    C: 'Uses stock worker selection and preserves inherited LARP overrides.',
+  }
+  const effective = worker()
   return `<div class="stg-workers" role="group" aria-label="DirectStorage workers">
-    ${['auto','A','B'].map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}">${p === 'auto' ? 'Auto' : 'Profile ' + p}</button>`).join('')}
-  </div><small>Profile ${worker()} · ${worker() === 'A' ? '4 primary workers' : 'Adaptive with burst helpers'}</small>`
+    ${['auto','A','B','C'].map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}">${p === 'auto' ? 'Auto' : 'Profile ' + p}</button>`).join('')}
+  </div><small>${session.profile === 'auto' ? 'Auto selects ' : ''}Profile ${effective}. ${descriptions[effective]}</small>`
 }
 
 export function home() {
@@ -85,7 +91,6 @@ export function tools() {
       <div class="stg-routes">
         <button class="btn" data-stg-tool="Game">Open Game Folder</button>
         <button class="btn" data-stg-tool="Saves">Open Saves Folder</button>
-        <button class="btn" type="button" data-music>Local music</button>
         <button class="btn" data-downloads>Downloads and updates</button>
         <button class="btn" data-stg-tool="Mods">Open Mods Folder</button>
         <button class="btn" data-tab="System">View System Information</button>
@@ -111,7 +116,6 @@ export function tools() {
       <div class="stg-routes">${marker('Finish')}<button class="btn" data-stg-route="Status">Check Recording Status</button>
       <button class="btn" data-stg-route="Open">Open Recorded Results</button></div>
       <p role="status" id="stg-feedback">${esc(feedback)}</p></section>
-    <section><h2>Game loading</h2><p>Auto selects B for Series S and A for Series X. Manual choices last until you close the launcher.</p>${workers()}</section>
     <section><details><summary>Advanced Diagnostics</summary>
       <p>Developer tools for troubleshooting. They may reduce performance, work independently of recording and reset when you close the launcher.</p>
       ${toggle('engine')}${toggle('observe')}${toggle('audit')}${toggle('card')}${toggle('second')}

@@ -150,7 +150,7 @@ export function renderSection(section: Section, filtering: boolean): string {
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-shadder">SHADDER · shadder6 &amp; contributors</button>
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-lmb">Larp More Better · Research reference only</button>
         </div>
-        <p>Built on VODKA. SHADDER inspired launcher and local music features. Thanks to the ViceHook, RPC and Achievements developers.</p>
+        <p>Built on VODKA, with launcher inspiration from SHADDER. Thanks to the ViceHook, RPC and Achievements developers.</p>
         <p>GNU GPL version 3 or later, without warranty. See LICENSE. Corresponding source includes the matching StG revision and build scripts. Request it from the distributor of your copy.</p>
         <p>Third-party notices include libdeflate (MIT), Opus (BSD-style) and overlay fonts (SIL Open Font License). See third-party and crates/larp-overlay/assets/OFL.txt in the source. Mods retain their own licences.</p>
       </div>`
