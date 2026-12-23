@@ -563,12 +563,12 @@ fn report(
     let root = process::runtime_dir(exe).ok();
     let build = root.as_ref().and_then(|_| updater::installed_build_id(exe));
     let launcher_build = env!("VODKA_BUILD_ID");
-    let version = "0.1.0-dev.12.1";
+    let version = "0.1.0-dev.13";
     let runtime = runtime_version(build.as_deref(), launcher_build, version);
     let mut devices = gpu_lines(hw, Some(&scrub));
     devices.extend(memory_lines(hw, Some(&scrub)));
     let mut text = format!(
-        "StG Engine 0.1.0-dev.12.1 diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
+        "StG Engine 0.1.0-dev.13 diagnostics\nLauncher {version} (build {launcher_build})\nRuntime {runtime} (build {})\n\
          OS: {}\n{}\nLogical cores: {}\n",
         build.as_deref().unwrap_or(UNKNOWN),
         scrub.line(&hw.os),

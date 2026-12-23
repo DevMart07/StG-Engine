@@ -109,13 +109,13 @@ static class StGSetup {
         string lease = Path.Combine(root, ".vodka-install.lock");
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.12.1";
+        const string owner = "StG Engine 0.1.0-dev.13";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
@@ -138,7 +138,8 @@ static class StGSetup {
         string payloadId;
         using (var sha = SHA256.Create())
             payloadId = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(
-                String.Join("\n", files.Keys.OrderBy(n => n, StringComparer.Ordinal)))));
+                owner + "\n" + String.Join("\n", files.OrderBy(item => item.Key, StringComparer.Ordinal)
+                    .Select(item => item.Key + "\t" + item.Value)))));
         if (Directory.Exists(journal) && Directory.EnumerateFileSystemEntries(journal).Any()
             && (!File.Exists(stamp) || File.ReadAllText(stamp) != payloadId))
             throw new IOException("Run the matching earlier setup to finish recovery first.");

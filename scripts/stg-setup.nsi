@@ -5,7 +5,7 @@ Var Portable
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-dev.12.1"
+Name "StG Engine 0.1.0-dev.13"
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
@@ -15,6 +15,7 @@ SetCompressor /SOLID lzma
 !define MUI_UNICON "${MUI_ICON}"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Choose a writable StG folder beside your existing game folder. Setup adds the launcher and runtime. Game files, saves and personal mods are separate. Register the existing game in Game Library after installation."
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_HEADER_TEXT "Review installation"
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Choose shortcuts. Setup installs missing Microsoft Visual C++ and WebView2 components. Graphics drivers are never replaced. Check your GPU in PC Setup before Play."
@@ -69,14 +70,14 @@ Section "StG Engine (required)"
   ${EndIf}
   !insertmacro apply install
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.12.1"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.13"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${KEY}" "Publisher" "StG Community"
   SetOutPath "$INSTDIR"
 SectionEnd
-Section "Start menu shortcut"
+Section /o "Start menu shortcut"
   ${If} $Portable == 0
     IfFileExists "$SMPROGRAMS\StG Engine.lnk" +3
     CreateShortcut "$SMPROGRAMS\StG Engine.lnk" "$INSTDIR\stg-launcher.exe"
