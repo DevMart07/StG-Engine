@@ -71,24 +71,17 @@ export function downloads(manage=false){
  let providers:Provider[]=[]
  let online=false, applying=false
  const skip=new Set<string>()
- const selected=()=>providers.filter(p=>online&&p.manual===false&&p.actions.includes('update')&&!skip.has(p.id))
+ const selected=()=>providers.filter(p=>p.manual===false&&providerUpdate(p)&&!skip.has(p.id))
  function showProviders(){
    official.innerHTML=providers.map((p,n)=>{
-    if(!manage){
-      if(!online)return ''
-      const text=/verification|digest|signature/i.test(p.status)?'Security verification failed':
-       !p.latest?'Update source unavailable':p.installed==='Missing'?'':p.actions.includes('update')?'Update available':
-       p.installed===p.latest&&!/blocked|review|interrupted/i.test(p.status)?'Up to date':'Compatibility review required'
-      if(!text)return ''
-      return `<article><b>${modTitle(p.id)}</b> · ${text}${p.latest?' · '+esc(p.latest):''}
-      ${p.actions.includes('update')?`<button class="btn" data-do="provider" data-index="${n}" data-action="update">Update</button>`:''}
-      ${text.includes('review')?'<small>See Mods for details.</small>':''}</article>`
-    }
-    return `<article><b>${p.id==='vise'?'VISE':'Kerosene'}</b> · ${esc(p.channel)}
+    if(!manage&&!online&&!providerUpdate(p))return ''
+    const target=providerUpdate(p)
+    return `<article><b>${modTitle(p.id)}</b> · ${esc(p.channel)}
     <small>Installed · ${esc(p.installed)} | Latest · ${esc(p.latest||'Unchecked')}</small>
     <small>${esc(p.status)}</small>
-    ${online&&p.manual===false&&p.actions.includes('update')?`<label><input type="checkbox" data-batch="${p.id}" ${skip.has(p.id)?'':'checked'}> Include in Update all</label>`:''}
-    ${p.actions.filter(action=>action!=='update').map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' ')}
+    ${target?`<button class="btn" data-do="provider" data-index="${n}" data-action="update">Update to ${esc(target)}</button>`:''}
+    ${target&&p.manual===false?`<label><input type="checkbox" data-batch="${p.id}" ${skip.has(p.id)?'':'checked'}> Include in Update all</label>`:''}
+    ${manage?p.actions.filter(action=>action!=='update').map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' '):''}
     <button class="btn" data-do="notes" data-index="${n}">Release notes</button>
     <button class="btn" data-do="project" data-index="${n}">Project</button></article>`}).join('')
  }
@@ -107,22 +100,33 @@ export function downloads(manage=false){
    }catch(e){if(ticket===providerTicket)official.textContent='Unavailable · '+String(e)}
    draw()
  }
+ function providerUpdate(p:Provider){
+   return p.actions.includes('update') ? p.update_version : ''
+ }
  async function installProvider(p:Provider,action:string){
    ensureIdle()
-   if(!p.actions.includes(action)) throw Error('Check compatibility again.')
+   const version=action==='update'?providerUpdate(p):p.latest
+   if(!p.actions.includes(action)||(action==='update'&&!version)) throw Error('Check compatibility again.')
    const progress=new Channel<string>()
-   progress.onmessage=m=>say(p.id+' · '+m)
+   progress.onmessage=m=>{
+     say(modTitle(p.id)+' · '+m)
+     const percentage=/^Downloading (\d+)%$/.exec(m)
+     if(percentage){meter.max=100;meter.value=Number(percentage[1])}
+     else meter.removeAttribute('value')
+   }
    applying=true;actions.hidden=meter.hidden=false;meter.removeAttribute('value')
    const pauseButton=actions.querySelector<HTMLButtonElement>('[data-do=pause]')!
    pauseButton.hidden=true
    try{
-     say('Checking '+p.id+'…')
-     return await invoke<string>('provider_apply',{id:p.id,action,version:p.latest,progress})
+     say('Checking '+modTitle(p.id)+'…')
+     return await invoke<string>('provider_apply',{id:p.id,action,version,progress})
    }finally{
      applying=false;meter.hidden=actions.hidden=true;pauseButton.hidden=false
-     await discover(false)
-     if(state.tab==='Mods')await refreshMods()
    }
+ }
+ async function refreshProviderResults(check:boolean){
+   await discover(check)
+   if(state.tab==='Mods')await refreshMods().catch(()=>{})
  }
  const stamp=()=>last.textContent='Last check · '+(localStorage.getItem('stg.check.'+channel.value)||'Never')
  stamp()
@@ -204,8 +208,11 @@ export function downloads(manage=false){
      }else if(op==='provider'){
        const p=providers[Number(button?.dataset.index)]
        const action=button!.dataset.action!
-       if(!window.confirm(action.toUpperCase()+' · '+p.id+' '+p.latest+'?'+(p.manual?' This adopts a manual installation. StG will back up the affected originals for restoration on removal.':'')+' Review the release and close the game before proceeding.'))return
-       say(await installProvider(p,action))
+       const target=action==='update'?providerUpdate(p):p.latest
+       if(!window.confirm(action.toUpperCase()+' · '+modTitle(p.id)+' '+target+'?'+(p.manual?' This adopts a manual installation. StG will back up the affected originals for restoration on removal.':'')+' Review the release and close the game before proceeding.'))return
+       try{
+         say(await installProvider(p,action))
+       }finally{await refreshProviderResults(online)}
      }else if(op==='local'){
        const row=rows[Number(button?.dataset.index)]
        const file=row.local==='install'?await open({filters:[{name:'Reviewed plugin',extensions:['asi']}]}):null
@@ -235,22 +242,40 @@ export function downloads(manage=false){
        const batch=eligible()
        const external=selected()
        if(!batch.length&&!external.length)return say('No compatible updates available for this installation.')
-       if(!window.confirm('Verify and apply these updates in order?\n'+[...external.map(p=>({id:p.id,version:p.latest})),...batch].map(p=>p.id+' '+p.version).join('\n')+'\nEach change is separate. Setup closes the launcher if included.'))return
-       const completed:string[]=[]
+       const plan=[
+         ...external.map(p=>modTitle(p.id)+' '+providerUpdate(p)),
+         ...batch.map(p=>modTitle(p.id)+' '+p.version)
+       ]
+       if(!window.confirm('Verify and apply these updates in order?\n'+plan.join('\n')+'\nEach change is separate. Setup closes the launcher if included.'))return
+       const results:string[]=[]
+       let current=0
        try{
-         for(const p of external){await installProvider(p,'update');completed.push(p.id)}
+         for(const p of external){
+           results.push(plan[current]+' · '+await installProvider(p,'update'))
+           current++
+         }
          for(const p of batch){
            if(!ready.has(p.sha256))await fetchItem(p)
            ensureIdle()
            say('Installing '+modTitle(p.id)+'…')
-           await invoke('catalog_apply',{id:p.id,digest:p.sha256,remove:false})
-           completed.push(modTitle(p.id))
-           if(p.id==='engine')return say('StG setup started.')
+           const message=await invoke<string>('catalog_apply',{id:p.id,digest:p.sha256,remove:false})
+           results.push(plan[current]+' · '+(message||'Applied'))
+           current++
+           if(p.id==='engine')return say(results.join('\n'))
            await inventory()
          }
-         say('Installed · '+completed.join(', '))
-       }catch(e){say('Stopped · '+String(e)+'\nCompleted · '+(completed.join(', ')||'None'))}
-       finally{if(completed.length&&state.tab==='Mods')await refreshMods()}
+       }catch(e){
+         if(current<plan.length){
+           results.push(plan[current]+' · Failed. '+String(e))
+           results.push(...plan.slice(current+1).map(label=>label+' · Skipped'))
+         }else{
+           results.push('Inventory refresh failed. '+String(e))
+         }
+       }finally{
+         say(results.join('\n'))
+         if(external.length)await refreshProviderResults(online)
+         else if(current&&state.tab==='Mods')await refreshMods().catch(()=>{})
+       }
      }else if(op==='fetch'){
        await fetchItem(i)
        say(i.id==='engine'?'Restart required. Install to open verified setup.':'Verified. Review before installing.')
@@ -272,8 +297,8 @@ export function downloads(manage=false){
    stamp()
    if(startup.channel===channel.value){items=startup.items;feedStatus.textContent=startup.feed;draw()}
    say(startup.message)
-   if(startup.providers.length){providers=startup.providers;online=providers.some(p=>!!p.latest||p.status.includes('Check failed'));showProviders()}
-   else if(manage)void discover(false)
+   if(startup.providers.length){providers=startup.providers;online=providers.some(p=>!!p.latest||p.status.includes('Check failed'));showProviders();draw()}
+   else void discover(false)
    void inventory().catch(e=>say(String(e)))
  }
  window.addEventListener(eventName,startupState)

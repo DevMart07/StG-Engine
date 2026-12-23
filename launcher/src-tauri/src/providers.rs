@@ -30,6 +30,7 @@ pub(crate) struct Row {
     id: String,
     installed: String,
     latest: String,
+    update_version: String,
     channel: String,
     status: String,
     actions: Vec<String>,
@@ -131,14 +132,8 @@ fn get(url: &str, size: u64, progress: Option<&Channel<String>>, launcher: Optio
     }
     Ok(bytes)
 }
-fn discover(repo: &str) -> Result<(Version, String)> {
-    let releases: Vec<Release> = serde_json::from_slice(&get(
-        &format!("https://api.github.com/repos/{repo}/releases?per_page=10"),
-        4 << 20,
-        None,
-        None,
-    )?)?;
-    let (v, r) = releases
+fn find_release(releases: Vec<Release>, repo: &str, wanted: Option<&str>) -> Result<(Version, Release)> {
+    releases
         .into_iter()
         .filter(|r| !r.draft)
         .filter_map(|r| version(&r.tag_name).map(|v| (v, r)))
@@ -147,8 +142,29 @@ fn discover(repo: &str) -> Result<(Version, String)> {
             "alpha" => repo == K,
             _ => false,
         })
+        .filter(|(v, _)| wanted.is_none_or(|tag| v.to_string() == tag))
         .max_by(|a, b| a.0.cmp_precedence(&b.0))
-        .context("No supported GitHub release found")?;
+        .context("No supported GitHub release found")
+}
+
+fn discover(repo: &str, wanted: Option<&str>) -> Result<(Version, String)> {
+    let resource = match wanted {
+        Some(tag) => format!("tags/v{tag}"),
+        None => "?per_page=10".into(),
+    };
+    let separator = if wanted.is_some() { "/" } else { "" };
+    let bytes = get(
+        &format!("https://api.github.com/repos/{repo}/releases{separator}{resource}"),
+        4 << 20,
+        None,
+        None,
+    )?;
+    let releases = if wanted.is_some() {
+        vec![serde_json::from_slice(&bytes)?]
+    } else {
+        serde_json::from_slice(&bytes)?
+    };
+    let (v, r) = find_release(releases, repo, wanted)?;
     let name = if repo == K {
         format!("Kerosene-{v}-larp.zip")
     } else {
@@ -199,7 +215,7 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
         ..Default::default()
     };
     if online {
-        match discover(repo) {
+        match discover(repo, None) {
             Ok((v, notes)) => {
                 r.latest = v.to_string();
                 r.channel = channel(&v).into();
@@ -208,7 +224,7 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
             Err(e) => r.status = format!("Check failed ({e}). "),
         }
     } else {
-        r.status = "Online check required. ".into()
+        r.status = "Official releases unchecked. ".into()
     }
     if !k {
         let core = root.join("vise_core.dll");
@@ -223,29 +239,81 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
             "Missing"
         }
         .into();
-        r.status.push_str(if r.installed == vise::VERSION {
-            "The reviewed VISE 0.9.7 core and proxy are installed."
-        } else if r.latest.is_empty() {
-            "The installed VISE foundation is retained. Check official releases for package status."
-        } else {
-            "Update unavailable. This release has no verified compatible Windows foundation package in StG. See Release notes."
-        });
-        if r.latest == vise::VERSION && r.installed != vise::VERSION {
-            match vise::ready(root) {
-                Ok(()) => {
-                    r.actions.push("update".into());
-                    r.status = "Update VISE while keeping standalone ViceHook and existing mod settings.".into();
-                }
-                Err(e) => r.status = format!("Update blocked. {e}"),
+        let pending = root.join(".stg-vise-pending");
+        match mods::metadata(&pending) {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                r.status.push_str("VISE update interrupted. Open .stg-vise-pending in the StG folder for the backup location and keep the game closed until recovery.");
+                return r;
+            }
+            Err(error) => {
+                r.status.push_str(&format!("Cannot verify the VISE transaction state. {error}"));
+                return r;
             }
         }
+        let local = root.join(format!("{}.zip", vise::NAME));
+        let local_available = match mods::metadata(&local) {
+            Ok(entry) => entry.is_some(),
+            Err(error) => {
+                r.status.push_str(&format!("Cannot verify the local VISE archive path. {error}"));
+                return r;
+            }
+        };
+        advise_vise(&mut r, || vise::ready(root), || {
+            if local_available {
+                ensure!(mods::matches_pin(&local, vise::ARCHIVE), "Local VISE archive failed SHA-256 verification");
+            } else {
+                discover(V, Some(vise::VERSION))?;
+            }
+            Ok(())
+        }, local_available);
         return r;
     }
     if let Err(e) = managed::inventory(root, &mut r) {
         r.actions.clear();
         r.status.push_str(&format!("Blocked. {e}"))
     }
+    if r.actions.iter().any(|action| action == "update") {
+        r.update_version.clone_from(&r.latest);
+    }
     r
+}
+
+fn advise_vise(
+    row: &mut Row,
+    ready: impl FnOnce() -> Result<()>,
+    verify_release: impl FnOnce() -> Result<()>,
+    local_available: bool,
+) {
+    if row.installed == vise::VERSION {
+        row.status.push_str("The reviewed VISE 0.9.7 core and proxy are installed. ");
+    }
+    if version(&row.latest) > version(vise::VERSION) {
+        row.status.push_str(&format!(
+            "VISE {} is check-only. Its runner has no reviewed migration for StG’s standalone ViceHook, recorder and plugins. ",
+            row.latest
+        ));
+    }
+    if row.installed == vise::VERSION {
+        return;
+    }
+    if row.latest.is_empty() && !local_available {
+        row.status.push_str("Check official releases for the reviewed VISE package.");
+        return;
+    }
+    match ready().and_then(|_| {
+        if local_available || row.latest != vise::VERSION {
+            verify_release()?;
+        }
+        Ok(())
+    }) {
+        Ok(()) => {
+            row.update_version = vise::VERSION.into();
+            row.actions.push("update".into());
+            row.status.push_str("Verified upgrade to 0.9.7 available. Keeps standalone ViceHook and mod settings.");
+        }
+        Err(e) => row.status.push_str(&format!("Update blocked. {e}")),
+    }
 }
 #[tauri::command]
 pub(crate) async fn provider_check(online: bool) -> Reply<Vec<Row>> {
@@ -316,12 +384,15 @@ fn apply(
         let local = root.join(format!("{}.zip", vise::NAME));
         let bytes = if let Some(meta) = mods::metadata(&local)? {
             ensure!(meta.is_file() && meta.len() == vise::SIZE, "Unexpected local VISE archive");
+            let _ = progress.send("Reading local reviewed archive".into());
             fs::read(local)?
         } else {
-            ensure!(discover(V)?.0.to_string() == vise::VERSION, "Release changed. Refresh first.");
+            let _ = progress.send("Checking official VISE release".into());
+            discover(V, Some(vise::VERSION))?;
             get(&format!("https://github.com/{V}/releases/download/v{version}/{}.zip", vise::NAME),
                 vise::SIZE, Some(&progress), Some(&state))?
         };
+        let _ = progress.send("Verifying VISE archive and staging files".into());
         let entries = vise::package(bytes)?;
         cancelled()?;
         let _guard = crate::updater::begin_file_transaction()?;
@@ -340,7 +411,7 @@ fn apply(
         ensure!(!state.runner.busy(), "Stop gameplay before updating");
         ensure!(version == CURRENT, "Refresh release details");
         let _ = progress.send("Checking official LARP release".into());
-        ensure!(discover(K)?.0.to_string() == CURRENT, "Release changed. Refresh first.");
+        ensure!(discover(K, None)?.0.to_string() == CURRENT, "Release changed. Refresh first.");
         cancelled()?;
         ensure!(!state.runner.busy(), "Retry after closing the game");
         let bytes = get(
@@ -407,6 +478,70 @@ fn apply(
 mod tests {
     use super::*;
     #[test]
+    fn vise_check_only_latest_preserves_the_reviewed_upgrade() -> Result<()> {
+        let releases = || -> Result<Vec<Release>> {
+            Ok(serde_json::from_str(r#"[
+                {"tag_name":"v0.9.8","draft":false,"prerelease":false,"assets":[]},
+                {"tag_name":"v0.9.7","draft":false,"prerelease":false,"assets":[]}
+            ]"#)?)
+        };
+        assert_eq!(find_release(releases()?, V, None)?.0.to_string(), "0.9.8");
+        assert_eq!(find_release(releases()?, V, Some(vise::VERSION))?.0.to_string(), "0.9.7");
+
+        let mut row = Row { installed: "0.9.7".into(), latest: "0.9.8".into(), ..Default::default() };
+        advise_vise(&mut row, || panic!("already installed"), || panic!("unreviewed"), false);
+        assert!(row.status.contains("0.9.8 is check-only"));
+        assert!(row.actions.is_empty());
+
+        let mut row = Row { installed: "0.7.1".into(), latest: "0.9.8".into(), ..Default::default() };
+        advise_vise(&mut row, || Ok(()), || Ok(()), false);
+        assert_eq!(row.latest, "0.9.8");
+        assert_eq!(row.update_version, "0.9.7");
+        assert_eq!(row.actions, ["update"]);
+
+        let mut row = Row { installed: "0.7.1".into(), ..Default::default() };
+        advise_vise(&mut row, || Ok(()), || bail!("Checksum mismatch"), true);
+        assert!(row.actions.is_empty());
+        assert!(row.status.contains("Checksum mismatch"));
+        Ok(())
+    }
+
+    #[test]
+    fn vise_transaction_restores_originals_on_failed_verification() -> Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let root = fixture.path();
+        let core = PathBuf::from("vise_core.dll");
+        let plugin = PathBuf::from("plugins/vise-mnk.asi");
+        fs::write(root.join(&core), b"original")?;
+        let entries = [
+            (core.clone(), b"candidate".to_vec()),
+            (plugin.clone(), b"new plugin".to_vec()),
+        ];
+        let result = crate::updater::replace_components(root, &entries, || {
+            assert_eq!(fs::read(root.join(&core))?, b"candidate");
+            bail!("Verification failed")
+        });
+        assert!(result.unwrap_err().to_string().contains("Verification failed"));
+        assert_eq!(fs::read(root.join(core))?, b"original");
+        assert!(!root.join(plugin).exists());
+        assert!(!root.join(".stg-vise-pending").exists());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "Set STG_TEST_VISE to the reviewed official 0.9.7 Windows ZIP"]
+    fn vise_reviewed_archive_contains_only_selected_migration_files() -> Result<()> {
+        let path = std::env::var_os("STG_TEST_VISE").context("Missing STG_TEST_VISE")?;
+        let entries = vise::package(fs::read(path)?)?;
+        assert_eq!(entries.len(), 5);
+        assert!(entries.iter().all(|(path, _)| !path.ends_with("vise-luau.asi") && !path.ends_with("ViceHook.dll")));
+        assert!(entries.iter().any(|(path, data)| {
+            path.ends_with("vise_core.dll") && format!("{:X}", Sha256::digest(data)) == vise::CORE
+        }));
+        Ok(())
+    }
+
+    #[test]
     fn releases() {
         assert_eq!(version("v13.5").unwrap().to_string(), "13.5.0");
         assert!(version("0.13.5") < version("v0.14.2-alpha"));
@@ -420,7 +555,7 @@ mod tests {
     fn real_package() -> Result<()> {
         let path = PathBuf::from(std::env::var_os("STG_TEST_KEROSENE").unwrap());
         let mut z = package(if std::env::var_os("STG_TEST_LIVE_KEROSENE").is_some() {
-            ensure!(discover(K)?.0.to_string() == CURRENT, "New release");
+            ensure!(discover(K, None)?.0.to_string() == CURRENT, "New release");
             get(
                 &format!(
                     "https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip"

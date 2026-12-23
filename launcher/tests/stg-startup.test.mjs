@@ -6,7 +6,7 @@ import vm from 'node:vm'
 
 const src=stripTypeScriptTypes(readFileSync(new URL('../src/startup-updates.ts',import.meta.url),'utf8')
   .replace(/^import .*$/gm,'').replace(/^export /gm,''))
-const current={id:'kerosene',manual:false,actions:['update'],latest:'0.14.5-alpha'}
+const current={id:'kerosene',manual:false,actions:['update'],latest:'0.14.5-alpha',update_version:'0.14.5-alpha'}
 const candidate={id:'engine',sha256:'digest',version:'future'}
 function fixture({saved={},rows=[current],busy=false,feed=false,approve=false}={}){
  const calls=[]
@@ -46,6 +46,12 @@ test('uninstalled, disabled, manual, opted-out or busy mods are never auto-insta
  const opted=fixture({saved:{'stg.auto.v10':'{}'}})
  await opted.run()
  assert.equal(opted.calls.length,0)
+})
+test('a reviewed VISE upgrade stays manual and does not block managed Kerosene',async()=>{
+ const vise={id:'vise',manual:false,actions:['update'],latest:'0.9.8',update_version:'0.9.7'}
+ const {run,calls}=fixture({rows:[vise,current]})
+ await run()
+ assert.deepEqual(calls.filter(([name])=>name==='provider_apply').map(([,args])=>args.id),['kerosene'])
 })
 test('verified engine handoff needs confirmation and cannot loop after interrupted setup',async()=>{
  const saved={}

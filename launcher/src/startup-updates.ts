@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { state } from './state'
 
-export type Provider = {id:'vise'|'kerosene',installed:string,latest:string,channel:string,status:string,actions:string[],manual:boolean}
+export type Provider = {id:'vise'|'kerosene',installed:string,latest:string,update_version:string,channel:string,status:string,actions:string[],manual:boolean}
 export type Item = {id:string, version:string, date:string, notes:string, size:number, sha256:string, dependencies:string[], mods:string}
 export type Row = {local:string, name:string, version:string, status:string}
 type Preferences = {engine:boolean,mods:boolean,install:boolean}
@@ -58,12 +58,14 @@ export async function startupUpdates(){
      (localStorage.getItem('stg.channel')||'development')===selected
    if(!prefs.install||!idle())return
    for(const p of startup.providers){
-     if(p.manual!==false||!p.actions.includes('update')||!preferences().mods||!idle())continue
+     // Updating the VISE foundation requires explicit approval. The managed
+     // Kerosene path is the only public provider with an auto-update transaction.
+     if(p.id!=='kerosene'||p.manual!==false||!p.update_version||!p.actions.includes('update')||!preferences().mods||!idle())continue
      try{
        const progress=new Channel<string>()
        progress.onmessage=m=>status(modTitle(p.id)+' · '+m)
        status('Downloading '+modTitle(p.id)+'…')
-       const result=await invoke<string>('provider_apply',{id:p.id,action:'auto_update',version:p.latest,progress})
+       const result=await invoke<string>('provider_apply',{id:p.id,action:'auto_update',version:p.update_version,progress})
        startup.message=result
        startup.providers=await invoke<Provider[]>('provider_check',{online:false})
        if(state.tab==='Mods')await (await import('./pages/mods')).refreshMods()
