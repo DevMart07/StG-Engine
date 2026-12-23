@@ -455,7 +455,11 @@ export function positionMarks(): void {
     }
     if (selected && priorMarkedTab.get(mark) !== selected && mark.parentElement
         && mark.parentElement.scrollWidth > mark.parentElement.clientWidth) {
-      selected.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const track = mark.parentElement
+      const left = selected.offsetLeft
+      const right = left + selected.offsetWidth
+      if (left < track.scrollLeft) track.scrollLeft = left
+      else if (right > track.scrollLeft + track.clientWidth) track.scrollLeft = right - track.clientWidth
     }
     if (selected) priorMarkedTab.set(mark, selected)
   }
@@ -535,7 +539,9 @@ function renderPane(): void {
   pane.setAttribute('aria-labelledby', 'tab-' + primaryTab())
 
   const { page } = pages[state.tab]
-  const html = page.render()
+  const intro = state.tab === 'Mods' ? 'Manage installed mods and available updates.'
+    : state.tab === 'Tools' ? 'Record a test route or find files and logs.' : ''
+  const html = (intro ? `<header class="workspace-heading"><h1>${getPageTitleHtml()}</h1><p>${intro}</p></header>` : '') + page.render()
   if (page.restoreFocus) replaceContent(pane, html)
   else pane.innerHTML = html
   page.mounted?.()
@@ -1017,6 +1023,7 @@ function mountShell(): void {
   app.innerHTML = `
     <div class="app-frame" id="app-frame">
       <div class="titlebar" data-tauri-drag-region>
+        <div class="brand workspace-brand" data-tauri-drag-region title="StG Engine ${stgVersion}">${brandMark}<b data-tauri-drag-region>StG Engine</b></div>
         <div class="stg-shortcuts">
           <button type="button" data-library>Game Library</button>
           <button type="button" data-jump-settings="version">About &amp; Credits</button>
@@ -1029,7 +1036,6 @@ function mountShell(): void {
       </div>
 
       <header class="top" data-tauri-drag-region>
-        <div class="brand" data-tauri-drag-region title="StG Engine ${stgVersion}">${brandMark}<b data-tauri-drag-region>ENGINE</b></div>
         <nav class="nav" role="tablist" aria-label="${tx('Primary views')}">
           <span class="slab"></span>
           ${primary.map(id => `<button class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="pane"
@@ -1037,7 +1043,6 @@ function mountShell(): void {
             ${id === 'System' ? '<span class="badge" id="nav-badge-system" aria-hidden="true" hidden></span>' : ''}
           </button>`).join('')}
         </nav>
-        <div class="grow" data-tauri-drag-region></div>
       </header>
       <div id="section-tabs" class="tabs" hidden></div>
       <main class="canvas" id="canvas">
@@ -1079,7 +1084,9 @@ function mountShell(): void {
     // Opening the version menu is the check. Known updates are offered at once.
     if ((event as ToggleEvent).newState === 'open' && !state.updateInfo?.updateAvailable) void checkForUpdates(true)
   })
-  el('canvas')!.addEventListener('scroll', positionUpdateMenu)
+  el('canvas')!.addEventListener('scroll', () => {
+    if (menu.matches(':popover-open')) positionUpdateMenu()
+  }, { passive: true })
   shellObserver?.disconnect()
   shellObserver = new ResizeObserver(entries => {
     if (entries.some(entry => entry.target !== menu)) fitShell()

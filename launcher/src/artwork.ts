@@ -3,6 +3,7 @@ import { icons } from './controls'
 
 const scenes = ['Harbour','Orbit','Causeway','Palms','Expressway','Afterhours']
 const builtins = scenes.length
+const rotationMs = 30_000
 const folderImages = new Map<number,string>()
 let loaded=false
 let savedName=''
@@ -70,6 +71,7 @@ class StgArtwork extends HTMLElement {
         <small>Replace the selected scene for this session with an image you have permission to use.</small>
         <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Local artwork">
         <button class="btn" type="button" data-reset>Restore selected scene</button>
+        <output class="art-location" data-art-location></output>
         <output role="status"></output>
       </dialog>`
     const dialog = this.querySelector('dialog')!
@@ -81,7 +83,9 @@ class StgArtwork extends HTMLElement {
     this.querySelector<HTMLButtonElement>('[data-folder]')!.onclick=async()=>{
       try {
         const [path] = await invoke<string[]>('artwork_folder', { open: true })
-        status.textContent = path
+        const location = dialog.querySelector<HTMLOutputElement>('[data-art-location]')!
+        location.textContent = path
+        status.textContent = 'Banner folder opened.'
       } catch {
         status.textContent = 'Cannot open the banner folder. Check access.'
       }
@@ -165,8 +169,8 @@ class StgArtwork extends HTMLElement {
         this.draw()
         if(reopen){this.querySelector('dialog')!.showModal();this.pause()}
       }
-      this.querySelector('output')!.textContent=folderImages.size+' custom banners loaded. '+(names.length-folderImages.size)+' skipped.'
-    }catch{loaded=true;this.querySelector('output')!.textContent='Cannot read artwork folder. Check access and refresh.'}
+      this.querySelector('output[role=status]')!.textContent=folderImages.size+' custom banners loaded. '+(names.length-folderImages.size)+' skipped.'
+    }catch{loaded=true;this.querySelector('output[role=status]')!.textContent='Cannot read artwork folder. Check access and refresh.'}
     finally{this.loading=false;for(const url of next.values())URL.revokeObjectURL(url)}
   }
   disconnectedCallback(){
@@ -207,7 +211,11 @@ class StgArtwork extends HTMLElement {
       if (b.closest('.art-strip')) {
         b.title=label
         b.replaceChildren()
-        if (i===index) b.append(document.createElement('b'))
+        if (i===index) {
+          const fill = document.createElement('b')
+          fill.setAttribute('aria-hidden', 'true')
+          b.append(fill)
+        }
       } else b.textContent=label
     })
     if(auto){
@@ -215,16 +223,16 @@ class StgArtwork extends HTMLElement {
       const clock=fill.animate([
         { transform:'scaleX(0)' },
         { transform:'scaleX(1)' },
-      ],{duration:30000,fill:'both',easing:'linear'})
+      ],{duration:rotationMs,fill:'both',easing:'linear'})
       this.clock=clock
-      clock.currentTime=Math.min(30000,resume)
+      clock.currentTime=Math.min(rotationMs,resume)
       clock.onfinish=()=>{
         if(this.isConnected&&clock===this.clock&&clock.playState==='finished')this.select((current+1)%scenes.length)
       }
     }
     this.pause()
     this.querySelector<HTMLButtonElement>('[data-reset]')!.disabled=!local.has(index)
-    this.querySelector('output')!.textContent=''
+    this.querySelector('output[role=status]')!.textContent=''
   }
 }
 customElements.define('stg-artwork',StgArtwork)
