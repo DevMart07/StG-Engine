@@ -49,7 +49,7 @@ struct Asset {
     size: u64,
     digest: Option<String>,
 }
-fn version(tag: &str) -> Option<Version> {
+pub(crate) fn version(tag: &str) -> Option<Version> {
     let v = tag.strip_prefix('v').unwrap_or(tag);
     let n = v.split(['-', '+']).next()?;
     if n.matches('.').count() == 1 {
