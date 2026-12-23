@@ -11367,6 +11367,9 @@ struct SubmitCopies {
     // (list occurrence, step index), retaining repeated lists and the
     // insertion point of each list's dynamically generated card writes.
     writes: Vec<(usize, usize)>,
+    // Keep buckets across submissions. Clear strong references before
+    // returning scratch storage so a flight's resource lifetime is unchanged.
+    owners: FastMap<usize, std::sync::Arc<crate::shadow::Shadow>>,
 }
 
 impl SubmitCopies {
@@ -11435,7 +11438,6 @@ fn prepare_copies(runs: &[&HostList], late: bool, copies: &mut SubmitCopies) {
     use std::sync::Arc;
     PLANNED.with(|p| p.borrow_mut().reuse());
     let planning = late && (copy_late() || refresh_late() || fill_late());
-    let mut owners = FastMap::default();
     if late {
         let line = line();
         copies.snapshot(&line);
@@ -11444,7 +11446,7 @@ fn prepare_copies(runs: &[&HostList], late: bool, copies: &mut SubmitCopies) {
                 if let Late::Run(flight) = item {
                     // Closed ranges count as the copy's they came from.
                     for shadow in flight.back.iter().map(|(s, _)| s).chain(flight.closed.iter().map(|(_, _, from)| from)) {
-                        owners.entry(Arc::as_ptr(shadow) as usize).or_insert_with(|| shadow.clone());
+                        copies.owners.entry(Arc::as_ptr(shadow) as usize).or_insert_with(|| shadow.clone());
                     }
                 }
             }
@@ -11454,8 +11456,9 @@ fn prepare_copies(runs: &[&HostList], late: bool, copies: &mut SubmitCopies) {
         copies.gather(i, &list.deferred().copies);
     }
     if planning && !copies.has_run && !copies.items.is_empty() {
-        plan_card_order(runs, copies, &owners);
+        plan_card_order(runs, copies, &copies.owners);
     }
+    copies.owners.reuse();
 }
 
 /// Repeated lists share one step address and one upload destination. If
@@ -11604,12 +11607,13 @@ fn plan_card_order(
                     }
                     // One list does the card copies: the source is read
                     // there, each destination written, none both.
-                    let tos: Vec<usize> = std::iter::once(key(&dest)).chain(extra.iter().map(|e| key(&e.0))).collect();
-                    if tos.iter().any(|&to| to == key(&source) || reads.contains(&to)) || writes.contains(&key(&source)) {
+                    let source_key = key(&source);
+                    let destinations = || std::iter::once(key(&dest)).chain(extra.iter().map(|e| key(&e.0)));
+                    if writes.contains(&source_key) || destinations().any(|to| to == source_key || reads.contains(&to)) {
                         return Err("its copies meet another card copy of the list");
                     }
-                    for &to in &tos {
-                        take(&mut reads, &mut writes, &[key(&source)], to);
+                    for to in destinations() {
+                        take(&mut reads, &mut writes, &[source_key], to);
                     }
                     Ok(Planned::Copy(source, dest, src, len, extra))
                 })();
@@ -17039,9 +17043,10 @@ impl Host {
         // host queues (on the compute queue at [`Host::compute_lists`]); on
         // its own queue the wait is the list's, recorded anew where the
         // list was submitted before with no reset ([`Host::sync_list`]).
-        let setup = runs.iter().any(|r| r.repeat().syncs);
+        let mut setup = false;
         for r in runs {
             let repeat = r.repeat();
+            setup |= repeat.syncs;
             if repeat.again {
                 crate::queues::repeated(queue, repeat.syncs, repeat.worked);
             }
