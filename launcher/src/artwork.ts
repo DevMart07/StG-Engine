@@ -93,7 +93,7 @@ class StgArtwork extends HTMLElement {
     this.querySelector<HTMLButtonElement>('[data-refresh]')!.onclick=()=>void this.refresh()
     this.querySelector<HTMLButtonElement>('[data-close]')!.onclick=()=>dialog.close()
     const file = dialog.querySelector<HTMLInputElement>('input[type=file]')!
-    const status = dialog.querySelector('output')!
+    const status = dialog.querySelector<HTMLOutputElement>('output[role=status]')!
     file.onchange = async () => {
       const item = file.files?.[0]
       if (!item) return
