@@ -187,7 +187,15 @@ export async function sessionClick(button: HTMLButtonElement, redraw: () => void
         const launch = state.config.launch
         const before = !!launch.performanceRecording
         launch.performanceRecording = !before
-        try { await saveConfig() } catch (error) { launch.performanceRecording = before; throw error }
+        try {
+          await saveConfig()
+        } catch (error) {
+          launch.performanceRecording = before
+          throw error
+        } finally {
+          // The write resolves before its queue clears savingCount.
+          await state.configQueue
+        }
         feedback = before ? 'Recording off for normal play.' : 'Saved. Start the game to begin recording.'
       } else if (tool === 'Saves') await openSavesFolder(state.config.paths.dataDir)
       else if (tool === 'Mods') await invoke('open_mods_folder', { config: state.config, kind: 'default' })
