@@ -1747,7 +1747,7 @@
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
+@scope (:root[data-motion=reduce]) {
   .slab,
   .ul {
     transition: none;

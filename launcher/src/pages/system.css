@@ -230,7 +230,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-@media (prefers-reduced-motion: no-preference) {
+@scope (:root[data-motion=allow]) {
   .setup-review[open] { animation: setup-review-in 160ms var(--ease, ease-out); }
 }
 @keyframes setup-review-in {

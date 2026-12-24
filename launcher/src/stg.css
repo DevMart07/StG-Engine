@@ -128,7 +128,7 @@
 .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more):focus-visible {
   outline:2px solid var(--fg);outline-offset:-3px
 }
-@media (prefers-reduced-motion:no-preference) {
+@scope (:root[data-motion=allow]) {
   .app-frame :is(.nav .nv,.stg-workers button,#topbar-launch,#launch-more) {
     transition:background-color 220ms ease,color 220ms ease,filter 220ms ease
   }
@@ -138,7 +138,7 @@
   .app-frame .progress-track.indeterminate .progress-fill {animation:stg-arrive 240ms ease-out both}
 }
 @keyframes stg-arrive {from{opacity:.5;transform:scaleX(.88)}to{opacity:1;transform:scaleX(1)}}
-@media (prefers-reduced-motion:reduce) {
+@scope (:root[data-motion=reduce]) {
   .app-frame .progress-track .progress-fill {animation:none;transition:none}
 }
 .stg-tools summary {cursor:pointer;font-weight:650;padding:8px 0}
@@ -225,7 +225,7 @@
 .stg-shortcuts button:hover {color:var(--accent);text-decoration:underline}
 .top .brand .brand-mark {filter:drop-shadow(0 0 2px #39caff)}
 .verdict small {display:block;max-width:62ch;color:var(--fg-subtle);font-size:12px;line-height:1.35}
-@media (prefers-reduced-motion:no-preference) {
+@scope (:root[data-motion=allow]) {
   .stg-library[open],.stg-shortcuts button,.btn {transition:background-color .24s,color .24s,transform .24s}
   .stg-library[open],#pane > section,.notice {animation:stg-appear .24s ease-out}
   .stg-shortcuts button:active,.btn:enabled:active {transform:translateY(1px)}
@@ -240,7 +240,7 @@ dialog.stg-library > header:first-child {
 }
 dialog .version-actions {position:sticky;bottom:0;background:var(--bg-elevated);z-index:2;padding-block:10px}
 #launch-more:has(+ #launch-menu:popover-open) svg {transform:rotate(0deg)}
-@media (prefers-reduced-motion:no-preference) {
+@scope (:root[data-motion=allow]) {
   #launch-more svg, .dropdown-trigger > svg, .stg-tools [role=switch] i::before, .switch-track::after {transition:transform .24s ease-out}
   :root:not(.stg-running,.stg-hidden) :is(dialog[open],.action-menu:popover-open,.version-view,.dropdown-list,details[open] > :not(summary),[role=tooltip]) {animation:stg-fade .22s ease-out}
   .app-frame, .theme-chip, .switch-track {transition:background-color .24s,border-color .24s,box-shadow .24s}
@@ -248,7 +248,7 @@ dialog .version-actions {position:sticky;bottom:0;background:var(--bg-elevated);
   .stg-library progress::-webkit-progress-value {transition:width .22s ease-out}
 }
 @keyframes stg-fade {from {opacity:.25}}
-@media (prefers-reduced-motion:reduce) {
+@scope (:root[data-motion=reduce]) {
   #launch-more svg, .theme-chip, .btn, dialog, .stg-library progress::-webkit-progress-value {animation:none;transition:none}
 }
 
@@ -288,7 +288,7 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
 .stg-tools details > summary::before {content:"";display:inline-block;width:6px;height:6px;margin:0 10px 2px 3px;
   border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg)}
 .stg-tools details[open] > summary::before {transform:rotate(45deg)}
-@media (prefers-reduced-motion:no-preference) {
+@scope (:root[data-motion=allow]) {
   :root:not(.stg-running,.stg-hidden) .stg-scene > i {transition:opacity 1.15s ease-in-out}
   .tabs .pf svg,.stg-tools summary::before {transition:transform 245ms cubic-bezier(.2,.8,.2,1)}
   :root:not(.stg-running,.stg-hidden) #settings-profile-bar:popover-open {animation:stg-appear .23s ease-out}
@@ -304,4 +304,4 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
 .top .nav .nv:not([aria-selected=true]):is(:hover,:focus-visible),
 .stg-home .seg-btn:not([aria-checked=true]):is(:hover,:focus-visible) {background:#838da326;color:var(--fg)}
 .art-strip b {width:100%;display:block}
-@media (prefers-reduced-motion:reduce) {.art-strip b {transform:none!important}}
+@scope (:root[data-motion=reduce]) {.art-strip b {transform:none!important}}

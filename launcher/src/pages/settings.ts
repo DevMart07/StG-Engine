@@ -125,13 +125,12 @@ function handleLaunchInput(target: HTMLInputElement | HTMLSelectElement, key: ke
 
 function renderSettings(): string {
   return `<div class="settings-shell">
-    <div class="tabs">
+    <div class="tabs settings-navigation">
       <div class="tab-track" role="tablist" aria-label="${tx('Settings categories')}">
         <span class="ul"></span>
         ${settingsTabs.map(({ id, label }) => `<button type="button" role="tab" class="tab" id="category-${id}"
           aria-controls="settings-content" data-settings-tab="${id}">${tx(label)}</button>`).join('')}
       </div>
-      <div class="grow"></div>
       <div class="search-wrap">
         <span class="search-icon">${icons.search}</span>
         <input type="text" class="input" id="setting-search" value="${esc(state.search)}"

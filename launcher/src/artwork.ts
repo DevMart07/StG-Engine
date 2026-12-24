@@ -1,3 +1,4 @@
+import { reducedMotion } from './motion'
 import { invoke } from '@tauri-apps/api/core'
 import { icons } from './controls'
 
@@ -28,12 +29,11 @@ class StgArtwork extends HTMLElement {
   private serial = 0
   private clock?:Animation
   private loading=false
-  private motion=matchMedia('(prefers-reduced-motion: reduce)')
   private pause=()=>{
     const paused=document.hidden||document.documentElement.matches('.stg-running,.stg-hidden')||
       this.hasAttribute('data-paused')||!!this.querySelector('dialog[open]')
     if(!paused&&!loaded&&!this.loading) void this.refresh()
-    if(paused||this.motion.matches){
+    if(paused||reducedMotion()){
       this.clock?.pause()
       return
     }
@@ -49,7 +49,7 @@ class StgArtwork extends HTMLElement {
     this.activity.observe(document.documentElement,{attributes:true,attributeFilter:['class']})
     this.inView.observe(this)
     document.addEventListener('visibilitychange',this.pause)
-    this.motion.addEventListener('change',this.pause)
+    document.addEventListener('stg-motion-change',this.pause)
     this.draw()
   }
   private draw(){
@@ -61,7 +61,7 @@ class StgArtwork extends HTMLElement {
       <dialog class="art-settings" aria-label="Home artwork">
         <header><strong>Home artwork</strong><button class="btn" type="button" data-close>Close</button></header>
         <label><input type="checkbox" data-auto> Rotate every 30 seconds</label>
-        <small>Turn rotation off to keep your selection. Reduced motion also pauses rotation.</small>
+        <small>Turn rotation off to keep your selection. The launcher’s reduced-motion preference also pauses rotation.</small>
         <div class="art-picker">${scenes.map((_,i)=>`<button type="button" class="btn" data-scene="${i}"></button>`).join('')}</div>
         <div class="art-files">
           <button type="button" class="btn" data-folder>Open artwork folder</button>
@@ -180,7 +180,7 @@ class StgArtwork extends HTMLElement {
     this.inView.disconnect()
     this.activity.disconnect()
     document.removeEventListener('visibilitychange',this.pause)
-    this.motion.removeEventListener('change',this.pause)
+    document.removeEventListener('stg-motion-change',this.pause)
   }
   private replaceScene(next?:string){
     const old=local.get(current)

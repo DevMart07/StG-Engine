@@ -81,6 +81,6 @@
 }
 .fit-uses button[data-use]:hover { background: var(--surface); color: var(--fg); }
 .fit-uses bdi { color: var(--fg); font-weight: 600; white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) {
+@scope (:root[data-motion=reduce]) {
   .fit-track i, #vram-toggle svg { transition: none; }
 }

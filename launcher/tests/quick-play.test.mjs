@@ -74,7 +74,7 @@ test('Dawn waits for bootstrap even after the animation and a slow startup', () 
   const classes = []
   const splash = { classList: { add: name => classes.push(name) }, addEventListener() {}, remove() {} }
   const app = {
-    splashDismissRequested: false, splashDismissed: false, splashStartedAt: null,
+    reducedMotion: () => false, splashDismissRequested: false, splashDismissed: false, splashStartedAt: null,
     el: () => splash, performance: { now: () => now }, requestAnimationFrame: cb => cb(),
     document: { visibilityState: 'visible' }, window: { setTimeout: (cb, delay) => timers.push({ cb, delay }) },
   }

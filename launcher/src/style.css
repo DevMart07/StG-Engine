@@ -2500,7 +2500,7 @@ html[dir="rtl"] .link-btn[data-jump-settings="graphics"] > svg {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@scope (:root[data-motion=reduce]) {
   /* A nonzero duration also transitions inherited visibility on the header,
      leaving Close hidden during the synchronous focus handoff. */
   .palette-drawer, .palette-drawer * { transition: none !important; }

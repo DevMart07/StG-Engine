@@ -1,3 +1,4 @@
+import { initializeMotion, reducedMotion } from './motion'
 import { stgVersion } from './release'
 import { session, tools, syncSession } from './stg'
 import { parents } from './pages/settings/sections'
@@ -92,7 +93,7 @@ function dismissSplashNow(): void {
   splashDismissed = true
   const splash = el('boot-splash')
   if (!splash) return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (reducedMotion()) {
     splash.remove()
     return
   }
@@ -104,7 +105,7 @@ function dismissSplashNow(): void {
 
 function scheduleSplashDismiss(): void {
   if (!splashDismissRequested || splashDismissed) return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (reducedMotion()) {
     dismissSplashNow()
     return
   }
@@ -117,7 +118,7 @@ function scheduleSplashDismiss(): void {
 function startBootSplash(): void {
   const splash = el('boot-splash')
   if (!splash || splashDismissed || splashStartedAt !== null) return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (reducedMotion()) {
     splashStartedAt = performance.now()
     scheduleSplashDismiss()
     return
@@ -1012,6 +1013,7 @@ function fitShell(): void {
 }
 
 function mountShell(): void {
+  initializeMotion()
   state.tab = normalizeTab(state.tab)
   listenForClose()
   window.addEventListener('resize', fitShell)

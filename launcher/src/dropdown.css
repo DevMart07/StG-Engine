@@ -136,7 +136,7 @@
   from { opacity: 0; transform: scale(0.98); }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@scope (:root[data-motion=reduce]) {
   .dropdown-list { animation: none; }
   .dropdown-trigger, .dropdown-trigger > svg { transition: none; }
   .dropdown-trigger:enabled:hover { transform: none; }

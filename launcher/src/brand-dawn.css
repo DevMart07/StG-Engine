@@ -8,14 +8,14 @@
   transform: scale(1.02);
   transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-@media (prefers-reduced-motion: reduce) {
+@scope (:root[data-motion=reduce]) {
   .boot-splash.is-leaving,
   .boot-splash.is-leaving .boot-splash-lockup {
     transition: none;
     transform: none;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+@scope (:root[data-motion=allow]) {
   .boot-splash.is-playing .boot-splash-word {
     animation: boot-word-rise 260ms 120ms cubic-bezier(0.2, 0.82, 0.22, 1) backwards;
   }

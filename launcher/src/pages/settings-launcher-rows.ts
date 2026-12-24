@@ -1,3 +1,4 @@
+import { motionPreference } from '../motion'
 import { createDesktopShortcut, removeDesktopShortcut, type CreateShortcutResult, type RemoveShortcutResult } from '../api/launcherShell'
 import { invoke } from '@tauri-apps/api/core'
 import { confirmAction } from '../confirm'
@@ -17,6 +18,11 @@ export function renderLauncherRows(): string {
   const checked = savingWindowState ?? state.config.rememberWindowState ?? true
   const disabled = editingShortcut ? ' disabled' : ''
   return `
+    <div class="setting-row" data-row-key="stg-motion">
+      <div class="setting-info"><label class="setting-label" for="stg-motion">Launcher animations</label>
+        <p class="setting-desc">System follows Windows. Reduced stops decorative motion and artwork rotation.</p></div>
+      <div class="setting-control"><select class="input" id="stg-motion" data-stg-motion>${([["system","System"],["enabled","Enabled"],["reduced","Reduced"]] as const).map(([v,label]) => `<option value="${v}"${motionPreference()===v?" selected":""}>${label}</option>`).join("")}</select></div>
+    </div>
     <div class="setting-row" data-row-key="rememberWindowState">
       <div class="setting-info">
         <label class="setting-label" for="launcher-rememberWindowState">${tx('Remember window size and maximized state')}</label>

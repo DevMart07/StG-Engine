@@ -182,7 +182,7 @@
 .art-location { overflow-wrap: anywhere; color: var(--fg-muted); font-size: 12px }
 .art-location:empty { display: none }
 
-@media (prefers-reduced-motion:no-preference) {
+@scope (:root[data-motion=allow]) {
   :root:not(.stg-running,.stg-hidden) .app-frame .top .nav .slab.placed {
     transition: transform 370ms cubic-bezier(.22,.74,.24,1), width 370ms cubic-bezier(.22,.74,.24,1);
   }
@@ -201,6 +201,78 @@
   .app-frame .stg-home, .app-frame .stg-tools { grid-template-columns: minmax(0, 1fr) }
   .app-frame .stg-hero { min-height: 270px }
 }
-@media (prefers-reduced-motion:reduce) {
+@scope (:root[data-motion=reduce]) {
   .app-frame .top .nav .slab, .app-frame :is(.nv,.seg-btn,.stg-workers button,.stg-shortcuts button) { transition: none }
+}
+
+/* Consistent selected and primary controls follow the current theme's edge colours. */
+.app-frame, .stg-downloads, .stg-library, .save-confirm {
+  --control-edge: var(--beam);
+  --control-tint: color-mix(in srgb, var(--surface) 88%, var(--accent));
+  --control-hover: color-mix(in srgb, var(--surface) 80%, var(--accent));
+}
+.app-frame :is(.nav .slab,.launch-group,.seg-btn[aria-checked=true],.stg-workers button[aria-pressed=true],.looks .look[aria-checked=true]),
+.app-frame :is(.btn.primary,.btn.sm.primary):enabled,
+:is(.stg-downloads,.stg-library,.save-confirm) .btn.primary:enabled {
+  border: 1px solid transparent;
+  background: linear-gradient(var(--control-tint),var(--control-tint)) padding-box,var(--control-edge) border-box;
+  color: var(--fg);
+}
+.app-frame :is(.btn.primary,.seg-btn[aria-checked=true],.stg-workers [aria-pressed=true],.looks .look[aria-checked=true]):hover:enabled {
+  background: linear-gradient(var(--control-hover),var(--control-hover)) padding-box,var(--control-edge) border-box;
+  color: var(--fg);
+}
+.app-frame .actionbar .launch-group :is(#topbar-launch,#launch-more) {color:var(--fg);text-shadow:0 1px 2px #0004}
+.app-frame :is(.switch input:checked + .switch-track,.toggle[aria-checked=true],.stg-tools [aria-checked=true] i) {
+  border:1px solid transparent;
+  background:linear-gradient(var(--control-tint),var(--control-tint)) padding-box,var(--control-edge) border-box;
+}
+.app-frame input[type=range]::-webkit-slider-thumb {
+  border:1px solid var(--accent);
+  background:var(--fg);
+}
+.app-frame .slider-input:not(.is-default)::-webkit-slider-runnable-track,
+.app-frame #settings-content .slider-input:not(.is-default)::-webkit-slider-runnable-track {
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 64%,var(--surface)),color-mix(in srgb,var(--beam-end) 64%,var(--surface))) left/var(--fill,0%) 100% no-repeat,var(--border-strong);
+}
+.app-frame .stg-home {grid-template:auto auto / minmax(0,1fr)}
+.app-frame .stg-hero {height:clamp(285px,min(53vh,32vw),555px);min-height:0}
+.app-frame .stg-hero img {inset:-13% 0 auto;height:111%}
+.app-frame .stg-hero .stg-hardware {bottom:13px}
+.app-frame .stg-panels {
+  grid-template: auto / minmax(0,1fr) minmax(0,1.52fr) minmax(0,.92fr);
+}
+.app-frame .stg-panels section + section {border-top:0;border-left:1px solid var(--border)}
+.app-frame .settings-navigation {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:'categories categories' 'search profiles';
+  height:auto;
+  gap:8px;
+  padding-block:5px 9px;
+}
+.app-frame .settings-navigation .tab-track {grid-area:categories;justify-self:center;max-width:100%;margin-inline:0}
+.app-frame .settings-navigation .search-wrap {grid-area:search;justify-self:end;width:min(100%,260px)}
+.app-frame .settings-navigation .pf {grid-area:profiles;min-width:0}
+.app-frame .settings-navigation [role=tab] {min-height:38px}
+.app-frame .saves-page {
+  display:grid;
+  grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:12px;
+  max-width:900px;
+  margin:12px auto 28px;
+  align-items:start;
+}
+.app-frame .saves-page .save-current {grid-column:1 / -1}
+.app-frame .saves-page :is(.page-main,.side-card) {
+  min-width:0;border:1px solid var(--border);border-radius:14px;padding:12px 16px;background:var(--bg-elevated)
+}
+.app-frame .saves-page .side-card .runtime-row {display:grid;gap:8px}
+.app-frame .saves-page .card-head {margin-block:0 6px}
+@media (max-width:920px) {
+  .app-frame .stg-panels {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .app-frame .stg-panels .loading-panel {grid-column:1/-1;grid-row:2;border-top:1px solid var(--border);border-left:0}
+}
+@media (max-width:680px) {
+  .app-frame .saves-page {grid-template-columns:minmax(0,1fr)}
 }

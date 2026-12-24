@@ -21,7 +21,7 @@ function fixture() {
     boot: { firstRun: true }, config: { paths, rememberWindowState: true }, tab: 'Play',
     runtimeBusy: false, modsBusy: false, updateInstalling: false, starting: false,
     firstRunPending: true, setupBusy: null, setupResults: {}, setupChecks: [{ title: 'Driver', status: 'bad' }],
-    calls, buttons, elements, pathsReady, pathFields, icons: { check: '✓', setup: '', folder: '', shaders: '' },
+    motionPreference: () => "system", calls, buttons, elements, pathsReady, pathFields, icons: { check: '✓', setup: '', folder: '', shaders: '' },
     ready: true, pathStates: Object.fromEntries(Object.keys(paths).map(k => [k, { state: 'ok', detail: 'Ready' }])),
     saveSources: [{ label: 'Source <1>', dataDir: '/source', newest: 42, slots: 2, importable: true }],
     configQueue: Promise.resolve(), savingCount: 0, updateRevision: 0, structuredClone,
