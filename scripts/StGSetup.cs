@@ -106,7 +106,11 @@ static class StGSetup {
         if (drive.DriveType != DriveType.Fixed) throw new IOException("Choose a fixed local drive.");
         string src = AppDomain.CurrentDomain.BaseDirectory;
         string marker = Path.Combine(root, ".stg-owner");
-        string lease = Path.Combine(root, ".vodka-install.lock");
+        string lease = Path.Combine(root, ".stg-install.lock");
+        string legacyLease = Path.Combine(root, ".vodka-install.lock");
+        string legacyPortable = Path.Combine(root, "vodka-portable.txt");
+        Safe(legacyLease);
+        Safe(legacyPortable);
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
         const string owner = "StG Engine 0.1.0-dev.13.1";
@@ -115,12 +119,12 @@ static class StGSetup {
         Safe(journal);
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
         if (installed != null ? installed != owner && !upgrade :
-            remove || (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any(p => p != lease)))
+            remove || (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any(p => p != lease && p != legacyLease)))
             throw new IOException("Use an empty folder or the same StG setup installation.");
         string[] lines;
         using (var r = new StreamReader(typeof(StGSetup).Assembly.GetManifestResourceStream("payload")))
@@ -133,8 +137,10 @@ static class StGSetup {
         if (files.ContainsKey("stg-engine.exe") && files.ContainsKey("stg-launcher.exe")) {
             oldNames.Add("vodka.exe", "FAD5E123235F58E23FBF4950EDFEF512D8DE3126849D4660F2C4539BC6E0AE40");
             oldNames.Add("vodka-launcher.exe", "EE8321903DDD023D41E9A89428DF7D51F00F96002DD621404537D3941223758A");
-            foreach (var legacy in oldNames) files.Add(legacy.Key, legacy.Value);
         }
+        if (files.ContainsKey("stg-portable.txt"))
+            oldNames.Add("vodka-portable.txt", null);
+        foreach (var legacy in oldNames) files.Add(legacy.Key, legacy.Value);
         string payloadId;
         using (var sha = SHA256.Create())
             payloadId = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(
@@ -170,10 +176,13 @@ static class StGSetup {
         // The user can launch during prerequisite setup. Hold the same file
         // as the runner through repair and commit. Never unlink the lock.
         Safe(lease);
+        bool needLegacy = File.Exists(legacyLease) || File.Exists(legacyPortable) || upgrade;
+        using (var heldLegacy = needLegacy
+            ? File.Open(legacyLease, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None) : null)
         using (var held = File.Open(lease, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
         Safe(marker);
         if ((File.Exists(marker) ? File.ReadAllText(marker) : null) != installed ||
-            (installed == null && Directory.EnumerateFileSystemEntries(root).Any(p => p != lease)))
+            (installed == null && Directory.EnumerateFileSystemEntries(root).Any(p => p != lease && p != legacyLease)))
             throw new IOException("Installation changed during setup. Close the launcher and retry.");
         if (!File.Exists(marker)) File.WriteAllText(marker, owner);
         // Only numbered journal files correspond to embedded entries. No paths from disk.
@@ -211,9 +220,12 @@ static class StGSetup {
             for (int i = 0; i < names.Length; i++) {
                 string name = names[i], dest = Path.Combine(root, name), slot = Path.Combine(journal, i.ToString());
                 if (oldNames.ContainsKey(name)) {
-                    if (upgrade && File.Exists(dest)) {
-                        if (Hash(dest) != oldNames[name])
-                            throw new IOException("Unexpected legacy executable. Upgrade with the matching earlier StG setup first: " + name);
+                    if (installed != null && !remove && File.Exists(dest) && (upgrade || name == "vodka-portable.txt")) {
+                        bool expected = name == "vodka-portable.txt"
+                            ? new FileInfo(dest).Length <= 64 && File.ReadAllText(dest).Trim() == "StG Engine"
+                            : Hash(dest) == oldNames[name];
+                        if (!expected)
+                            throw new IOException("Unexpected legacy file. Upgrade with the matching earlier StG setup first: " + name);
                         File.Move(dest, slot);
                     }
                     continue;

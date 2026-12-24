@@ -70,7 +70,7 @@ pub fn lock_setup(id: &str, root: &Path, config: &crate::Config) -> Result<Optio
     let exe = &config.paths.larp_exe;
     let selected = exe
         .parent()
-        .filter(|p| p.is_absolute() && p.join(lease::LOCK).is_file())
+        .filter(|p| p.is_absolute() && [lease::LOCK, lease::LEGACY_LOCK].iter().any(|name| p.join(name).is_file()))
         .unwrap_or(root);
     let shaders = &config.paths.shader_replace;
     // An explicit override may point at another installation's bundled pack.
@@ -350,7 +350,7 @@ mod tests {
         let installation = lock_install(dir.path()).unwrap();
         // Duplicate the open file descriptions just as a concurrent fork does.
         let _owner_copy = owner._lock.file.try_clone().unwrap();
-        let _install_copy = installation.file.try_clone().unwrap();
+        let _install_copy = installation.clone_lease_for_test();
         drop((owner, installation));
         let _next = register(dir.path(), None, |_| Ok(())).unwrap();
         let _next_install = lock_install(dir.path()).unwrap();

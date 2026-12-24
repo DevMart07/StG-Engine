@@ -13,7 +13,7 @@ fn existing_lock_prefers_write_access_and_can_fall_back_to_read_only() {
     let path = dir.path().join(LOCK);
     fs::write(&path, b"existing").unwrap();
     let writable = lock_install(dir.path()).unwrap();
-    (&writable.file).write_all(b"verified").unwrap();
+    (&writable.locks[0].file).write_all(b"verified").unwrap();
     drop(writable);
     assert_eq!(fs::read(&path).unwrap(), b"verified");
 
@@ -134,4 +134,23 @@ fn surviving_child_excludes_play_update_and_new_owner_after_supervisor_crash() {
         fs::write(dir.join("helper-exit"), []).unwrap();
         wait_until(|| dir.join("helper-finished").exists());
     }
+}
+
+#[test]
+fn fresh_stg_has_only_the_new_lease_and_upgraded_stg_respects_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("stg-portable.txt"), b"").unwrap();
+    let fresh = lock_install(root).unwrap();
+    assert!(root.join(LOCK).is_file());
+    assert!(!root.join(LEGACY_LOCK).exists());
+    drop(fresh);
+
+    let legacy = acquire(&root.join(LEGACY_LOCK)).unwrap();
+    assert!(lock_install(root).is_err());
+    drop(legacy);
+    let upgraded = lock_install(root).unwrap();
+    assert!(acquire(&root.join(LEGACY_LOCK)).is_err());
+    assert!(acquire(&root.join(LOCK)).is_err());
+    assert_eq!(upgraded.locks.len(), 2);
 }

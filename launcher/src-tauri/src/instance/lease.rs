@@ -28,7 +28,8 @@ impl std::fmt::Display for InstallBusy {
 
 impl std::error::Error for InstallBusy {}
 
-pub(super) const LOCK: &str = ".vodka-install.lock";
+pub(super) const LOCK: &str = ".stg-install.lock";
+pub(super) const LEGACY_LOCK: &str = ".vodka-install.lock";
 
 // NFS emulates exclusive flock with a write lock. Even existing files must
 // first be opened read-write. Local filesystems may allow read-only locks.
@@ -65,8 +66,25 @@ fn acquire(path: &Path) -> Result<Held> {
 }
 
 // Never unlink a lock file. Another process may already have it open.
-pub fn lock_install(root: &Path) -> Result<Held> {
-    acquire(&root.join(LOCK))
+pub fn lock_install(root: &Path) -> Result<Installation> {
+    lock_directory(root).map(|locks| Installation { locks, monitor: None })
+}
+
+fn lock_directory(root: &Path) -> Result<Vec<Held>> {
+    let current = root.join(LOCK);
+    let legacy = root.join(LEGACY_LOCK);
+    let legacy_marker = root.join("vodka-portable.txt").try_exists()?;
+    let stg_install = legacy_marker || current.try_exists()? || root.join("stg-portable.txt").try_exists()?;
+    let mut locks = Vec::new();
+    // Existing installs keep their old lease for rollback. New StG installs
+    // use only the StG lease. Other launch roots retain upstream coordination.
+    if !stg_install || legacy_marker || legacy.try_exists()? {
+        locks.push(acquire(&legacy)?);
+    }
+    if stg_install {
+        locks.push(acquire(&current)?);
+    }
+    Ok(locks)
 }
 
 pub(super) fn user_session(dir: &Path) -> Result<Held> {
@@ -87,9 +105,9 @@ pub fn lock_install_pair(root: &Path, launcher: &Path) -> Result<Installation> {
 }
 
 pub(super) fn lock_roots(root: &Path, folder: &Path) -> Result<Installation> {
-    let mut files = vec![lock_install(root)?];
+    let mut files = lock_directory(root)?;
     if !same_file::is_same_file(root, folder)? {
-        files.push(lock_install(folder)?);
+        files.extend(lock_directory(folder)?);
     }
     Ok(Installation {
         locks: files,
@@ -98,6 +116,11 @@ pub(super) fn lock_roots(root: &Path, folder: &Path) -> Result<Installation> {
 }
 
 impl Installation {
+    #[cfg(all(test, not(windows)))]
+    pub(super) fn clone_lease_for_test(&self) -> File {
+        self.locks[0].file.try_clone().unwrap()
+    }
+
     pub(super) fn for_runner(mut self, dir: &Path) -> Result<Self> {
         self.locks.push(user_session(dir)?);
         Ok(self)

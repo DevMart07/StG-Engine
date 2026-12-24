@@ -1212,7 +1212,9 @@ fn release_only_reuses_an_existing_legacy_configuration() {
 }
 
 fn portable_directory(dir: &Path) -> bool {
-    dir.join("launcher-config.json").is_file() || dir.join("vodka-portable.txt").is_file()
+    ["launcher-config.json", "stg-portable.txt", "vodka-portable.txt"]
+        .iter()
+        .any(|name| dir.join(name).is_file())
 }
 
 #[test]
@@ -1220,13 +1222,16 @@ fn portable_mode_accepts_a_marker_or_an_existing_configuration() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     assert!(!portable_directory(dir));
-    let marker = dir.join("vodka-portable.txt");
-    fs::write(&marker, b"").unwrap();
-    assert!(portable_directory(dir));
-    assert!(!dir.join("launcher-config.json").exists());
-    fs::remove_file(&marker).unwrap();
-    fs::create_dir(&marker).unwrap();
-    assert!(!portable_directory(dir));
+    for name in ["stg-portable.txt", "vodka-portable.txt"] {
+        let marker = dir.join(name);
+        fs::write(&marker, b"").unwrap();
+        assert!(portable_directory(dir));
+        assert!(!dir.join("launcher-config.json").exists());
+        fs::remove_file(&marker).unwrap();
+        fs::create_dir(&marker).unwrap();
+        assert!(!portable_directory(dir));
+        fs::remove_dir(&marker).unwrap();
+    }
     fs::write(dir.join("launcher-config.json"), b"{}").unwrap();
     assert!(portable_directory(dir));
 }

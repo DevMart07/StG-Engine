@@ -58,8 +58,8 @@ foreach($name in $names){
 $pin=[BitConverter]::ToString($hash.GetHashAndReset()).Replace('-','').ToLowerInvariant()
 $hash.Dispose()
 if(!(Select-String -Quiet -SimpleMatch -Path "$root\launcher\src-tauri\src\pcsetup.rs" -Pattern ('const SHADER_PACK_SHA256: &str = "'+$pin+'";'))){throw "Unexpected replacement shader fingerprint $pin"}
-Set-Content "$Out\vodka-portable.txt" 'StG Engine' -Encoding ascii
-$files['vodka-portable.txt']="$Out\vodka-portable.txt"
+Set-Content "$Out\stg-portable.txt" 'StG Engine' -Encoding ascii
+$files['stg-portable.txt']="$Out\stg-portable.txt"
 $lines=foreach($name in $files.Keys){
     $path=$files[$name]
     if($path -match '[$"]'){throw 'Unsupported build path'}
