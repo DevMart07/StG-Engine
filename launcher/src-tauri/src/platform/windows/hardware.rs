@@ -13,7 +13,7 @@ pub(super) struct Adapter {
 
 // Keep setup, launch and diagnostics in the same DXGI preference order.
 pub(super) fn adapters() -> Vec<Adapter> {
-    enumerate(false)
+    enumerate()
 }
 
 // Driver records are display-only. Never change adapter order, engine selection
@@ -31,16 +31,29 @@ fn display_name(vendor: u32, device: u32) -> Option<String> {
             // SAFETY: strings live through the synchronous call and bytes is buffer capacity.
             unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, &path, &HSTRING::from(key), RRF_RT_REG_SZ,
                 None, Some(buf.as_mut_ptr().cast()), Some(&mut bytes)) }.ok().ok()?;
-            String::from_utf16(&buf[..buf.iter().position(|v| *v == 0)?]).ok()
+            if bytes % 2 != 0 {
+                return None;
+            }
+            let units = buf.get(..(bytes / 2) as usize)?;
+            decode_description(units)
         };
         let Some(id) = read("MatchingDeviceId") else { continue };
         if !matches_pci(&id, &pci) { continue }
         let Some(name) = read("DriverDesc") else { continue };
-        if name.trim().is_empty() || name.starts_with('@') { continue }
         if matched.as_ref().is_some_and(|prior| prior != &name) { return None }
         matched = Some(name);
     }
     matched
+}
+
+fn decode_description(units: &[u16]) -> Option<String> {
+    let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
+    let text = String::from_utf16(&units[..end]).ok()?;
+    let name = text.trim();
+    (!name.starts_with('@')
+        && name.chars().any(char::is_alphanumeric)
+        && !name.chars().any(|c| c.is_control() || c == '\u{fffd}'))
+        .then(|| name.to_owned())
 }
 
 fn matches_pci(id: &str, pci: &str) -> bool {
@@ -55,7 +68,7 @@ fn matching_driver_requires_both_exact_ids() {
     assert!(!matches_pci(r"PCI\VEN_1002&DEV_2882", pci));
 }
 
-fn enumerate(for_display: bool) -> Vec<Adapter> {
+fn enumerate() -> Vec<Adapter> {
     use windows::{
         Win32::Graphics::Dxgi::{
             CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
@@ -97,8 +110,9 @@ fn enumerate(for_display: bool) -> Vec<Adapter> {
                     .map(|v| v as u64);
                 Some(Adapter {
                     luid: desc.AdapterLuid,
-                    gpu: for_display.then(|| display_name(desc.VendorId, desc.DeviceId)).flatten()
-                        .unwrap_or_else(|| String::from_utf16_lossy(&desc.Description).split('\0').next().unwrap_or_default().trim().to_owned()),
+                    gpu: display_name(desc.VendorId, desc.DeviceId)
+                        .or_else(|| decode_description(&desc.Description))
+                        .unwrap_or_else(|| "Unknown GPU".into()),
                     vendor: desc.VendorId,
                     vram: desc.DedicatedVideoMemory,
                     umd,
@@ -131,7 +145,7 @@ pub fn detect() -> Hardware {
     } else {
         "Windows".into()
     };
-    let mut hw = describe(enumerate(true), os);
+    let mut hw = describe(enumerate(), os);
     (hw.display_width, hw.display_height) = super::display::primary_display().unzip();
     hw
 }
@@ -182,6 +196,18 @@ fn driver_versions(card: &Adapter) -> (Option<String>, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn descriptions_preserve_valid_unicode_and_reject_invalid_data() {
+        for name in ["NVIDIA GeForce RTX 4060", "AMD Radeon", "Intel Arc 顯示卡"] {
+            let buffer: Vec<_> = name.encode_utf16().chain([0, 0xd800]).collect();
+            assert_eq!(decode_description(&buffer).as_deref(), Some(name));
+        }
+        for input in [vec![], vec![0], vec![0xd800, 0], vec![0xfffd, 0],
+                      "@driver.dll,-123".encode_utf16().collect()] {
+            assert_eq!(decode_description(&input), None);
+        }
+    }
 
     fn card(vendor: u32, umd: Option<u64>) -> Adapter {
         Adapter {
