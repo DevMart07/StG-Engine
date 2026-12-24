@@ -230,10 +230,29 @@ mod stop_tests {
         }
     }
 
+    const CHILD_FIXTURE: &str = "STG_WINDOWS_STOP_CHILD_FIXTURE";
+
+    #[test]
+    fn parked_child_fixture() {
+        if std::env::var_os(CHILD_FIXTURE).is_some() {
+            // The parent holds the write end open until it tests termination.
+            // If the parent panics, closing the pipe also releases the child.
+            std::io::stdin().read_line(&mut String::new()).unwrap();
+        }
+    }
+
     fn windowless() -> RunningChild {
-        let child = command("ping.exe")
-            .args(["-n", "60", "127.0.0.1"])
-            .stdout(std::process::Stdio::null())
+        use std::process::Stdio;
+
+        // A self-contained fixture stays alive without ICMP or network access.
+        let child = command(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "platform::windows::launch::stop_tests::parked_child_fixture",
+            ])
+            .env(CHILD_FIXTURE, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
             .spawn()
             .unwrap();
         RunningChild {
