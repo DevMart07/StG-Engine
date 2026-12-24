@@ -1,4 +1,4 @@
-import { stgVersion } from '../../release'
+import { stgCredits, stgVersion } from '../../release'
 import { experimentalOverrides } from '../../graphics-presets'
 import { renderPins } from '../../runner-settings'
 import { advancedGroup, advancedGroups, controllerGroups, gameTabPathKeys, hdrSliderFields, icons, padActionOf, remapFieldsOf } from '../../controls'
@@ -156,6 +156,12 @@ export function renderSection(section: Section, filtering: boolean): string {
         <img width="108" src="/stg-small.png" alt="StG"><h2>About &amp; Credits</h2>
         <p><strong>StG Engine ${stgVersion}</strong> · Build ${esc(state.boot.stgBuild ?? 'development')}<br>
         Independently maintained by the StG community.</p>
+        <h3>StG Engine development</h3>
+        <dl class="stg-project-credits">
+          <div><dt>Creator &amp; Project Lead</dt><dd>${esc(stgCredits.creator)}</dd></div>
+          <div><dt>Development &amp; Maintenance</dt><dd>${esc(stgCredits.maintenance)}</dd></div>
+        </dl>
+        <h3>Upstream acknowledgements</h3>
         <div class="stg-credits">
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-vodka">VODKA — SKUZA &amp; contributors</button>
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-vise">VISE · letilav0 &amp; contributors</button>

@@ -178,7 +178,9 @@ export function syncSettingsCounts(): void {
   el('changed-filter')!.setAttribute('aria-pressed', String(state.changedOnly))
   el('search-clear')!.hidden = !state.search
   const reset = el<HTMLButtonElement>('reset-tab-btn')!
-  reset.hidden = filtering
+  const about = state.settingsTab === 'version' && !filtering
+  el('changed-filter')!.hidden = about
+  reset.hidden = filtering || about
   const parent = parents[state.settingsTab]
   for (const { id, keys } of sections) {
     const count = keys.filter(key => changed.has(key)).length

@@ -426,7 +426,7 @@ function primaryTab(): Tab {
 function sectionTabs(): string {
   const tabs = subTabs[primaryTab()]
   if (!tabs) return ''
-  return `<div class="tab-track" role="tablist" aria-label="${tx(primaryTab())}">
+  return `<div class="tab-track system-tab-track" role="tablist" aria-label="${tx(primaryTab())}">
     <span class="ul"></span>${tabs.map(label => `<button class="tab" role="tab" aria-controls="pane"
       data-sub="${label}" tabindex="${state.subTab === label ? 0 : -1}" aria-selected="${state.subTab === label}">${tx(label)}</button>`).join('')}
     </div>`

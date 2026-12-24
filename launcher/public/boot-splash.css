@@ -24,14 +24,14 @@ html, body {
 
 .boot-splash-mark {
   display: block;
-  width: 124px;
-  height: 124px;
-  aspect-ratio: 360 / 363;
+  width: clamp(180px, 30vw, 340px);
+  height: auto;
+  object-fit: contain;
 }
 
 .boot-splash-word {
-  font: italic 900 34px/1 Archivo, system-ui, sans-serif;
-  letter-spacing: 0.04em;
+  font: 800 24px/1 system-ui, sans-serif;
+  letter-spacing: 0.28em;
   color: var(--fg, #f5f2ee);
 }
 
@@ -41,4 +41,4 @@ html, body {
     opacity: 0;
   }
 }
-.boot-splash-mark {width:clamp(180px,30vw,340px);height:auto;aspect-ratio:auto} .boot-splash {background:radial-gradient(ellipse,#151933,#080b12 72%)}
+.boot-splash {background:radial-gradient(ellipse,#151933,#080b12 72%)}

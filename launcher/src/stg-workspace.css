@@ -208,8 +208,8 @@
 /* Consistent selected and primary controls follow the current theme's edge colours. */
 .app-frame, .stg-downloads, .stg-library, .save-confirm {
   --control-edge: var(--beam);
-  --control-tint: color-mix(in srgb, var(--surface) 88%, var(--accent));
-  --control-hover: color-mix(in srgb, var(--surface) 80%, var(--accent));
+  --control-fill: var(--play-fill, linear-gradient(115deg,#113656,#282552 52%,#4b1746));
+  --control-hover: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .app-frame :is(.nav .slab,.launch-group,.seg-btn[aria-checked=true],.stg-workers button[aria-pressed=true],.looks .look[aria-checked=true]),
 .app-frame #row-console .seg-btn[aria-checked=true],
@@ -217,19 +217,19 @@
 .app-frame :is(.btn.primary,.btn.sm.primary):enabled,
 :is(.stg-downloads,.stg-library,.save-confirm) .btn.primary:enabled {
   border: 1px solid transparent;
-  background: linear-gradient(var(--control-tint),var(--control-tint)) padding-box,var(--control-edge) border-box;
+  background: var(--control-fill) padding-box,var(--control-edge) border-box;
   color: var(--fg);
 }
 .app-frame #row-console .seg-btn[aria-checked=true]:hover:enabled,
 .app-frame .looks button.look[aria-checked=true]:hover:enabled,
 .app-frame :is(.btn.primary,.seg-btn[aria-checked=true],.stg-workers [aria-pressed=true],.looks .look[aria-checked=true]):hover:enabled {
-  background: linear-gradient(var(--control-hover),var(--control-hover)) padding-box,var(--control-edge) border-box;
+  background: linear-gradient(var(--control-hover),var(--control-hover)) padding-box,var(--control-fill) padding-box,var(--control-edge) border-box;
   color: var(--fg);
 }
 .app-frame .actionbar .launch-group :is(#topbar-launch,#launch-more) {color:var(--fg);text-shadow:0 1px 2px #0004}
 .app-frame :is(.switch input:checked + .switch-track,.toggle[aria-checked=true],.stg-tools [aria-checked=true] i) {
   border:1px solid transparent;
-  background:linear-gradient(var(--control-tint),var(--control-tint)) padding-box,var(--control-edge) border-box;
+  background:var(--control-fill) padding-box,var(--control-edge) border-box;
 }
 .app-frame input[type=range]::-webkit-slider-thumb {
   border:1px solid var(--accent);
@@ -280,3 +280,21 @@
 @media (max-width:680px) {
   .app-frame .saves-page {grid-template-columns:minmax(0,1fr)}
 }
+
+:root:not([data-signature=false]) :is(.app-frame,.stg-downloads,.stg-library,.save-confirm) {
+  --control-fill: linear-gradient(115deg,#113656,#282552 52%,#4b1746);
+}
+.app-frame .system-tab-track {margin-inline:auto;max-width:100%}
+.app-frame :is(.switch-track,.stg-tools [role=switch] i) {
+  box-sizing:border-box;
+  width:46px;
+  height:26px;
+  border:1px solid transparent;
+}
+.app-frame .switch-track::after {top:2px;inset-inline-start:2px}
+.app-frame .stg-tools [role=switch] i {padding:2px}
+.app-frame .stg-tools [role=switch] i::before {width:20px;height:20px}
+.app-frame .stg-tools [role=switch][aria-checked=true] i::before {transform:translateX(calc(var(--inline-sign) * 20px))}
+.stg-project-credits {display:grid;gap:8px;margin-block:12px 20px}
+.stg-project-credits dt {color:var(--fg-muted)}
+.stg-project-credits dd {margin:0;font-weight:650}
