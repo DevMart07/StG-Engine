@@ -32,16 +32,44 @@ function status(text:string){
  window.dispatchEvent(new Event(eventName))
 }
 export const modTitle=(id:string)=>id==='engine'?'StG Engine':id==='vise'?'VISE':id==='kerosene'?'Kerosene':id.replace(/\.asi$/i,'').replaceAll('_',' ')
-let once=false
+const discoveryInterval = 30 * 60 * 1000
+let nextDiscovery = 0
+let discoveryTimer: number | undefined
+let deferred = false
+let declinedDigest: string | undefined
+
+export function scheduleStartupUpdates(){
+ if(discoveryTimer !== undefined)return
+ const schedule = () => {
+   discoveryTimer = window.setTimeout(async () => {
+     try { await startupUpdates() }
+     finally { schedule() }
+   }, discoveryInterval)
+ }
+ schedule()
+ return startupUpdates()
+}
+
+export function resumeStartupUpdates(){
+ if(deferred)return startupUpdates()
+}
+
 export async function startupUpdates(){
- if(once||document.querySelector('.stg-downloads'))return
- once=true
+ if(startup.busy||(!deferred&&Date.now()<nextDiscovery))return
+ if(blocked()||document.querySelector('dialog[open],.stg-downloads')){
+   deferred=true
+   return
+ }
+ deferred=false
+ nextDiscovery=Date.now()+discoveryInterval
  const prefs=preferences()
  if(!prefs.engine&&!prefs.mods)return
  const selected=localStorage.getItem('stg.channel')||'development'
  startup.channel=selected
  startup.busy=true
  try{
+   startup.message=''
+   startup.feed=''
    status('Checking for updates…')
    const [feed,mods]=await Promise.allSettled([
      prefs.engine?invoke<{items:Item[]}>('catalog_check',{channel:selected}):null,
@@ -56,11 +84,15 @@ export async function startupUpdates(){
    else startup.message=updateError(mods.reason)
    const idle=()=>preferences().install&&!blocked()&&!document.querySelector('dialog[open]')&&
      (localStorage.getItem('stg.channel')||'development')===selected
-   if(!prefs.install||!idle())return
+   const canApply = () => {
+     if (!idle() && preferences().install && blocked()) deferred=true
+     return idle()
+   }
+   if(!prefs.install||!canApply())return
    for(const p of startup.providers){
      // Updating the VISE foundation requires explicit approval. The managed
      // Kerosene path is the only public provider with an auto-update transaction.
-     if((p.id==='vise'&&p.installed==='0.7.1')||p.manual!==false||!p.update_version||!p.actions.includes('update')||!preferences().mods||!idle())continue
+     if((p.id==='vise'&&p.installed==='0.7.1')||p.manual!==false||!p.update_version||!p.actions.includes('update')||!preferences().mods||!canApply())continue
      try{
        const progress=new Channel<string>()
        progress.onmessage=m=>status(modTitle(p.id)+' · '+m)
@@ -74,7 +106,7 @@ export async function startupUpdates(){
    // Only the engine has authenticated setup ownership. A previous ASI hash
    // alone does not distinguish a manual copy from a managed mod.
    const item=startup.items.find(i=>i.id==='engine')
-   if(!item||!idle()||!preferences().engine)return
+   if(!item||item.sha256===declinedDigest||!canApply()||!preferences().engine)return
    const rows=await invoke<Row[]>('catalog_inventory',{config:state.config})
    if(!rows.some(r=>r.name==='engine'&&r.status==='Compatible update available'))return
    const handoff='stg.handoff.'+selected
@@ -84,12 +116,15 @@ export async function startupUpdates(){
    }
    const progress=new Channel<{received:number,verifying:boolean}>()
    progress.onmessage=m=>status(m.verifying?'Verifying StG…':'Downloading StG · '+Math.floor(m.received/item.size*100)+'%')
-   if(!idle())return
+   if(!canApply())return
    const file=await invoke<string|null>('catalog_fetch',{id:item.id,digest:item.sha256,pause:true,progress})
-   if(!file||!idle()||!preferences().engine)return
+   if(!canApply()||!file||!preferences().engine)return
    startup.feed='Restart required. Verified setup is ready.'
-   if(!window.confirm('Restart required for StG '+item.version+'. Close this launcher and start verified setup now? You can also install later in Updates.'))return
-   if(!idle())return
+   if(!window.confirm('Restart required for StG '+item.version+'. Close this launcher and start verified setup now? You can also install later in Updates.')){
+     declinedDigest=item.sha256
+     return
+   }
+   if(!canApply())return
    localStorage.setItem(handoff,item.sha256)
    status('Installing StG…')
    await invoke('catalog_apply',{id:item.id,digest:item.sha256,remove:false})

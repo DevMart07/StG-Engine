@@ -10,10 +10,13 @@ const current={id:'kerosene',manual:false,actions:['update'],latest:'0.14.5-alph
 const candidate={id:'engine',sha256:'digest',version:'future'}
 function fixture({saved={},rows=[current],busy=false,feed=false,approve=false}={}){
  const calls=[]
+ const timers=[]
+ const state={process:{active:busy}}
+ let now=0
  const localStorage={getItem:k=>saved[k]??null,setItem:(k,v)=>saved[k]=v}
  const ctx=vm.createContext({
-   localStorage,state:{process:{active:busy}},Event,Channel:class{},
-   window:{dispatchEvent(){},confirm(){return approve}},document:{querySelector(){return null}},
+   localStorage,state,Date:class extends Date {static now(){return now}},Event,Channel:class{},
+   window:{dispatchEvent(){},confirm(){return approve},setTimeout(fn,ms){timers.push({fn,ms});return timers.length}},document:{querySelector(){return null}},
    async invoke(name,args){
     calls.push([name,args])
     if(name==='provider_check')return rows
@@ -26,7 +29,9 @@ function fixture({saved={},rows=[current],busy=false,feed=false,approve=false}={
    }
  })
  const run=vm.runInContext(src+'\nstartupUpdates',ctx)
- return {calls,saved,run}
+ const schedule=vm.runInContext('scheduleStartupUpdates',ctx)
+ const resume=vm.runInContext('resumeStartupUpdates',ctx)
+ return {calls,saved,run,schedule,resume,state,timers,advance(ms){now+=ms}}
 }
 test('first startup migrates only new switches, missing engine feed does not block managed updates',async()=>{
  const {run,calls,saved}=fixture({saved:{'stg.channel':'stable'}})
@@ -69,4 +74,21 @@ test('verified engine handoff needs confirmation and cannot loop after interrupt
    assert.equal(calls.some(([n])=>n==='catalog_apply'),approve&&!pending)
    assert.equal(calls.some(([n])=>n==='catalog_fetch'),!pending)
  }
+})
+
+test('automatic discovery uses one timer and waits until gameplay ends',async()=>{
+ const {calls,schedule,resume,state,timers,advance}=fixture({busy:true})
+ await schedule()
+ await schedule()
+ assert.equal(timers.length,1)
+ assert.equal(timers[0].ms,30*60*1000)
+ assert.equal(calls.length,0)
+ state.process.active=false
+ await resume()
+ assert.equal(calls.filter(([n])=>n==='provider_apply').length,1)
+ const tick=timers.shift()
+ advance(tick.ms)
+ await tick.fn()
+ assert.equal(calls.filter(([n])=>n==='catalog_check').length,2)
+ assert.equal(timers.length,1)
 })

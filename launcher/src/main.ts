@@ -574,7 +574,12 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
   if (!state.process.active) {
     state.stopping = false
     // Run an automatic runtime install that waited for the game to exit.
-    if (wasActive) state.runtimeAuto?.settled()
+    if (wasActive) {
+      state.runtimeAuto?.settled()
+      if (state.process.kind === 'play') {
+        void import('./startup-updates').then(m=>m.resumeStartupUpdates()).catch(error=>console.error('Could not resume updates', error))
+      }
+    }
     if (state.process.kind === 'shaders') {
       state.shaderStats.compileLimit = null
       state.shaderResult = { interrupted: state.process.cancelled || state.process.failed }
@@ -655,7 +660,7 @@ async function main(): Promise<void> {
   void refreshBindings()
   const runtimes = state.config.paths.larpExe ? refreshRuntimes(false) : undefined
   drawUpdateUi()
-  void import('./startup-updates').then(m=>m.startupUpdates()).catch(()=>{})
+  void import('./startup-updates').then(m=>m.scheduleStartupUpdates()).catch(()=>{})
   // Keep the Play checklist visible while recommendations load in the background.
   void refreshSetup()
 
