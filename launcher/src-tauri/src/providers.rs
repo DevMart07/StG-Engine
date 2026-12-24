@@ -324,6 +324,29 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
         }, local_available);
         return r;
     }
+    // The official VISE bundle owns this layout. A standalone Kerosene
+    // transaction would conflict with the already-installed root ViceHook.
+    if mods::check_dir(&root.join("plugins")).unwrap_or(false)
+        && mods::matches_pin(&root.join("ViceHook.dll"),
+            "56ADBC3049CD710E0D89271B681FF76AC324AB35DB83F56A9BA964A218690F17")
+        && mods::metadata(&root.join("mods/ViceHook.dll")).is_ok_and(|entry| entry.is_none())
+        && mods::metadata(&root.join("mods/Kerosene.asi")).is_ok_and(|entry| entry.is_none())
+    {
+        const BUNDLED: &str = "B494E73BE65BECAD41958E3625811750ADDAA68816007E312DCA3C85BFA19B99";
+        let active = root.join("plugins/Kerosene.asi");
+        let parked = root.join("plugins/Kerosene.asi.disabled");
+        let state = match (mods::metadata(&active), mods::metadata(&parked)) {
+            (Ok(Some(_)), Ok(None)) if mods::matches_pin(&active, BUNDLED) => Some("Enabled"),
+            (Ok(None), Ok(Some(_))) if mods::matches_pin(&parked, BUNDLED) => Some("Disabled"),
+            _ => None,
+        };
+        if let Some(state) = state {
+            r.installed = "0.14.5-alpha".into();
+            r.manual = true;
+            r.status = format!("{state} · provided by VISE. Standalone Kerosene updates require a different hook layout.");
+            return r;
+        }
+    }
     if let Err(e) = managed::inventory(root, &mut r) {
         r.actions.clear();
         r.status.push_str(&format!("Blocked. {e}"))

@@ -97,6 +97,17 @@ static class StGSetup {
             } catch (FileNotFoundException) {} catch (DirectoryNotFoundException) {}
         }
     }
+    // Exact 0.9.7 members from the reviewed dev.14 Recommended payload.
+    static readonly System.Collections.Generic.Dictionary<string,string> Dev14Vise =
+        new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
+        {"vise_core.dll", "DB3E5C593E59865D51EB7619873FC8BD6BFC9089377F1534D3E2AA052B435C0E"},
+        {"xinput1_4.dll", "BD1106B3AB66C4A902D23BD49E8696B08C7A7633D85D8511D309F87137323D6D"},
+        {"ViceHook.dll", "2A8D9D238E3DA2A074D01C17E3930D58F514FB9053D596813E0A2BAE6BE58F12"},
+        {"vise-bundle.json", "65C84826092F808C124438F900E086F94C2D44979A813E2F5241DEC32A299E86"},
+        {@"plugins\vise-mnk.asi", "661A4B0B8E11AE93864DDE8E4AF5C4DAC7D16B83FB2DB393198F123B86104316"},
+        {@"plugins\vise-vfs.asi", "AC7CB4A1170B564B922FE9D0EC7A910EAFC1DB81E2D14E47EAD0B3AEBEBC8C3D"}
+    };
+
     static int Run(string mode, string root, string selection) {
         root = Path.GetFullPath(root).TrimEnd('\\');
         if (root.Length < 4 || root.Length > 165 || root.StartsWith(@"\\") || root.Substring(2).Contains(":"))
@@ -113,14 +124,14 @@ static class StGSetup {
         Safe(legacyPortable);
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.14";
+        const string owner = "StG Engine 0.1.0-dev.14.1";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
 
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
@@ -151,7 +162,21 @@ static class StGSetup {
         if (!remove && chosen.Any(group => new[]{"recording","rpc","mnk","vfs","kerosene"}.Contains(group))
             && !chosen.Contains("vise", StringComparer.Ordinal))
             throw new IOException("Select the VISE foundation for its recording, input, VFS and mod components.");
-        Func<string,bool> wants = name => remove || !groups.ContainsKey(name) || chosen.Contains(groups[name], StringComparer.Ordinal);
+        const string parkedRecorder = @"plugins\Vise_Performance_Diagnostics.asi.stg-off";
+        string activeRecorder = Path.Combine(root, @"plugins\Vise_Performance_Diagnostics.asi");
+        Safe(activeRecorder);
+        bool hasActiveRecorder = File.Exists(activeRecorder);
+        if (!remove && chosen.Contains("recording", StringComparer.Ordinal) && hasActiveRecorder &&
+            (!files.ContainsKey(parkedRecorder) || Hash(activeRecorder) != files[parkedRecorder] ||
+             File.Exists(Path.Combine(root, parkedRecorder))))
+            throw new IOException("An active recording plugin already exists. Use Custom setup without Recording to preserve your recorder.");
+        Func<string,bool> wants = name => remove || ((!groups.ContainsKey(name) ||
+            chosen.Contains(groups[name], StringComparer.Ordinal)) &&
+            !(hasActiveRecorder && StringComparer.OrdinalIgnoreCase.Equals(name, parkedRecorder)));
+        if (!remove && chosen.Contains("kerosene", StringComparer.Ordinal) &&
+            new[]{@"mods\Kerosene.asi", @"mods\Kerosene.asi.disabled", @"mods\Kerosene.asi.off"}
+                .Any(name => File.Exists(Path.Combine(root, name))))
+            throw new IOException("This installation already has standalone Kerosene. Keep it with Custom setup, with bundled Kerosene unchecked.");
         if (!remove && chosen.Contains("vise", StringComparer.Ordinal) &&
             groups.ContainsKey("ViceHook.dll") &&
             new[]{"ViceHook.dll", "ViceHook.dll.disabled", "ViceHook.dll.off"}
@@ -163,6 +188,16 @@ static class StGSetup {
         if (files.ContainsKey("stg-engine.exe") && files.ContainsKey("stg-launcher.exe")) {
             oldNames.Add("vodka.exe", "FAD5E123235F58E23FBF4950EDFEF512D8DE3126849D4660F2C4539BC6E0AE40");
             oldNames.Add("vodka-launcher.exe", "EE8321903DDD023D41E9A89428DF7D51F00F96002DD621404537D3941223758A");
+        }
+        bool migrateDev14Vise = installed == "StG Engine 0.1.0-dev.14" && upgrade
+            && chosen.Contains("vise", StringComparer.Ordinal);
+        if (migrateDev14Vise) {
+            foreach (var member in Dev14Vise.Keys.Where(name => name.StartsWith(@"plugins\"))) {
+                var path = Path.Combine(root, member);
+                Safe(path);
+                if (!wants(member) && File.Exists(path) && Hash(path) == Dev14Vise[member])
+                    throw new IOException("Include the previously installed VISE component in this upgrade, or leave VISE unchecked and update it from Mods: " + member);
+            }
         }
         if (files.ContainsKey("stg-portable.txt"))
             oldNames.Add("vodka-portable.txt", null);
@@ -263,7 +298,10 @@ static class StGSetup {
                     throw new IOException("An optional mod was disabled at " + name + ". Keep it disabled with Custom setup.");
                 if (File.Exists(dest) && files[name] != null) {
                     string current = Hash(dest);
-                    if (groups.ContainsKey(name) && !remove && current != files[name])
+                    string previous;
+                    bool reviewedMigration = migrateDev14Vise &&
+                        Dev14Vise.TryGetValue(name, out previous) && current == previous;
+                    if (groups.ContainsKey(name) && !remove && current != files[name] && !reviewedMigration)
                         throw new IOException("A different optional component already owns " + name + ". Keep it with Custom setup, or use the launcher component manager to reconcile it.");
                     if (remove && current != files[name]) continue;
                 }

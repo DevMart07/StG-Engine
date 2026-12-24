@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Package,
     [Parameter(Mandatory)][string]$FixtureRoot,
-    [string]$Previous
+    [string]$Previous,
+    [string]$PreviousRecommended
 )
 $ErrorActionPreference='Stop'
 $root=[IO.Directory]::CreateDirectory((Join-Path $FixtureRoot ('install-'+[guid]::NewGuid().ToString('N')))).FullName
@@ -46,6 +47,28 @@ if (Test-Path -LiteralPath (Join-Path $fresh 'plugins\Vise_Performance_Diagnosti
 [IO.File]::WriteAllText((Join-Path $core 'stg-launcher.exe'),'needs repair')
 Run-Setup $app $core -CoreOnly
 Verify-Payload $core -CoreOnly
+if ($components.Values -contains 'recording') {
+    foreach ($leaf in 'plugins\Vise_Performance_Diagnostics.asi.stg-off','diagnostics\tools\PresentMon-2.5.1-x64.exe') {
+        if (!(Test-Path -LiteralPath (Join-Path $fresh $leaf))) {throw "Missing recording dependency $leaf"}
+    }
+}
+if ($components.Values -contains 'kerosene') {
+    if (!(Test-Path -LiteralPath (Join-Path $fresh 'plugins\Kerosene.asi')) -or
+        !(Test-Path -LiteralPath (Join-Path $fresh 'ViceHook.dll')) -or
+        (Test-Path -LiteralPath (Join-Path $fresh 'mods\ViceHook.dll'))) {
+        throw 'Recommended installed an incomplete or duplicated Kerosene hook arrangement'
+    }
+}
+if ($PreviousRecommended) {
+    $previousFull=Join-Path $root 'Upgrade Recommended'
+    Run-Setup $PreviousRecommended $previousFull
+    $sentinelPath=Join-Path $previousFull 'vise.ini'
+    [IO.File]::WriteAllText($sentinelPath,"[vise]"+[Environment]::NewLine+"log_level = info")
+    $sentinelPin=(Get-FileHash -LiteralPath $sentinelPath).Hash
+    Run-Setup $app $previousFull
+    Verify-Payload $previousFull
+    if ((Get-FileHash -LiteralPath $sentinelPath).Hash -ne $sentinelPin){throw 'Recommended upgrade changed VISE settings'}
+}
 if ($Previous) {
     $upgrade=Join-Path $root 'Upgrade StG'
     Run-Setup $Previous $upgrade

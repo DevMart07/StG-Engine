@@ -4,6 +4,8 @@ param(
     [Parameter(Mandatory)][string]$Compiler,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{12}-[0-9]{14}$')][string]$BuildId,
     [string]$ShaderDirectory,
+    [string]$VerifiedEngine,
+    [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$VerifiedEngineSha256,
     [string]$ViseArchive,
     [string]$PresentMon,
     [string]$PresentMonNotice,
@@ -15,7 +17,7 @@ $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
-StG Engine 0.1.0-dev.14 • private development build $BuildId
+StG Engine 0.1.0-dev.14.1 • private development build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
 Includes selected VODKA 0.9.0 changes by SKUZA and contributors (e71f45ab581e2a6e4562e3dd4413ee72a29add5b), with VODKA 0.9.1 and 0.9.2 changes and replacement shaders by SKUZA and contributors (330ec3044bb28214297d22537148ecd81efd78fd).
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
@@ -24,7 +26,7 @@ No game content or graphics drivers included. See optional component notices for
 Do not redistribute this preview without matching source and a complete rights review.
 "@
 $files=[ordered]@{
-    'stg-engine.exe'="$runtime\vodka.exe"
+    'stg-engine.exe'=if ($VerifiedEngine) { $VerifiedEngine } else { "$runtime\vodka.exe" }
     'stg-launcher.exe'="$Build\launcher\release\larp-launcher.exe"
     'LICENSE'="$root\LICENSE"
     'licenses\libdeflate-COPYING.txt'="$root\third-party\libdeflate-1.27\COPYING"
@@ -35,6 +37,11 @@ $files=[ordered]@{
     'licenses\D3D12MA-NOTICES.txt'="$root\crates\larp-gpu\d3d12ma\NOTICES.txt"
     'licenses\NIS-LICENSE.txt'="$root\crates\larp-gpu\src\nis\LICENSE.txt"
     'licenses\VI-Ultrawide-CREDITS.txt'="$root\crates\larp-ultrawide\CREDITS.txt"
+}
+if ($VerifiedEngine -or $VerifiedEngineSha256) {
+    if (!$VerifiedEngine -or !$VerifiedEngineSha256 -or (Get-FileHash -LiteralPath $VerifiedEngine).Hash -ine $VerifiedEngineSha256) {
+        throw 'Reusing an engine requires the exact reviewed SHA-256.'
+    }
 }
 foreach($name in 'stg-engine.exe','stg-launcher.exe'){
     $bytes=[IO.File]::ReadAllBytes($files[$name])
