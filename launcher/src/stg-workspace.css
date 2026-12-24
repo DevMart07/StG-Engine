@@ -226,7 +226,7 @@
   background: linear-gradient(var(--control-hover),var(--control-hover)) padding-box,var(--control-fill) padding-box,var(--control-edge) border-box;
   color: var(--fg);
 }
-.app-frame .actionbar .launch-group :is(#topbar-launch,#launch-more) {color:var(--fg);text-shadow:0 1px 2px #0004}
+.app-frame .actionbar .launch-group :is(#topbar-launch,#launch-more) {color:#f5f2ee;text-shadow:0 1px 2px #0004}
 .app-frame :is(.switch input:checked + .switch-track,.toggle[aria-checked=true],.stg-tools [aria-checked=true] i) {
   border:1px solid transparent;
   background:var(--control-fill) padding-box,var(--control-edge) border-box;

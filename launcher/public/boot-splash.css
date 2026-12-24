@@ -32,7 +32,7 @@ html, body {
 .boot-splash-word {
   font: 800 24px/1 system-ui, sans-serif;
   letter-spacing: 0.28em;
-  color: var(--fg, #f5f2ee);
+  color: #f5f2ee;
 }
 
 @media (prefers-reduced-motion: no-preference) {
