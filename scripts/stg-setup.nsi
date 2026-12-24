@@ -25,6 +25,7 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_HEADER_TEXT "Review installation"
 !define MUI_COMPONENTSPAGE_TEXT_TOP "Choose Recommended or Custom. VISE is required for its optional mods and recording. Recording stays off until you enable it. Microsoft runtimes are installed if missing."
+!define MUI_COMPONENTSPAGE_NODESC
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\stg-launcher.exe"
