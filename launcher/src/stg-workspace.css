@@ -212,12 +212,16 @@
   --control-hover: color-mix(in srgb, var(--surface) 80%, var(--accent));
 }
 .app-frame :is(.nav .slab,.launch-group,.seg-btn[aria-checked=true],.stg-workers button[aria-pressed=true],.looks .look[aria-checked=true]),
+.app-frame #row-console .seg-btn[aria-checked=true],
+.app-frame .looks button.look[aria-checked=true]:enabled,
 .app-frame :is(.btn.primary,.btn.sm.primary):enabled,
 :is(.stg-downloads,.stg-library,.save-confirm) .btn.primary:enabled {
   border: 1px solid transparent;
   background: linear-gradient(var(--control-tint),var(--control-tint)) padding-box,var(--control-edge) border-box;
   color: var(--fg);
 }
+.app-frame #row-console .seg-btn[aria-checked=true]:hover:enabled,
+.app-frame .looks button.look[aria-checked=true]:hover:enabled,
 .app-frame :is(.btn.primary,.seg-btn[aria-checked=true],.stg-workers [aria-pressed=true],.looks .look[aria-checked=true]):hover:enabled {
   background: linear-gradient(var(--control-hover),var(--control-hover)) padding-box,var(--control-edge) border-box;
   color: var(--fg);
