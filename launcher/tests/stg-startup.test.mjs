@@ -8,7 +8,7 @@ const src=stripTypeScriptTypes(readFileSync(new URL('../src/startup-updates.ts',
   .replace(/^import .*$/gm,'').replace(/^export /gm,''))
 const current={id:'kerosene',manual:false,actions:['update'],latest:'0.14.5-alpha',update_version:'0.14.5-alpha'}
 const candidate={id:'engine',sha256:'digest',version:'future'}
-function fixture({saved={},rows=[current],busy=false,feed=false,approve=false}={}){
+function fixture({saved={},rows=[current],busy=false,feed=false,approve=false,onInvoke}={}){
  const calls=[]
  const timers=[]
  const state={process:{active:busy}}
@@ -19,6 +19,8 @@ function fixture({saved={},rows=[current],busy=false,feed=false,approve=false}={
    window:{dispatchEvent(){},confirm(){return approve},setTimeout(fn,ms){timers.push({fn,ms});return timers.length}},document:{querySelector(){return null}},
    async invoke(name,args){
     calls.push([name,args])
+    const overridden=onInvoke?.(name,args,state)
+    if(overridden!==undefined)return overridden
     if(name==='provider_check')return rows
     if(name==='catalog_check'){
       if(!feed)throw Error('No authorised StG feed configured for this channel.')
@@ -67,7 +69,7 @@ test('official VISE foundation updates use the existing automatic update prefere
 })
 test('verified engine handoff needs confirmation and cannot loop after interrupted setup',async()=>{
  const saved={}
- for(const approve of [false,true,true]){
+ for(const approve of [true,true]){
    const {run,calls}=fixture({feed:true,rows:[],saved,approve})
    const pending=!!saved['stg.handoff.development']
    await run()
@@ -91,4 +93,48 @@ test('automatic discovery uses one timer and waits until gameplay ends',async()=
  await tick.fn()
  assert.equal(calls.filter(([n])=>n==='catalog_check').length,2)
  assert.equal(timers.length,1)
+})
+
+
+test('declining a digest suppresses automatic prompts and fetches on the next launch', async()=>{
+ const saved={}
+ const first=fixture({feed:true,rows:[],saved})
+ await first.run()
+ assert.equal(saved['stg.declined.development'],candidate.sha256)
+ const second=fixture({feed:true,rows:[],saved,approve:true})
+ await second.run()
+ assert.equal(second.calls.some(([n])=>n==='catalog_fetch'||n==='catalog_apply'),false)
+})
+
+test('paused transfer resumes the same candidates without online discovery or replaying completed providers', async()=>{
+ let attempts=0
+ const vise={id:'vise',installed:'0.9.7',manual:false,actions:['update'],latest:'0.9.10',update_version:'0.9.10'}
+ const fixtureRun=fixture({rows:[vise,current],onInvoke(name,args,state){
+   if(name==='provider_apply'&&args.id==='kerosene'&&++attempts===1){
+     state.process.active=true
+     return Promise.reject(Error('Update paused for gameplay. Resume when the game closes.'))
+   }
+ }})
+ const {calls,run,resume,state}=fixtureRun
+ await run()
+ state.process.active=false
+ await resume()
+ assert.deepEqual(calls.filter(([n])=>n==='provider_apply').map(([,p])=>p.id),['vise','kerosene','kerosene'])
+ assert.equal(calls.filter(([name,args])=>name==='provider_check'&&args.online).length,1)
+})
+
+test('a catalog transfer paused in gameplay retains its candidate and manual confirmation', async()=>{
+ let fetches=0
+ const {calls,run,resume,state}=fixture({feed:true,rows:[],approve:true,onInvoke(name,args,state){
+   if(name==='catalog_fetch'&&++fetches===1){
+     state.process.active=true
+     return Promise.reject(Error('Paused · resume when ready'))
+   }
+ }})
+ await run()
+ state.process.active=false
+ await resume()
+ assert.equal(fetches,2)
+ assert.equal(calls.filter(([n])=>n==='catalog_check').length,1)
+ assert.equal(calls.filter(([n])=>n==='catalog_apply').length,1)
 })

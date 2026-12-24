@@ -105,7 +105,7 @@ export function downloads(manage=false){
  }
  async function installProvider(p:Provider,action:string){
    ensureIdle()
-   const version=action==='update'?providerUpdate(p):p.latest
+   const version=action==='update'?providerUpdate(p):action==='repair'&&p.id==='vise'?p.installed:p.latest
    if(!p.actions.includes(action)||(action==='update'&&!version)) throw Error('Check compatibility again.')
    const progress=new Channel<string>()
    progress.onmessage=m=>{
@@ -208,7 +208,7 @@ export function downloads(manage=false){
      }else if(op==='provider'){
        const p=providers[Number(button?.dataset.index)]
        const action=button!.dataset.action!
-       const target=action==='update'?providerUpdate(p):p.latest
+       const target=action==='update'?providerUpdate(p):action==='repair'&&p.id==='vise'?p.installed:p.latest
        if(!window.confirm(action.toUpperCase()+' · '+modTitle(p.id)+' '+target+'?'+(p.manual?' This adopts a manual installation. StG will back up the affected originals for restoration on removal.':'')+' Review the release and close the game before proceeding.'))return
        try{
          say(await installProvider(p,action))

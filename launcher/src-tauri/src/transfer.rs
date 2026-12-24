@@ -18,6 +18,23 @@ pub(crate) struct Package<'a> {
     pub sha256: &'a str,
 }
 
+#[derive(Clone, Copy)]
+enum Source {
+    Catalog,
+    Github,
+}
+
+fn github_release_host(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && matches!(
+            url.host_str(),
+            Some("github.com" | "release-assets.githubusercontent.com" | "objects.githubusercontent.com")
+        )
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Action {
     Continue,
@@ -69,6 +86,25 @@ impl Package<'_> {
         &self,
         dir: &Path,
         control: impl Fn() -> Action,
+        report: impl FnMut(Progress) -> Result<()>,
+    ) -> Result<Outcome> {
+        self.fetch_from(dir, Source::Catalog, control, report)
+    }
+
+    pub(crate) fn fetch_github(
+        &self,
+        dir: &Path,
+        control: impl Fn() -> Action,
+        report: impl FnMut(Progress) -> Result<()>,
+    ) -> Result<Outcome> {
+        self.fetch_from(dir, Source::Github, control, report)
+    }
+
+    fn fetch_from(
+        &self,
+        dir: &Path,
+        source: Source,
+        control: impl Fn() -> Action,
         mut report: impl FnMut(Progress) -> Result<()>,
     ) -> Result<Outcome> {
         ensure!(
@@ -78,8 +114,11 @@ impl Package<'_> {
             "Invalid trusted package metadata"
         );
         let url = Url::parse(self.url)?;
-        let mut allowed = url.scheme() == "https";
-        if cfg!(test) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
+        let mut allowed = match source {
+            Source::Catalog => url.scheme() == "https",
+            Source::Github => github_release_host(&url) && url.host_str() == Some("github.com"),
+        };
+        if cfg!(test) && matches!(source, Source::Catalog) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
             allowed = true
         }
         ensure!(
@@ -143,25 +182,65 @@ impl Package<'_> {
             }
         }
         if received < self.size {
+            let redirects = match source {
+                Source::Catalog => reqwest::redirect::Policy::none(),
+                Source::Github => reqwest::redirect::Policy::custom(|attempt| {
+                    if attempt.previous().len() < 5 && github_release_host(attempt.url()) {
+                        attempt.follow()
+                    } else {
+                        attempt.stop()
+                    }
+                }),
+            };
             let client = Client::builder()
+                .user_agent("StG-Engine-package-transfer")
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(120))
-                .redirect(reqwest::redirect::Policy::none())
+                .redirect(redirects)
                 .build()?;
             let start = Instant::now();
             let original = received;
-            while received < self.size {
+            let mut retries = 0;
+            macro_rules! backoff {
+                () => {{
+                    if retries >= 2 {
+                        file.sync_data()?;
+                        bail!("Transfer interrupted after retries. Resume when connected.");
+                    }
+                    retries += 1;
+                    for _ in 0..(5 << retries) {
+                        checkpoint!();
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }};
+            }
+            'download: while received < self.size {
                 checkpoint!();
                 // Bound each response and require byte ranges for reliable restart.
                 let end = (received + 8 * 1024 * 1024).min(self.size) - 1;
-                let mut response = client
+                let request = client
                     .get(url.clone())
                     .header(header::RANGE, format!("bytes={received}-{end}"))
                     .header(header::ACCEPT_ENCODING, "identity")
-                    .send()
-                    .map_err(|e| e.without_url())?;
-                let full =
-                    received == 0 && end + 1 == self.size && response.status() == StatusCode::OK;
+                    .send();
+                let mut response = match request {
+                    Err(error) if error.is_connect() || error.is_timeout() => {
+                        backoff!();
+                        continue;
+                    }
+                    Err(error) => return Err(error.without_url().into()),
+                    Ok(response) if matches!(response.status().as_u16(), 408 | 500 | 502 | 503 | 504)
+                        && !response.headers().contains_key(header::RETRY_AFTER) =>
+                    {
+                        backoff!();
+                        continue;
+                    }
+                    Ok(response) => response,
+                };
+                let full = received == 0
+                    && (matches!(source, Source::Github) || end + 1 == self.size)
+                    && response.status() == StatusCode::OK;
+                let end = if full { self.size - 1 } else { end };
                 ensure!(
                     full || (response.status() == StatusCode::PARTIAL_CONTENT
                         && response
@@ -177,11 +256,14 @@ impl Package<'_> {
                 );
                 while received <= end {
                     checkpoint!();
-                    let n = response.read(&mut buf)?;
-                    ensure!(
-                        n > 0 && n as u64 <= end + 1 - received,
-                        "Interrupted or oversized response"
-                    );
+                    let n = match response.read(&mut buf) {
+                        Ok(0) | Err(_) => {
+                            backoff!();
+                            continue 'download;
+                        }
+                        Ok(n) => n,
+                    };
+                    ensure!(n as u64 <= end + 1 - received, "Oversized response");
                     file.write_all(&buf[..n])?;
                     sha.update(&buf[..n]);
                     received += n as u64;
@@ -244,6 +326,61 @@ mod tests {
             socket.write_all(&data[offset..]).unwrap();
         });
         format!("http://{addr}/fixture")
+    }
+    #[test]
+    fn github_redirects_are_limited_to_official_https_assets() {
+        for url in [
+            "https://github.com/owner/repo/releases/download/v1/archive.zip",
+            "https://release-assets.githubusercontent.com/asset?temporary=credential",
+            "https://objects.githubusercontent.com/asset",
+        ] {
+            assert!(github_release_host(&Url::parse(url).unwrap()));
+        }
+        for url in [
+            "http://github.com/asset", "https://github.com:444/asset",
+            "https://user@github.com/asset", "https://github.com.invalid/asset",
+            "https://raw.githubusercontent.com/asset",
+        ] {
+            assert!(!github_release_host(&Url::parse(url).unwrap()));
+        }
+    }
+
+    #[test]
+    fn transient_http_failure_retries_without_losing_the_existing_partial() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let data = b"abcdefgh";
+        let digest = format!("{:x}", Sha256::digest(data));
+        let part = root.join(format!("{digest}.part"));
+        fs::write(&part, b"abc")?;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let peer = std::thread::spawn(move || {
+            for transient in [true, false] {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let request = BufReader::new(&socket)
+                    .lines()
+                    .map(|line| line.unwrap())
+                    .take_while(|line| !line.is_empty())
+                    .collect::<Vec<_>>();
+                assert!(request.iter().any(|l| l.eq_ignore_ascii_case("range: bytes=3-7")));
+                if transient {
+                    socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                } else {
+                    socket.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-7/8\r\nContent-Length: 5\r\nConnection: close\r\n\r\ndefgh").unwrap();
+                }
+            }
+        });
+        let url = format!("http://{addr}/fixture");
+        let pkg = Package { url: &url, size: 8, sha256: &digest };
+        let Outcome::Verified(path) = pkg.fetch(root, || Action::Continue, |_| Ok(()))? else {
+            bail!("Transfer did not resume");
+        };
+        peer.join().unwrap();
+        assert_eq!(fs::read(path)?, data);
+        assert!(!part.exists());
+        Ok(())
     }
     #[test]
     fn transfer_resume_rehash_and_reject() -> Result<()> {

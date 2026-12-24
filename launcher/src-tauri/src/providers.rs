@@ -1,5 +1,8 @@
 //! Official release discovery and digest-verified component transactions.
-use crate::{Config, Launcher, Reply, mods};
+use crate::{
+    Config, Launcher, Reply, mods,
+    transfer::{Action, Outcome, Package},
+};
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -69,68 +72,63 @@ fn channel(v: &Version) -> &'static str {
         _ => "other",
     }
 }
-fn get(url: &str, size: u64, progress: Option<&Channel<String>>, launcher: Option<&Launcher>) -> Result<Vec<u8>> {
+fn get(url: &str, size: u64) -> Result<Vec<u8>> {
     let client = reqwest::blocking::Client::builder()
         .user_agent("StG-Engine-component-check")
         .https_only(true)
         .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(if progress.is_some() {
-            90
-        } else {
-            16
-        }))
-        .redirect(reqwest::redirect::Policy::custom(|a| {
-            if a.previous().len() < 5
-                && a.url().scheme() == "https"
-                && a.url().port_or_known_default() == Some(443)
-                && matches!(
-                    a.url().host_str(),
-                    Some(
-                        "github.com"
-                            | "release-assets.githubusercontent.com"
-                            | "objects.githubusercontent.com"
-                            | "api.github.com"
-                    )
-                )
-            {
-                a.follow()
-            } else {
-                a.stop()
-            }
-        }))
+        .timeout(Duration::from_secs(16))
+        .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let mut response = client.get(url).send().map_err(|e| e.without_url())?;
+    let response = client.get(url).send().map_err(|e| e.without_url())?;
     ensure!(
         response.status().is_success(),
         "GitHub returned {}. Check network, access or rate limit before retrying.",
         response.status()
     );
     let mut bytes = Vec::new();
-    let mut buf = [0u8; 65536];
-    let mut prev = 0;
-    loop {
-        if progress.is_some() {
-            ensure!(!launcher.is_some_and(|s| s.runner.busy()), "Transfer stopped for gameplay. Retry after closing the game.");
-            cancelled()?
-        }
-        let n = response.read(&mut buf).context("Interrupted download")?;
-        if n == 0 {
-            break;
-        }
-        ensure!(
-            bytes.len() + n <= size as usize,
-            "Package exceeds size limit"
-        );
-        bytes.extend_from_slice(&buf[..n]);
-        let percent = bytes.len() as u64 * 100 / size;
-        if percent >= prev + 3 {
-            prev = percent;
-            if let Some(ch) = progress {
-                let _ = ch.send(format!("Downloading {percent}%"));
-            }
-        }
-    }
+    response.take(size + 1).read_to_end(&mut bytes).context("Interrupted release check")?;
+    ensure!(bytes.len() as u64 <= size, "Release metadata exceeds size limit");
     Ok(bytes)
+}
+
+fn download(root: &Path, package: Package<'_>, progress: &Channel<String>, state: &Launcher) -> Result<Vec<u8>> {
+    let dir = root.join("StG Downloads");
+    mods::create_dir(&dir)?;
+    match package.fetch_github(
+        &dir,
+        || {
+            if CANCEL.load(Ordering::Acquire) {
+                Action::Cancel
+            } else if state.runner.busy() {
+                Action::Pause
+            } else {
+                Action::Continue
+            }
+        },
+        |p| {
+            let text = if p.verifying {
+                "Checking cached download".into()
+            } else {
+                format!("Downloading {}%", p.received * 100 / package.size)
+            };
+            // A closed window should not invalidate the verified file.
+            let _ = progress.send(text);
+            Ok(())
+        },
+    )? {
+        Outcome::Verified(path) => {
+            // Validate what the installer opens, even if a local process changed the cache after fetch.
+            let mut bytes = Vec::new();
+            File::open(path)?.take(package.size + 1).read_to_end(&mut bytes)?;
+            ensure!(bytes.len() as u64 == package.size
+                && format!("{:x}", Sha256::digest(&bytes)).eq_ignore_ascii_case(package.sha256),
+                "Verified archive changed before staging");
+            Ok(bytes)
+        }
+        Outcome::Paused => bail!("Update paused for gameplay. Resume when the game closes."),
+        Outcome::Cancelled => bail!("Download cancelled"),
+    }
 }
 fn find_release(releases: Vec<Release>, repo: &str, wanted: Option<&str>) -> Result<(Version, Release)> {
     releases
@@ -156,8 +154,6 @@ fn discover(repo: &str, wanted: Option<&str>) -> Result<(Version, String)> {
     let bytes = get(
         &format!("https://api.github.com/repos/{repo}/releases{separator}{resource}"),
         4 << 20,
-        None,
-        None,
     )?;
     let releases = if wanted.is_some() {
         vec![serde_json::from_slice(&bytes)?]
@@ -208,7 +204,7 @@ struct OfficialVise {
 fn official_vise(tag: &str) -> Result<OfficialVise> {
     let v = version(tag).context("Invalid VISE release version")?;
     ensure!(v.pre.is_empty() && v.build.is_empty() && v.to_string() == tag, "Expected a stable official VISE version");
-    let bytes = get(&format!("https://api.github.com/repos/{V}/releases/tags/v{v}"), 4 << 20, None, None)?;
+    let bytes = get(&format!("https://api.github.com/repos/{V}/releases/tags/v{v}"), 4 << 20)?;
     let (_, release) = find_release(vec![serde_json::from_slice(&bytes)?], V, Some(tag))?;
     let stem = format!("VISE-Runner-Bundle-{v}-windows-x64");
     let name = format!("{stem}.zip");
@@ -279,6 +275,7 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
                 Ok(installed) => {
                     r.installed = installed;
                     r.status.push_str("Official VISE runner. Custom plugins are managed separately. ");
+                    r.actions.push("repair".into());
                     if version(&r.latest) > version(&r.installed) {
                         match official_vise(&r.latest) {
                             Ok(_) => {
@@ -290,7 +287,22 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
                         }
                     }
                 }
-                Err(error) => r.status.push_str(&format!("Update blocked. {error}")),
+                Err(error) => {
+                    r.status.push_str(&format!("Update blocked. {error}"));
+                    if let Ok(installed) = vise::repair_ready(root) {
+                        r.installed = installed;
+                        r.actions.push("repair".into());
+                        r.status.push_str(" Repair can restore the missing foundation files.");
+                    } else if vise::fresh_ready(root).is_ok() && !r.latest.is_empty() {
+                        match official_vise(&r.latest) {
+                            Ok(_) => {
+                                r.actions.push("install".into());
+                                r.status = "Verified official VISE foundation available. Optional plugins are separate.".into();
+                            }
+                            Err(error) => r.status = format!("Installation blocked. {error}"),
+                        }
+                    }
+                }
             }
             return r;
         }
@@ -421,25 +433,47 @@ fn apply(
     let root = root()?;
     let state = app.state::<Launcher>();
     if id == "vise" {
-        ensure!(matches!(action.as_str(), "update" | "auto_update"), "Unsupported VISE action");
-        if version != vise::VERSION {
+        ensure!(matches!(action.as_str(), "update" | "auto_update" | "repair" | "install"), "Unsupported VISE action");
+        let repair = action == "repair";
+        let fresh = action == "install";
+        let legacy = version == vise::VERSION && mods::matches_pin(&root.join("vise_core.dll"), mods::CORE);
+        if !legacy || repair || fresh {
             ensure!(!state.runner.busy(), "Stop gameplay before updating");
             let _ = progress.send("Checking official VISE asset and local ownership".into());
             let release = official_vise(&version)?;
-            let installed = vise::modern_ready(&root)?;
-            ensure!(self::version(&version) > self::version(&installed), "No newer verified VISE release");
+            if fresh {
+                vise::fresh_ready(&root)?;
+            } else {
+                let installed = if repair { vise::repair_ready(&root)? } else { vise::modern_ready(&root)? };
+                ensure!(if repair { version == installed } else { self::version(&version) > self::version(&installed) },
+                    "VISE release does not match the requested operation");
+            }
             cancelled()?;
-            let bytes = get(&format!("https://github.com/{V}/releases/download/v{version}/{}.zip", release.stem),
-                release.size, Some(&progress), Some(&state))?;
+            let bytes = download(&root, Package {
+                url: &format!("https://github.com/{V}/releases/download/v{version}/{}.zip", release.stem),
+                size: release.size,
+                sha256: &release.digest,
+            }, &progress, &state)?;
             let _ = progress.send("Verifying official VISE archive and staging files".into());
-            let (expected, entries) = vise::modern_plan(&root, &release, bytes)?;
+            if fresh {
+                let entries = vise::fresh_plan(&root, &release, bytes)?;
+                cancelled()?;
+                let _guard = crate::updater::begin_file_transaction()?;
+                let _installation = crate::instance::lock_install(&root)?;
+                return crate::change_mod(&state, || {
+                    let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
+                    ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
+                    vise::fresh_install(&root, &release, entries)
+                }).map_err(anyhow::Error::msg);
+            }
+            let (expected, entries) = vise::modern_plan(&root, &release, bytes, repair)?;
             cancelled()?;
             let _guard = crate::updater::begin_file_transaction()?;
             let _installation = crate::instance::lock_install(&root)?;
             return crate::change_mod(&state, || {
                 let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
                 ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
-                vise::modern_install(&root, &release, expected, entries)
+                vise::modern_install(&root, &release, expected, entries, repair)
             }).map_err(anyhow::Error::msg);
         }
         ensure!(action == "update", "Legacy VISE migration needs your approval");
@@ -453,8 +487,11 @@ fn apply(
         } else {
             let _ = progress.send("Checking official VISE release".into());
             discover(V, Some(vise::VERSION))?;
-            get(&format!("https://github.com/{V}/releases/download/v{version}/{}.zip", vise::NAME),
-                vise::SIZE, Some(&progress), Some(&state))?
+            download(&root, Package {
+                url: &format!("https://github.com/{V}/releases/download/v{version}/{}.zip", vise::NAME),
+                size: vise::SIZE,
+                sha256: vise::ARCHIVE,
+            }, &progress, &state)?
         };
         let _ = progress.send("Verifying VISE archive and staging files".into());
         let entries = vise::package(bytes)?;
@@ -478,10 +515,11 @@ fn apply(
         ensure!(discover(K, None)?.0.to_string() == CURRENT, "Release changed. Refresh first.");
         cancelled()?;
         ensure!(!state.runner.busy(), "Retry after closing the game");
-        let bytes = get(
-            &format!("https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip"),
-            SIZE, Some(&progress), Some(&state),
-        )?;
+        let bytes = download(&root, Package {
+            url: &format!("https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip"),
+            size: SIZE,
+            sha256: ARCHIVE,
+        }, &progress, &state)?;
         let _ = progress.send("Verifying archive and staging files".into());
         Some(package(bytes)?)
     } else { None };
@@ -620,14 +658,13 @@ mod tests {
         let path = PathBuf::from(std::env::var_os("STG_TEST_KEROSENE").unwrap());
         let mut z = package(if std::env::var_os("STG_TEST_LIVE_KEROSENE").is_some() {
             ensure!(discover(K, None)?.0.to_string() == CURRENT, "New release");
-            get(
-                &format!(
-                    "https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip"
-                ),
-                SIZE,
-                None,
-                None,
-            )?
+            let dir = tempfile::tempdir()?;
+            let url = format!("https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip");
+            let pkg = Package { url: &url, size: SIZE, sha256: ARCHIVE };
+            let Outcome::Verified(path) = pkg.fetch_github(dir.path(), || Action::Continue, |_| Ok(()))? else {
+                bail!("Live transfer did not complete");
+            };
+            fs::read(path)?
         } else {
             fs::read(&path)?
         })?;

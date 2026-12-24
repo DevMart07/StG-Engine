@@ -46,17 +46,6 @@ pub(super) fn ready(root: &Path) -> Result<()> {
     for manifest in [".vise-manage-manifest.json", ".vise-stage-manifest.json"] {
         ensure!(mods::metadata(&root.join(manifest))?.is_none(), "Use the original installation manager for {manifest}");
     }
-    let active = root.join("plugins").join(RECORDER);
-    let parked = active.with_extension("asi.stg-off");
-    let recorder = [mods::metadata(&active)?.is_some(), mods::metadata(&parked)?.is_some()];
-    let candidate = root.join(".stg-vise-097-recorder.asi");
-    if recorder.contains(&true) || mods::metadata(&candidate)?.is_some() {
-        ensure!(recorder.iter().filter(|present| **present).count() == 1
-            && mods::matches_pin(if recorder[0] { &active } else { &parked }, OLD_RECORDER),
-            "The existing Performance Recording plugin is unrecognised or duplicated");
-        ensure!(mods::matches_pin(&candidate, NEW_RECORDER),
-            "The reviewed VISE 0.9.7 replacement for Performance Recording is missing or changed");
-    }
     Ok(())
 }
 
@@ -78,13 +67,15 @@ pub(super) fn package(bytes: Vec<u8>) -> Result<Vec<(PathBuf, Vec<u8>)>> {
 pub(super) fn install(root: &Path, mut entries: Vec<(PathBuf, Vec<u8>)>) -> Result<String> {
     ready(root)?;
     let candidate = root.join(".stg-vise-097-recorder.asi");
-    if mods::metadata(&candidate)?.is_some() {
-        ensure!(mods::matches_pin(&candidate, NEW_RECORDER), "Unexpected VISE 0.9.7 recorder");
+    // Optional recorder qualification is independent of the VISE transaction.
+    // Replace only the explicitly reviewed legacy binary with its reviewed successor.
+    if mods::matches_pin(&candidate, NEW_RECORDER) {
         let active = root.join("plugins").join(RECORDER);
         let parked = active.with_extension("asi.stg-off");
         let existing: Vec<_> = [&active, &parked].into_iter().filter(|p| p.exists()).collect();
-        ensure!(existing.len() == 1 && mods::matches_pin(existing[0], OLD_RECORDER), "Unexpected installed recorder");
-        entries.push((existing[0].strip_prefix(root)?.to_owned(), fs::read(&candidate)?));
+        if existing.len() == 1 && mods::matches_pin(existing[0], OLD_RECORDER) {
+            entries.push((existing[0].strip_prefix(root)?.to_owned(), fs::read(&candidate)?));
+        }
     }
     let backup = crate::updater::replace_components(root, &entries, || {
         for (name, bytes) in &entries {
@@ -94,7 +85,7 @@ pub(super) fn install(root: &Path, mut entries: Vec<(PathBuf, Vec<u8>)>) -> Resu
         mods::proxy(root)?;
         Ok(())
     })?;
-    Ok(format!("VISE {VERSION} installed. Rollback files: {}", backup.display()))
+    Ok(format!("VISE {VERSION} installed. Check optional recorder compatibility separately. Rollback files: {}", backup.display()))
 }
 
 use std::collections::{BTreeMap, HashSet};
@@ -117,8 +108,6 @@ struct Ownership {
     files: BTreeMap<String, String>,
 }
 
-type VersionString = String;
-
 #[derive(Deserialize)]
 struct BundleManifest {
     schema: String,
@@ -139,6 +128,7 @@ fn tracked(path: &str) -> bool {
 fn pinned_097() -> Ownership {
     let files = BTreeMap::from([
         (CORE_PATH, CORE), (PROXY_PATH, PROXY),
+        (BUNDLED_HOOK, "2A8D9D238E3DA2A074D01C17E3930D58F514FB9053D596813E0A2BAE6BE58F12"),
         (MANIFEST, "65C84826092F808C124438F900E086F94C2D44979A813E2F5241DEC32A299E86"),
         (BUNDLED_PLUGINS[0], "3A6394D09DC5DEB65711822CD38F249E146C47879B82D689959B73EEE5506F6E"),
         (BUNDLED_PLUGINS[2], "661A4B0B8E11AE93864DDE8E4AF5C4DAC7D16B83FB2DB393198F123B86104316"),
@@ -183,10 +173,15 @@ fn member_location(root: &Path, name: &str) -> Result<Option<PathBuf>> {
     Ok(found)
 }
 
-fn installed_members(root: &Path, record: &Ownership) -> Result<BTreeMap<String, PathBuf>> {
+fn installed_members(root: &Path, record: &Ownership, repair: bool) -> Result<BTreeMap<String, PathBuf>> {
     ensure!(mods::vise_config(root)?.plugins == root.join("plugins"), "Use the default VISE plugins folder for managed updates");
     for folder in ["plugins", "profiles"] {
         mods::check_dir(&root.join(folder))?;
+    }
+    mods::check_dir(&root.join("mods"))?;
+    if mods::metadata(&root.join(BUNDLED_HOOK))?.is_some() {
+        ensure!(mods::metadata(&root.join("mods/ViceHook.dll"))?.is_none(),
+            "Resolve the duplicate bundled and standalone ViceHook before updating");
     }
     let mut found = BTreeMap::new();
     for name in [CORE_PATH, PROXY_PATH, MANIFEST, BUNDLED_HOOK].into_iter().chain(PROFILES).chain(BUNDLED_PLUGINS) {
@@ -196,21 +191,72 @@ fn installed_members(root: &Path, record: &Ownership) -> Result<BTreeMap<String,
             ensure!(mods::matches_pin(&root.join(&path), hash), "Changed VISE file {name}. Restore the managed original or use the existing installer.");
             found.insert(name.into(), path);
         } else {
-            ensure!(![CORE_PATH, PROXY_PATH, MANIFEST].contains(&name), "Missing VISE foundation file {name}");
+            if repair && [CORE_PATH, MANIFEST].contains(&name) {
+                // In recovery a verified proxy still establishes the installation
+                // and its enabled/parked state. Never recreate an absent optional plugin.
+                found.insert(name.into(), PathBuf::from(name));
+            } else {
+                ensure!(![CORE_PATH, PROXY_PATH, MANIFEST].contains(&name), "Missing VISE foundation file {name}");
+            }
         }
     }
     Ok(found)
 }
 
 pub(super) fn modern_ready(root: &Path) -> Result<String> {
+    readiness(root, false)
+}
+
+pub(super) fn repair_ready(root: &Path) -> Result<String> {
+    readiness(root, true)
+}
+
+fn readiness(root: &Path, repair: bool) -> Result<String> {
     for name in [".stg-vise-pending", ".vise-install-manifest.json", ".vise-manage-manifest.json", ".vise-stage-manifest.json"] {
         ensure!(mods::metadata(&root.join(name))?.is_none(), "Resolve {name} with its owning installer before updating");
     }
     let record = ownership(root)?;
-    installed_members(root, &record)?;
+    installed_members(root, &record, repair)?;
     Ok(record.version)
 }
 
+pub(super) fn fresh_ready(root: &Path) -> Result<()> {
+    ensure!(mods::vise_config(root)?.plugins == root.join("plugins"), "Use the default VISE plugins folder for installation");
+    for folder in ["plugins", "profiles", "mods"] {
+        mods::check_dir(&root.join(folder))?;
+    }
+    for name in [
+        CORE_PATH, PROXY_PATH, MANIFEST, BUNDLED_HOOK, OWNERSHIP,
+        "xinput1_4.dll.off", "xinput1_4.dll.disabled", "mods/ViceHook.dll", "mods/ViceHook.dll.disabled",
+        ".stg-vise-pending", ".vise-install-manifest.json", ".vise-manage-manifest.json", ".vise-stage-manifest.json",
+    ].into_iter().chain(PROFILES) {
+        ensure!(mods::metadata(&root.join(name))?.is_none(), "Resolve existing {name} with its owning installer");
+    }
+    for name in BUNDLED_PLUGINS {
+        ensure!(member_location(root, name)?.is_none(), "Existing VISE plugin {name} has no managed foundation");
+    }
+    Ok(())
+}
+
+pub(super) fn fresh_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>) -> Result<Vec<(PathBuf, Vec<u8>)>> {
+    fresh_ready(root)?;
+    let members = [CORE_PATH, PROXY_PATH, MANIFEST, BUNDLED_HOOK].into_iter().chain(PROFILES)
+        .map(|name| (name.into(), PathBuf::from(name)))
+        .collect();
+    modern_package(bytes, release, &members)
+}
+
+pub(super) fn fresh_install(root: &Path, release: &OfficialVise, entries: Vec<(PathBuf, Vec<u8>)>) -> Result<String> {
+    fresh_ready(root)?;
+    let backup = crate::updater::replace_components(root, &entries, || {
+        mods::proxy(root)?;
+        let record = ownership(root)?;
+        installed_members(root, &record, false)?;
+        ensure!(record.version == release.version, "Unexpected installed VISE version");
+        Ok(())
+    })?;
+    Ok(format!("VISE {} installed. Optional plugins remain separate. Transaction files: {}", release.version, backup.display()))
+}
 fn package_member(zip: &mut zip::ZipArchive<Cursor<Vec<u8>>>, path: &str, limit: u64) -> Result<Vec<u8>> {
     let mut file = zip.by_name(path)?;
     ensure!(file.is_file() && file.size() <= limit, "Unexpected VISE member size or type: {path}");
@@ -275,17 +321,28 @@ fn modern_package(bytes: Vec<u8>, release: &OfficialVise, members: &BTreeMap<Str
     Ok(entries)
 }
 
-pub(super) fn modern_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>) -> Result<(BTreeMap<String, PathBuf>, Vec<(PathBuf, Vec<u8>)>)> {
-    let installed = modern_ready(root)?;
-    ensure!(version(&release.version) > version(&installed), "No newer verified VISE release");
-    let expected = installed_members(root, &ownership(root)?)?;
+pub(super) fn modern_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>, repair: bool) -> Result<(BTreeMap<String, PathBuf>, Vec<(PathBuf, Vec<u8>)>)> {
+    let installed = readiness(root, repair)?;
+    if repair {
+        ensure!(release.version == installed, "Repair requires the installed VISE version");
+    } else {
+        ensure!(version(&release.version) > version(&installed), "No newer verified VISE release");
+    }
+    let record = ownership(root)?;
+    let expected = installed_members(root, &record, repair)?;
     let entries = modern_package(bytes, release, &expected)?;
+    if repair {
+        let repaired: Ownership = serde_json::from_slice(&entries.last().context("Missing repair receipt")?.1)?;
+        ensure!(repaired.files.iter().all(|(name, hash)| record.files.get(name) == Some(hash)),
+            "The official archive does not match the installed release. Use Update to select a newer release.");
+    }
     Ok((expected, entries))
 }
 
-pub(super) fn modern_install(root: &Path, release: &OfficialVise, expected: BTreeMap<String, PathBuf>, entries: Vec<(PathBuf, Vec<u8>)>) -> Result<String> {
-    let current = modern_ready(root)?;
-    ensure!(version(&release.version) > version(&current) && installed_members(root, &ownership(root)?)? == expected,
+pub(super) fn modern_install(root: &Path, release: &OfficialVise, expected: BTreeMap<String, PathBuf>, entries: Vec<(PathBuf, Vec<u8>)>, repair: bool) -> Result<String> {
+    let current = readiness(root, repair)?;
+    let matching_version = if repair { release.version == current } else { version(&release.version) > version(&current) };
+    ensure!(matching_version && installed_members(root, &ownership(root)?, repair)? == expected,
         "VISE files changed during the download. Refresh component status and retry.");
     let backup = crate::updater::replace_components(root, &entries, || {
         for (path, bytes) in &entries {
@@ -295,10 +352,9 @@ pub(super) fn modern_install(root: &Path, release: &OfficialVise, expected: BTre
         mods::proxy(root)?;
         Ok(())
     })?;
-    Ok(format!("VISE {} installed. Custom plugins were retained and may require updates. Rollback files: {}", release.version, backup.display()))
+    let result = if repair { "repaired" } else { "installed" };
+    Ok(format!("VISE {} {result}. Custom plugins were retained and may require updates. Rollback files: {}", release.version, backup.display()))
 }
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,7 +367,7 @@ mod tests {
         let old_archive = fs::read(std::env::var_os("STG_TEST_VISE_OLD").context("Missing old fixture ZIP")?)?;
         ensure!(format!("{:X}", Sha256::digest(&old_archive)) == ARCHIVE, "Wrong 0.9.7 fixture");
         let mut zip = zip::ZipArchive::new(Cursor::new(old_archive))?;
-        for name in [CORE_PATH, PROXY_PATH, MANIFEST].into_iter().chain(PROFILES).chain([BUNDLED_PLUGINS[2], BUNDLED_PLUGINS[4]]) {
+        for name in [CORE_PATH, PROXY_PATH, MANIFEST, BUNDLED_HOOK].into_iter().chain(PROFILES).chain([BUNDLED_PLUGINS[2], BUNDLED_PLUGINS[4]]) {
             let path = root.join(name);
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(path, package_member(&mut zip, &format!("{NAME}/{name}"), 16 * 1024 * 1024)?)?;
@@ -319,7 +375,7 @@ mod tests {
         let off = root.join("plugins/vise-mnk.asi.disabled");
         fs::rename(root.join(BUNDLED_PLUGINS[2]), &off)?;
         fs::create_dir(root.join("mods"))?;
-        fs::write(root.join("mods/ViceHook.dll"), b"separately owned")?;
+        fs::write(root.join("mods/OwnMod.dll"), b"separately owned")?;
         fs::write(root.join("plugins/custom.asi"), b"custom")?;
         assert_eq!(modern_ready(root)?, "0.9.7");
 
@@ -330,18 +386,48 @@ mod tests {
         };
         let mut bytes = fs::read(std::env::var_os("STG_TEST_VISE_NEW").context("Missing new fixture ZIP")?)?;
         bytes[100] ^= 1;
-        assert!(modern_plan(root, &release, bytes.clone()).unwrap_err().to_string().contains("SHA-256"));
+        assert!(modern_plan(root, &release, bytes.clone(), false).unwrap_err().to_string().contains("SHA-256"));
         assert!(!root.join(".stg-vise-pending").exists());
         bytes[100] ^= 1;
-        let (expected, entries) = modern_plan(root, &release, bytes)?;
+        let (expected, entries) = modern_plan(root, &release, bytes, false)?;
         assert!(!entries.iter().any(|(path, _)| path.ends_with("vise-luau.asi")));
-        let status = modern_install(root, &release, expected, entries)?;
+        let status = modern_install(root, &release, expected, entries, false)?;
         assert!(status.contains("0.9.10 installed"));
         assert!(off.is_file() && !root.join(BUNDLED_PLUGINS[2]).exists());
         assert!(!root.join(BUNDLED_PLUGINS[0]).exists());
-        assert_eq!(fs::read(root.join("mods/ViceHook.dll"))?, b"separately owned");
+        assert_eq!(fs::read(root.join("mods/OwnMod.dll"))?, b"separately owned");
         assert_eq!(fs::read(root.join("plugins/custom.asi"))?, b"custom");
         assert_eq!(modern_ready(root)?, "0.9.10");
+
+        // A missing managed foundation file can be restored while a parked
+        // optional plugin and an independently installed mod stay untouched.
+        fs::remove_file(root.join(CORE_PATH))?;
+        assert!(modern_ready(root).is_err());
+        assert_eq!(repair_ready(root)?, "0.9.10");
+        let archive = || fs::read(std::env::var_os("STG_TEST_VISE_NEW").unwrap());
+        let (expected, entries) = modern_plan(root, &release, archive()?, true)?;
+        assert!(modern_install(root, &release, expected, entries, true)?.contains("repaired"));
+        assert_eq!(modern_ready(root)?, "0.9.10");
+        assert!(off.is_file());
+        assert!(!root.join(BUNDLED_PLUGINS[0]).exists());
+        assert_eq!(fs::read(root.join("plugins/custom.asi"))?, b"custom");
+
+        let clean = tempfile::tempdir()?;
+        let root_clean = clean.path();
+        let fresh = fresh_plan(root_clean, &release, archive()?)?;
+        assert!(fresh_install(root_clean, &release, fresh)?.contains("Optional plugins remain separate"));
+        assert_eq!(modern_ready(root_clean)?, "0.9.10");
+        assert!(root_clean.join(BUNDLED_HOOK).is_file());
+        assert!(!root_clean.join(BUNDLED_PLUGINS[2]).exists());
+        assert!(fresh_ready(root_clean).is_err());
+        let conflicting = tempfile::tempdir()?;
+        fs::create_dir(conflicting.path().join("mods"))?;
+        fs::write(conflicting.path().join("mods/ViceHook.dll"), b"standalone")?;
+        assert!(fresh_ready(conflicting.path()).is_err());
+        fs::write(root.join(CORE_PATH), b"user-modified core")?;
+        assert!(repair_ready(root).is_err());
+        assert!(modern_plan(root, &release, archive()?, true).is_err());
+        assert_eq!(fs::read(root.join(CORE_PATH))?, b"user-modified core");
         Ok(())
     }
 }
