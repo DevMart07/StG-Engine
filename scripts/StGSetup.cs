@@ -117,11 +117,7 @@ static class StGSetup {
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
-        if (!remove && chosen.Contains("vise", StringComparer.Ordinal) &&
-            groups.ContainsKey("ViceHook.dll") &&
-            new[]{"ViceHook.dll", "ViceHook.dll.disabled", "ViceHook.dll.off"}
-                .Any(name => File.Exists(Path.Combine(root, "mods", name))))
-            throw new IOException("This installation already has a standalone ViceHook. Use Custom setup without VISE to preserve your existing loader stack.");
+
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
         bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1") && installed != owner;
@@ -156,6 +152,11 @@ static class StGSetup {
             && !chosen.Contains("vise", StringComparer.Ordinal))
             throw new IOException("Select the VISE foundation for its recording, input, VFS and mod components.");
         Func<string,bool> wants = name => remove || !groups.ContainsKey(name) || chosen.Contains(groups[name], StringComparer.Ordinal);
+        if (!remove && chosen.Contains("vise", StringComparer.Ordinal) &&
+            groups.ContainsKey("ViceHook.dll") &&
+            new[]{"ViceHook.dll", "ViceHook.dll.disabled", "ViceHook.dll.off"}
+                .Any(name => File.Exists(Path.Combine(root, "mods", name))))
+            throw new IOException("This installation already has a standalone ViceHook. Use Custom setup without VISE to preserve your existing loader stack.");
         // Retire only the known prior StG executables within the payload journal.
         // A stock or modified executable is never removed.
         var oldNames = new System.Collections.Generic.Dictionary<string,string>();
