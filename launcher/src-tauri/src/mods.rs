@@ -833,9 +833,10 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
     ensure!(vise_root(config)?.is_some_and(|p| p==root) && !config.launch.disable_native_mods && proxy(root)?==root.join(PROXY),
         "Install and enable the supported VISE bundle and native mods first.");
     let dir=diag_root(root);
-    ensure!(check_dir(&dir)? && !dir.join("disable.flag").try_exists()?,"Recording folder unavailable or disable.flag is set.");
+    ensure!(check_dir(&dir)?, "Performance Recording is not installed. Run StG Setup and select Performance Recording.");
+    ensure!(!dir.join("disable.flag").try_exists()?, "Recording is disabled by disable.flag.");
     ensure!(matches_pin(&dir.join("tools/PresentMon-2.5.1-x64.exe"),"9BEC3083069F58F911E6A512F4806DB51A27BD096103087BC1D05EF54C80A191"),
-        "Install official PresentMon 2.5.1 x64 in diagnostics/tools first.");
+        "Performance Recording is missing its verified capture runtime. Repair Performance Recording in StG Setup.");
     let folder=vise_config(root)?.plugins;
     let portable=dir==root.join("diagnostics");
     if portable {

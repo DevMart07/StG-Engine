@@ -88,6 +88,7 @@ import {
 import { editProfile, profileEditBlocked, showProfileEditor } from './profiles'
 import { state } from './state'
 import { createRuntimeAuto } from './runtime-auto'
+import { applyFreshMotionDefault } from './motion'
 import {
   type Bootstrap,
   type Hardware,
@@ -608,6 +609,7 @@ async function main(): Promise<void> {
   state.config = state.boot.config.linux ? structuredClone(state.boot.config) : state.boot.config
   state.config.rememberWindowState ??= true
   state.firstRunPending = state.boot.firstRun
+  applyFreshMotionDefault(state.boot.firstRun)
   if (state.firstRunPending) state.tab = 'Play'
   await setLanguage(state.config.language, state.boot.systemLanguage).catch(() => setLanguage('en', null))
   if (state.boot.platform?.importPath) {

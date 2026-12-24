@@ -3,19 +3,24 @@ param(
     [Parameter(Mandatory)][string]$Out,
     [Parameter(Mandatory)][string]$Compiler,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{12}-[0-9]{14}$')][string]$BuildId,
-    [string]$ShaderDirectory
+    [string]$ShaderDirectory,
+    [string]$ViseArchive,
+    [string]$PresentMon,
+    [string]$PresentMonNotice,
+    [string]$Rpc,
+    [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$RpcSha256
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
-StG Engine 0.1.0-dev.13.1 • private development build $BuildId
+StG Engine 0.1.0-dev.14 • private development build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
 Includes selected VODKA 0.9.0 changes by SKUZA and contributors (e71f45ab581e2a6e4562e3dd4413ee72a29add5b), with VODKA 0.9.1 and 0.9.2 changes and replacement shaders by SKUZA and contributors (330ec3044bb28214297d22537148ecd81efd78fd).
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
 For matching source and build instructions contact the distributor of this copy.
-No game content, third-party VISE loader, PresentMon or commercial drivers included.
+No game content or graphics drivers included. See optional component notices for bundled dependencies.
 Do not redistribute this preview without matching source and a complete rights review.
 "@
 $files=[ordered]@{
@@ -36,10 +41,8 @@ foreach($name in 'stg-engine.exe','stg-launcher.exe'){
     if([BitConverter]::ToUInt16($bytes,4+[BitConverter]::ToInt32($bytes,60)) -ne 0x8664 -or
        ![Text.Encoding]::ASCII.GetString($bytes).Contains("VODKA-BUILD-ID:$BuildId;")){throw "Wrong build: $name"}
 }
-$recorder="$([IO.Path]::GetDirectoryName($Build))\portable-recorder-stg-names\package\diagnostics"
-foreach($n in 'Start-SessionCapture.ps1','Finish-Route.ps1','Session-Status.ps1','Analyze-Session.ps1','Analyze-FinalDiagnostics.ps1','SessionAnalysis.cs','Mark-Route.ps1','ViseCaptureController.exe','Vise_Performance_Diagnostics.asi'){
- $files["diagnostics\$n"]="$recorder\$n"
-}
+$groups = [ordered]@{}
+. "$PSScriptRoot\stg-install-components.ps1"
 $shader=if($ShaderDirectory){(Get-Item -LiteralPath $ShaderDirectory).FullName}else{"$root\target\shader-replace"}
 $retired=Get-Content -Raw "$root\crates\larp-gpu\src\retired_shaders.rs"
 $names=[string[]]@(Get-ChildItem -LiteralPath $shader -File | ForEach-Object {
@@ -67,8 +70,12 @@ $lines=foreach($name in $files.Keys){
     'File "/oname='+[IO.Path]::GetFileName($name)+'" "'+$path+'"'
 }
 [IO.File]::WriteAllLines("$Out\files.nsh",[string[]]$lines,[Text.UTF8Encoding]::new($true))
+$groups.Keys | ForEach-Object { "$($groups[$_]) $_" } | Set-Content "$Out\components.txt" -Encoding ascii
+if (!(Test-Path -LiteralPath "$Out\components.txt") -or $groups.Count -eq 0) { [IO.File]::WriteAllText("$Out\components.txt", '') }
+$groups.Values | Sort-Object -Unique | ForEach-Object { "!define WITH_$($_.ToUpperInvariant())" } | Set-Content "$Out\component-options.nsh" -Encoding ascii
+if ($groups.Count -eq 0) { [IO.File]::WriteAllText("$Out\component-options.nsh", '') }
 $files.Keys|ForEach-Object {(Get-FileHash -LiteralPath $files[$_]).Hash+' '+$_}|Set-Content "$Out\payload.txt" -Encoding ascii
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/resource:$Out\components.txt,components" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
 if($LASTEXITCODE){throw 'Setup helper failed'}
 & $Compiler /V2 "/DOUT=$Out" "$PSScriptRoot\stg-setup.nsi"
 if($LASTEXITCODE){throw 'Setup compilation failed'}

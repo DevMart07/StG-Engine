@@ -97,7 +97,7 @@ static class StGSetup {
             } catch (FileNotFoundException) {} catch (DirectoryNotFoundException) {}
         }
     }
-    static int Run(string mode, string root) {
+    static int Run(string mode, string root, string selection) {
         root = Path.GetFullPath(root).TrimEnd('\\');
         if (root.Length < 4 || root.Length > 165 || root.StartsWith(@"\\") || root.Substring(2).Contains(":"))
             throw new IOException("Choose a short local folder.");
@@ -113,10 +113,15 @@ static class StGSetup {
         Safe(legacyPortable);
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.13.1";
+        const string owner = "StG Engine 0.1.0-dev.14";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
+        if (!remove && chosen.Contains("vise", StringComparer.Ordinal) &&
+            groups.ContainsKey("ViceHook.dll") &&
+            new[]{"ViceHook.dll", "ViceHook.dll.disabled", "ViceHook.dll.off"}
+                .Any(name => File.Exists(Path.Combine(root, "mods", name))))
+            throw new IOException("This installation already has a standalone ViceHook. Use Custom setup without VISE to preserve your existing loader stack.");
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
         bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1") && installed != owner;
@@ -131,6 +136,26 @@ static class StGSetup {
             lines = r.ReadToEnd().Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries);
         var files = lines.ToDictionary(line => line.Substring(65), line => line.Substring(0,64));
         files.Add("Uninstall.exe", null);
+        var groups = new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        using (var stream = typeof(StGSetup).Assembly.GetManifestResourceStream("components")) {
+            if (stream != null) using (var reader = new StreamReader(stream)) {
+                string line;
+                while ((line = reader.ReadLine()) != null) {
+                    var item = line.Split(new[]{' '}, 2);
+                    if (item.Length != 2 || !files.ContainsKey(item[1]) || item[1] == "Uninstall.exe")
+                        throw new IOException("Invalid setup component manifest.");
+                    groups.Add(item[1], item[0]);
+                }
+            }
+        }
+        var offered = groups.Values.Distinct(StringComparer.Ordinal).ToArray();
+        var chosen = selection == null ? offered : (selection == "-" ? new string[0] : selection.Split(new[]{','}, StringSplitOptions.RemoveEmptyEntries));
+        if (chosen.Any(group => !offered.Contains(group, StringComparer.Ordinal)))
+            throw new IOException("An unavailable component was selected.");
+        if (!remove && chosen.Any(group => new[]{"recording","rpc","mnk","vfs","kerosene"}.Contains(group))
+            && !chosen.Contains("vise", StringComparer.Ordinal))
+            throw new IOException("Select the VISE foundation for its recording, input, VFS and mod components.");
+        Func<string,bool> wants = name => remove || !groups.ContainsKey(name) || chosen.Contains(groups[name], StringComparer.Ordinal);
         // Retire only the known prior StG executables within the payload journal.
         // A stock or modified executable is never removed.
         var oldNames = new System.Collections.Generic.Dictionary<string,string>();
@@ -144,13 +169,14 @@ static class StGSetup {
         string payloadId;
         using (var sha = SHA256.Create())
             payloadId = BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(
-                owner + "\n" + String.Join("\n", files.OrderBy(item => item.Key, StringComparer.Ordinal)
+                owner + "\n" + (groups.Count == 0 ? "" : String.Join(",", chosen.OrderBy(group => group, StringComparer.Ordinal)) + "\n") + String.Join("\n", files.OrderBy(item => item.Key, StringComparer.Ordinal)
                     .Select(item => item.Key + "\t" + item.Value)))));
         if (Directory.Exists(journal) && Directory.EnumerateFileSystemEntries(journal).Any()
             && (!File.Exists(stamp) || File.ReadAllText(stamp) != payloadId))
             throw new IOException("Run the matching earlier setup to finish recovery first.");
         long bytes = 0;
         foreach (var item in files) {
+            if (!wants(item.Key)) continue;
             var path = Path.Combine(root, item.Key);
             Safe(path);
             if (File.Exists(path)) using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None)) {}
@@ -219,6 +245,7 @@ static class StGSetup {
             File.WriteAllText(stamp, payloadId);
             for (int i = 0; i < names.Length; i++) {
                 string name = names[i], dest = Path.Combine(root, name), slot = Path.Combine(journal, i.ToString());
+                if (!wants(name)) continue;
                 if (oldNames.ContainsKey(name)) {
                     if (installed != null && !remove && File.Exists(dest) && (upgrade || name == "vodka-portable.txt")) {
                         bool expected = name == "vodka-portable.txt"
@@ -230,7 +257,15 @@ static class StGSetup {
                     }
                     continue;
                 }
-                if (remove && files[name] != null && File.Exists(dest) && Hash(dest) != files[name]) continue;
+                if (!remove && groups.ContainsKey(name) && name.EndsWith(".asi", StringComparison.OrdinalIgnoreCase)
+                    && (File.Exists(dest + ".disabled") || File.Exists(dest + ".off")))
+                    throw new IOException("An optional mod was disabled at " + name + ". Keep it disabled with Custom setup.");
+                if (File.Exists(dest) && files[name] != null) {
+                    string current = Hash(dest);
+                    if (groups.ContainsKey(name) && !remove && current != files[name])
+                        throw new IOException("A different optional component already owns " + name + ". Keep it with Custom setup, or use the launcher component manager to reconcile it.");
+                    if (remove && current != files[name]) continue;
+                }
                 if (!remove) {
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     File.Copy(Path.Combine(src,"app",name), slot+".new");
@@ -255,7 +290,7 @@ static class StGSetup {
             using (var mutex = new System.Threading.Mutex(false, @"Local\StG.Setup.8A")) {
                 try { if (!mutex.WaitOne(0)) throw new IOException("Another setup is running."); }
                 catch (System.Threading.AbandonedMutexException) {}
-                try { return Run(args[0],args[1]); } finally { mutex.ReleaseMutex(); }
+                try { return Run(args[0], args[1], args.Length > 2 ? args[2] : null); } finally { mutex.ReleaseMutex(); }
             }
         } catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
     }

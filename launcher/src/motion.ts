@@ -28,6 +28,13 @@ export function setMotionPreference(value: string) {
   publish()
 }
 
+export function applyFreshMotionDefault(firstRun: boolean) {
+  if (!firstRun) return
+  try {
+    if (localStorage.getItem(key) === null) setMotionPreference('enabled')
+  } catch { /* Leave the system setting in effect without storage. */ }
+}
+
 let initialized = false
 export function initializeMotion() {
   if (initialized) return

@@ -47,7 +47,7 @@ $sha=[Security.Cryptography.SHA256]::Create()
 try {
     $digest=(Get-FileHash "$app\demo.txt").Hash
     $markerDigest=(Get-FileHash "$app\stg-portable.txt").Hash
-    $identity= @('StG Engine 0.1.0-dev.13.1',('Uninstall.exe'+[char]9),('demo.txt'+[char]9+$digest),('stg-portable.txt'+[char]9+$markerDigest),('vodka-portable.txt'+[char]9)) -join [char]10
+    $identity= @('StG Engine 0.1.0-dev.14',('Uninstall.exe'+[char]9),('demo.txt'+[char]9+$digest),('stg-portable.txt'+[char]9+$markerDigest),('vodka-portable.txt'+[char]9)) -join [char]10
     $id=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity)))
     [IO.File]::WriteAllText("$dest\.stg-repair\payload-id",$id)
 } finally { $sha.Dispose() }

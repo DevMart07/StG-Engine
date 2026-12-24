@@ -2,10 +2,16 @@ Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
 Var Portable
+Var Selected
+Var CoreOnly
+!include Sections.nsh
+!include "${OUT}\component-options.nsh"
+InstType "Recommended"
+InstType "Custom"
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-dev.13.1"
+Name "StG Engine 0.1.0-dev.14"
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
@@ -18,7 +24,7 @@ SetCompressor /SOLID lzma
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Choose a writable StG folder beside your existing game folder. Setup adds the launcher and runtime. Game files, saves and personal mods are separate. Register the existing game in Game Library after installation."
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_HEADER_TEXT "Review installation"
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Choose shortcuts. Setup installs missing Microsoft Visual C++ and WebView2 components. Graphics drivers are never replaced. Check your GPU in PC Setup before Play."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Choose Recommended or Custom. VISE is required for its optional mods and recording. Recording stays off until you enable it. Microsoft runtimes are installed if missing."
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\stg-launcher.exe"
@@ -29,7 +35,13 @@ SetCompressor /SOLID lzma
 
 Function .onInit
   StrCpy $Portable 0
+  StrCpy $CoreOnly 0
   ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/COREONLY" $1
+  ${IfNot} ${Errors}
+    StrCpy $CoreOnly 1
+  ${EndIf}
   ClearErrors
   ${GetOptions} $0 "/PORTABLE" $1
   ${IfNot} ${Errors}
@@ -48,7 +60,7 @@ FunctionEnd
   SetOutPath "$PLUGINSDIR"
   File "${OUT}\StGSetup.exe"
   DetailPrint "Checking files and dependencies..."
-  nsExec::ExecToStack '"$PLUGINSDIR\StGSetup.exe" "${mode}" "$INSTDIR"'
+  nsExec::ExecToStack '"$PLUGINSDIR\StGSetup.exe" "${mode}" "$INSTDIR" "$Selected"'
   Pop $0
   Pop $1
   DetailPrint "$1"
@@ -64,19 +76,114 @@ Section "StG Engine (required)"
   InitPluginsDir
   !include "${OUT}\files.nsh"
   WriteUninstaller "$PLUGINSDIR\app\Uninstall.exe"
+  Call ReadSelectedComponents
   ${If} $Portable == 1
     !insertmacro apply portable
     Return
   ${EndIf}
   !insertmacro apply install
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.13.1"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.14"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${KEY}" "Publisher" "StG Community"
   SetOutPath "$INSTDIR"
 SectionEnd
+!ifdef WITH_VISE
+Section "VISE and ViceHook compatibility" SEC_VISE
+  SectionIn 1
+SectionEnd
+!endif
+!ifdef WITH_RPC
+Section "StG Discord Rich Presence" SEC_RPC
+  SectionIn 1
+SectionEnd
+!endif
+!ifdef WITH_RECORDING
+Section "StG Performance Recording (off until enabled)" SEC_RECORDING
+  SectionIn 1
+SectionEnd
+!endif
+!ifdef WITH_MNK
+Section "VISE keyboard and mouse support" SEC_MNK
+  SectionIn 1
+SectionEnd
+!endif
+!ifdef WITH_VFS
+Section "VISE virtual file system support" SEC_VFS
+  SectionIn 1
+SectionEnd
+!endif
+!ifdef WITH_KEROSENE
+Section "Kerosene" SEC_KEROSENE
+  SectionIn 1
+SectionEnd
+!endif
+
+Function .onSelChange
+!ifdef WITH_VISE
+  ${IfNot} ${SectionIsSelected} ${SEC_VISE}
+!ifdef WITH_RPC
+    !insertmacro UnselectSection ${SEC_RPC}
+!endif
+!ifdef WITH_RECORDING
+    !insertmacro UnselectSection ${SEC_RECORDING}
+!endif
+!ifdef WITH_MNK
+    !insertmacro UnselectSection ${SEC_MNK}
+!endif
+!ifdef WITH_VFS
+    !insertmacro UnselectSection ${SEC_VFS}
+!endif
+!ifdef WITH_KEROSENE
+    !insertmacro UnselectSection ${SEC_KEROSENE}
+!endif
+  ${EndIf}
+!endif
+FunctionEnd
+
+Function ReadSelectedComponents
+  StrCpy $Selected ""
+  ${If} $CoreOnly == 1
+    StrCpy $Selected "-"
+    Return
+  ${EndIf}
+!ifdef WITH_VISE
+  ${If} ${SectionIsSelected} ${SEC_VISE}
+    StrCpy $Selected "$Selectedvise,"
+  ${EndIf}
+!endif
+!ifdef WITH_RPC
+  ${If} ${SectionIsSelected} ${SEC_RPC}
+    StrCpy $Selected "$Selectedrpc,"
+  ${EndIf}
+!endif
+!ifdef WITH_RECORDING
+  ${If} ${SectionIsSelected} ${SEC_RECORDING}
+    StrCpy $Selected "$Selectedrecording,"
+  ${EndIf}
+!endif
+!ifdef WITH_MNK
+  ${If} ${SectionIsSelected} ${SEC_MNK}
+    StrCpy $Selected "$Selectedmnk,"
+  ${EndIf}
+!endif
+!ifdef WITH_VFS
+  ${If} ${SectionIsSelected} ${SEC_VFS}
+    StrCpy $Selected "$Selectedvfs,"
+  ${EndIf}
+!endif
+!ifdef WITH_KEROSENE
+  ${If} ${SectionIsSelected} ${SEC_KEROSENE}
+    StrCpy $Selected "$Selectedkerosene,"
+  ${EndIf}
+!endif
+  ${If} $Selected == ""
+    StrCpy $Selected "-"
+  ${EndIf}
+FunctionEnd
+
 Section /o "Start menu shortcut"
   ${If} $Portable == 0
     IfFileExists "$SMPROGRAMS\StG Engine.lnk" +3
@@ -92,6 +199,7 @@ Section /o "Desktop shortcut"
   ${EndIf}
 SectionEnd
 Section "Uninstall"
+  StrCpy $Selected "-"
   !insertmacro apply remove
   ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
   ${If} $0 == $INSTDIR

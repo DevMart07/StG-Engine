@@ -158,7 +158,7 @@ export function renderSection(section: Section, filtering: boolean): string {
         Independently maintained by the StG community.</p>
         <h3>StG Engine development</h3>
         <dl class="stg-project-credits">
-          <div><dt>Creator &amp; Project Lead</dt><dd>${esc(stgCredits.creator)}</dd></div>
+          <div><dt>Creator &amp; Project Lead</dt><dd>${esc(stgCredits.creator ?? 'Pending confirmation')}</dd></div>
           <div><dt>Development &amp; Maintenance</dt><dd>${esc(stgCredits.maintenance)}</dd></div>
         </dl>
         <h3>Upstream acknowledgements</h3>

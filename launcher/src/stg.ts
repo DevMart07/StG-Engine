@@ -90,7 +90,7 @@ export function tools() {
   return `<div class="stg-tools">
     <section class="tool-recording"><header class="tool-heading"><h2>Gameplay recording</h2><strong id="stg-status"></strong></header>
       <button role="switch" aria-checked="${!!state.config.launch.performanceRecording}" data-stg-tool="Recording" aria-describedby="stg-help">Performance Recording<i></i></button>
-      <p id="stg-help">Records FPS, stuttering and hardware usage to help identify performance problems. Leave this off for normal gameplay. Applies on your next launch.</p>
+      <button class="btn sm" data-downloads id="stg-recording-components" hidden>Recording installation and repair</button><p id="stg-help">Records FPS, stuttering and hardware usage to help identify performance problems. Leave this off for normal gameplay. Applies on your next launch.</p>
 
       <details><summary>In-game markers · this launcher session</summary>
       <p>Confirmation sound after a saved hotkey</p><div class="stg-routes">${['Off','Quiet','Medium'].map((label,i)=>`<button class="btn" data-stg-tool="Cue" data-level="${i}" aria-pressed="${String(i)===cueLevel}">${String(i)===cueLevel?'✓ ':''}${label}</button>`).join('')}</div>
@@ -147,6 +147,8 @@ export function syncSession() {
       void invoke('recording_available',{config:state.config}).then(()=>result(''), e=>result(String(e)))
     }
     const reason = verified.get(toggle)
+    const components = el('stg-recording-components')
+    if (components) components.hidden = !reason || reason === 'Checking recording components…'
     if (reason) {
       if (status) status.textContent = reason + (on ? ' Switch off to continue.' : '')
       for (const b of document.querySelectorAll<HTMLButtonElement>('[data-stg-route]')) b.disabled = true
