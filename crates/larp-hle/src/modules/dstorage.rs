@@ -643,12 +643,21 @@ fn scheduling() -> &'static Scheduling {
     POLICY.get_or_init(|| Scheduling::from_env(|key| std::env::var(key).ok()))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct QueuePressure {
+    waiting: usize,
+    oldest: Option<Instant>,
+    urgent: bool,
+}
+
 struct Lanes {
     /// Set and consumed under the same lock as the worker sleep predicate.
     reclaim_zlib: bool,
     barrier_prio: bool,
     barrier_overrides: u8,
     lanes: HashMap<u64, Lane>,
+    /// Submitted fronts, refreshed only when Submit, a start or Close moves them.
+    pressure: QueuePressure,
     next_id: u64,
     /// Submission order over all queues.
     next_seq: u64,
@@ -849,6 +858,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 barrier_prio: policy.barrier_prio,
                 barrier_overrides: 0,
                 lanes: HashMap::new(),
+                pressure: QueuePressure::default(),
                 next_id: 0,
                 next_seq: 0,
                 staged: 0,
@@ -1360,12 +1370,8 @@ impl Lanes {
 
     fn burst_needed(&self) -> bool {
         let Some(threshold) = self.burst_threshold else { return false };
-        let busy = self.busy_primaries >= self.primary_workers;
-        let mut waiting = 0;
-        self.lanes.values().any(|lane| {
-            waiting += lane.reads.len();
-            waiting >= threshold || (busy && lane.class >= 2 && !lane.reads.is_empty())
-        })
+        self.pressure.waiting >= threshold
+            || (self.busy_primaries >= self.primary_workers && self.pressure.urgent)
     }
 
     #[cfg(test)]
@@ -1497,7 +1503,7 @@ impl Lanes {
         lane.clock += size;
         // No other lane can change under the scheduler lock. The queue
         // depth before this pop is exactly one above the published depth.
-        let (remaining, stream_yield, urgent_remaining) = self.publish_pressure();
+        let (remaining, stream_yield, urgent_remaining) = self.refresh_pressure();
         let age = submitted.at.elapsed();
         let boost = ReadBoost::for_read(burst, remaining + 1, class, age, stream_yield, guard);
         Some(Job {
@@ -1604,7 +1610,7 @@ impl Lanes {
         batch.limit = lane.room();
         drop(batch);
         let _ = lane.flush(id);
-        let (waiting, _, _) = self.publish_pressure();
+        let (waiting, _, _) = self.refresh_pressure();
         stats::depth(waiting);
         waiting != 0
     }
@@ -1612,7 +1618,13 @@ impl Lanes {
     /// Whether any lane has a submitted read no worker has started: work a
     /// woken worker could take (or, short of staging, record as starved).
     fn reads_waiting(&self) -> bool {
-        self.lanes.values().any(|l| !l.reads.is_empty())
+        self.pressure.waiting != 0
+    }
+
+    fn refresh_pressure(&mut self) -> (usize, bool, bool) {
+        let (waiting, oldest, urgent) = self.queued_pressure();
+        self.pressure = QueuePressure { waiting, oldest, urgent };
+        self.publish_pressure()
     }
 
     // The scheduler lock already serializes lane fronts. Publish only scalars,
@@ -1620,7 +1632,11 @@ impl Lanes {
     // Always forward pressure. The GPU owns its publication policy and
     // returns the legacy yield switch. The reader guard never enables shedding.
     fn publish_pressure(&self) -> (usize, bool, bool) {
-        let (waiting, oldest, urgent) = self.queued_pressure();
+        // A completion or failed admission does not move a queued front. Keep
+        // the publication (age-dependent policy still runs) without rescanning.
+        let QueuePressure { waiting, oldest, urgent } = self.pressure;
+        #[cfg(test)]
+        assert_eq!((waiting, oldest, urgent), self.queued_pressure());
         score::publish(oldest);
         let enabled = larp_gpu::list::update_dstorage_pressure(waiting, oldest, urgent);
         (waiting, enabled, urgent)
@@ -1767,7 +1783,7 @@ impl Scheduler {
         lane.destinations.clear();
         lane.statuses.clear(); // releases their arrays
         if had_reads {
-            lanes.publish_pressure();
+            lanes.refresh_pressure();
             // A removed front may have been holding back other lanes. Wake
             // them before waiting for this lane's own outstanding reads.
             self.wake_staging(&mut lanes);
@@ -2951,6 +2967,7 @@ mod queue_tests {
             barrier_prio: false,
             barrier_overrides: 0,
             lanes: HashMap::new(),
+            pressure: QueuePressure::default(),
             next_id: 0,
             next_seq: 0,
             staged: 0,
@@ -3204,6 +3221,8 @@ mod queue_tests {
         push_read(&mut lanes, 2, 32);
         let status = push_status(&mut lanes, 2);
         assert_eq!(lanes.queued_pressure(), (3, Some(first), true));
+        assert_eq!(lanes.pressure, QueuePressure { waiting: 3, oldest: Some(first), urgent: true });
+        assert!(!lanes.burst_needed());
         let running = lanes.start().unwrap();
         assert_eq!(running.lane, 1);
         assert!(lanes.start().is_none());
@@ -3211,7 +3230,7 @@ mod queue_tests {
         assert_eq!(lanes.queued_pressure(), (2, Some(second), true));
         let scheduler = test_scheduler(lanes);
         scheduler.close_lane(2);
-        assert_eq!(scheduler.lock().queued_pressure(), (1, Some(second), false));
+        assert_eq!(scheduler.lock().pressure, QueuePressure { waiting: 1, oldest: Some(second), urgent: false });
         assert_eq!(status_result(status.array, 0), E_PENDING);
         let mut lanes = scheduler.lock();
         lanes.finish(&running, Ok(()));
