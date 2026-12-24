@@ -60,7 +60,7 @@ export async function startupUpdates(){
    for(const p of startup.providers){
      // Updating the VISE foundation requires explicit approval. The managed
      // Kerosene path is the only public provider with an auto-update transaction.
-     if(p.id!=='kerosene'||p.manual!==false||!p.update_version||!p.actions.includes('update')||!preferences().mods||!idle())continue
+     if((p.id==='vise'&&p.installed==='0.7.1')||p.manual!==false||!p.update_version||!p.actions.includes('update')||!preferences().mods||!idle())continue
      try{
        const progress=new Channel<string>()
        progress.onmessage=m=>status(modTitle(p.id)+' · '+m)

@@ -1,4 +1,4 @@
-//! Read-only release discovery. Only explicitly audited archive digests may supply native code.
+//! Official release discovery and digest-verified component transactions.
 use crate::{Config, Launcher, Reply, mods};
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
@@ -198,6 +198,29 @@ fn discover(repo: &str, wanted: Option<&str>) -> Result<(Version, String)> {
         format!("https://github.com/{repo}/releases/tag/{}", r.tag_name),
     ))
 }
+struct OfficialVise {
+    version: String,
+    stem: String,
+    size: u64,
+    digest: String,
+}
+
+fn official_vise(tag: &str) -> Result<OfficialVise> {
+    let v = version(tag).context("Invalid VISE release version")?;
+    ensure!(v.pre.is_empty() && v.build.is_empty() && v.to_string() == tag, "Expected a stable official VISE version");
+    let bytes = get(&format!("https://api.github.com/repos/{V}/releases/tags/v{v}"), 4 << 20, None, None)?;
+    let (_, release) = find_release(vec![serde_json::from_slice(&bytes)?], V, Some(tag))?;
+    let stem = format!("VISE-Runner-Bundle-{v}-windows-x64");
+    let name = format!("{stem}.zip");
+    let mut assets = release.assets.iter().filter(|asset| asset.name == name);
+    let asset = assets.next().context("No official Windows x64 VISE runner asset")?;
+    ensure!(assets.next().is_none() && (1..=64 * 1024 * 1024).contains(&asset.size), "Invalid VISE runner asset metadata");
+    let digest = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
+        .context("The official release has no usable SHA-256 asset digest")?;
+    Ok(OfficialVise { version: tag.into(), stem, size: asset.size, digest: digest.into() })
+}
+
 fn root() -> Result<PathBuf> {
     let root = std::env::current_exe()?
         .parent()
@@ -250,6 +273,26 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
                 r.status.push_str(&format!("Cannot verify the VISE transaction state. {error}"));
                 return r;
             }
+        }
+        if r.installed != "0.7.1" {
+            match vise::modern_ready(root) {
+                Ok(installed) => {
+                    r.installed = installed;
+                    r.status.push_str("Official VISE runner. Custom plugins are managed separately. ");
+                    if version(&r.latest) > version(&r.installed) {
+                        match official_vise(&r.latest) {
+                            Ok(_) => {
+                                r.update_version.clone_from(&r.latest);
+                                r.actions.push("update".into());
+                                r.status.push_str("Official bundle update available. Custom plugin compatibility may need follow-up.");
+                            }
+                            Err(error) => r.status.push_str(&format!("Update blocked. {error}")),
+                        }
+                    }
+                }
+                Err(error) => r.status.push_str(&format!("Update blocked. {error}")),
+            }
+            return r;
         }
         let local = root.join(format!("{}.zip", vise::NAME));
         let local_available = match mods::metadata(&local) {
@@ -378,7 +421,28 @@ fn apply(
     let root = root()?;
     let state = app.state::<Launcher>();
     if id == "vise" {
-        ensure!(action == "update" && version == vise::VERSION, "Refresh VISE release details");
+        ensure!(matches!(action.as_str(), "update" | "auto_update"), "Unsupported VISE action");
+        if version != vise::VERSION {
+            ensure!(!state.runner.busy(), "Stop gameplay before updating");
+            let _ = progress.send("Checking official VISE asset and local ownership".into());
+            let release = official_vise(&version)?;
+            let installed = vise::modern_ready(&root)?;
+            ensure!(self::version(&version) > self::version(&installed), "No newer verified VISE release");
+            cancelled()?;
+            let bytes = get(&format!("https://github.com/{V}/releases/download/v{version}/{}.zip", release.stem),
+                release.size, Some(&progress), Some(&state))?;
+            let _ = progress.send("Verifying official VISE archive and staging files".into());
+            let (expected, entries) = vise::modern_plan(&root, &release, bytes)?;
+            cancelled()?;
+            let _guard = crate::updater::begin_file_transaction()?;
+            let _installation = crate::instance::lock_install(&root)?;
+            return crate::change_mod(&state, || {
+                let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
+                ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
+                vise::modern_install(&root, &release, expected, entries)
+            }).map_err(anyhow::Error::msg);
+        }
+        ensure!(action == "update", "Legacy VISE migration needs your approval");
         ensure!(!state.runner.busy(), "Stop gameplay before updating");
         vise::ready(&root)?;
         let local = root.join(format!("{}.zip", vise::NAME));

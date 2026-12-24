@@ -1,4 +1,4 @@
-﻿import { test } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -48,10 +48,17 @@ test('uninstalled, disabled, manual, opted-out or busy mods are never auto-insta
  assert.equal(opted.calls.length,0)
 })
 test('a reviewed VISE upgrade stays manual and does not block managed Kerosene',async()=>{
- const vise={id:'vise',manual:false,actions:['update'],latest:'0.9.8',update_version:'0.9.7'}
+ const vise={id:'vise',installed:'0.7.1',manual:false,actions:['update'],latest:'0.9.8',update_version:'0.9.7'}
  const {run,calls}=fixture({rows:[vise,current]})
  await run()
  assert.deepEqual(calls.filter(([name])=>name==='provider_apply').map(([,args])=>args.id),['kerosene'])
+})
+test('official VISE foundation updates use the existing automatic update preferences',async()=>{
+ const vise={id:'vise',installed:'0.9.7',manual:false,actions:['update'],latest:'0.9.10',update_version:'0.9.10'}
+ const {run,calls}=fixture({rows:[vise,current]})
+ await run()
+ assert.deepEqual(calls.filter(([name])=>name==='provider_apply').map(([,args])=>[args.id,args.action,args.version]),
+   [['vise','auto_update','0.9.10'],['kerosene','auto_update','0.14.5-alpha']])
 })
 test('verified engine handoff needs confirmation and cannot loop after interrupted setup',async()=>{
  const saved={}
