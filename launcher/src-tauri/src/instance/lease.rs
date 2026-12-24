@@ -74,7 +74,9 @@ fn lock_directory(root: &Path) -> Result<Vec<Held>> {
     let current = root.join(LOCK);
     let legacy = root.join(LEGACY_LOCK);
     let legacy_marker = root.join("vodka-portable.txt").try_exists()?;
-    let stg_install = legacy_marker || current.try_exists()? || root.join("stg-portable.txt").try_exists()?;
+    let owned_legacy = legacy_marker
+        && (root.join(".stg-owner").is_file() || root.join("stg-launcher.exe").is_file());
+    let stg_install = owned_legacy || current.try_exists()? || root.join("stg-portable.txt").try_exists()?;
     let mut locks = Vec::new();
     // Existing installs keep their old lease for rollback. New StG installs
     // use only the StG lease. Other launch roots retain upstream coordination.

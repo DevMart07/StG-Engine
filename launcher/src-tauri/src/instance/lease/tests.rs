@@ -154,3 +154,14 @@ fn fresh_stg_has_only_the_new_lease_and_upgraded_stg_respects_both() {
     assert!(acquire(&root.join(LOCK)).is_err());
     assert_eq!(upgraded.locks.len(), 2);
 }
+
+#[test]
+fn an_upstream_portable_marker_alone_still_uses_only_the_legacy_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("vodka-portable.txt"), b"").unwrap();
+    let installation = lock_install(root).unwrap();
+    assert!(root.join(LEGACY_LOCK).is_file());
+    assert!(!root.join(LOCK).exists());
+    assert_eq!(installation.locks.len(), 1);
+}
