@@ -557,29 +557,32 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
         return;
     }
     let _zone = larp_tracy::zone!("write watch: ask ahead");
-    let covered = ask_ahead_ranges(ranges, false);
-    if covered.is_empty() {
-        return;
-    }
-    let final_now = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
-    let mut ahead = AHEAD.write().unwrap_or_else(|e| e.into_inner());
-    if ahead.kept {
-        return;
-    }
-    ahead.ranges = covered;
-    ahead.asked = final_now;
-    AHEAD_ACTIVE.store(!ahead.ranges.is_empty(), Ordering::Release);
-    #[cfg(feature = "diagnostics")]
-    calls::covering(&ahead.ranges, ranges);
+    with_ask_scratch(|scratch| {
+        ask_ahead_ranges(ranges, false, scratch);
+        if scratch.covered.is_empty() {
+            return;
+        }
+        let final_now = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut ahead = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+        if ahead.kept {
+            return;
+        }
+        std::mem::swap(&mut ahead.ranges, &mut scratch.covered);
+        ahead.asked = final_now;
+        AHEAD_ACTIVE.store(!ahead.ranges.is_empty(), Ordering::Release);
+        #[cfg(feature = "diagnostics")]
+        calls::covering(&ahead.ranges, ranges);
+    });
 }
 
 // Physical views fall back to guarded reads. Filter them before allocating
 // page intervals, retaining duplicates for the batch and retry logic.
 fn watchable_pages(
     ranges: &[(usize, usize)],
+    pieces: &mut Vec<(usize, usize)>,
     mut is_view: impl FnMut(usize) -> bool,
-) -> Vec<(usize, usize)> {
-    let mut pieces = Vec::new();
+) {
+    pieces.clear();
     for &(start, end) in ranges {
         if start >= end {
             continue;
@@ -591,16 +594,47 @@ fn watchable_pages(
             pieces.push((first, end.div_ceil(PAGE)));
         }
     }
-    pieces
 }
 
-fn ask_ahead_ranges(ranges: &[(usize, usize)], allow_singletons: bool) -> Vec<(usize, usize)> {
-    let mut pieces = watchable_pages(ranges, known_view);
+#[derive(Default)]
+struct AskScratch {
+    pieces: Vec<(usize, usize)>,
+    covered: Vec<(usize, usize)>,
+}
+
+impl AskScratch {
+    fn recycle(&mut self) {
+        // At most 128 KiB per vector on x64. Keep usual submission buffers
+        // without letting an exceptional batch retain a large allocation.
+        const RETAIN: usize = 8192;
+        for ranges in [&mut self.pieces, &mut self.covered] {
+            ranges.clear();
+            if ranges.capacity() > RETAIN {
+                *ranges = Vec::new();
+            }
+        }
+    }
+}
+
+fn with_ask_scratch(ask: impl FnOnce(&mut AskScratch)) {
+    thread_local! {
+        static SCRATCH: std::cell::RefCell<AskScratch> =
+            const { std::cell::RefCell::new(AskScratch { pieces: Vec::new(), covered: Vec::new() }) };
+    }
+    let mut scratch = SCRATCH.take();
+    ask(&mut scratch);
+    scratch.recycle();
+    SCRATCH.set(scratch);
+}
+
+fn ask_ahead_ranges(ranges: &[(usize, usize)], allow_singletons: bool, scratch: &mut AskScratch) {
+    let AskScratch { pieces, covered } = scratch;
+    watchable_pages(ranges, pieces, known_view);
+    covered.clear();
     if pieces.is_empty() || (!allow_singletons && pieces.len() < 2) {
-        return Vec::new();
+        return;
     }
     pieces.sort_unstable();
-    let mut covered = Vec::new();
     let mut i = 0;
     while i < pieces.len() {
         let first = pieces[i].0;
@@ -614,17 +648,16 @@ fn ask_ahead_ranges(ranges: &[(usize, usize)], allow_singletons: bool) -> Vec<(u
             k += 1;
         }
         if k - i >= 2 {
-            ask_run(&pieces[i..k], &mut covered);
+            ask_run(&pieces[i..k], covered);
         }
         i = k;
     }
     if allow_singletons {
         // A failed batch can leave uncovered ranges when it splits down
         // to individual pieces. Ask about those once for the submission.
-        ask_singletons(&pieces, &mut covered, ask_kernel);
+        ask_singletons(pieces, covered, ask_kernel);
     }
-    merge_page_intervals(&mut covered);
-    covered
+    merge_page_intervals(covered);
 }
 
 /// Append successful singletons for one final merge (victorportelada,
@@ -710,16 +743,18 @@ pub(crate) fn ask_ahead_done() {
 pub(crate) fn ask_once(ranges: &[(usize, usize)]) {
     let _zone = larp_tracy::zone!("write watch: one asking");
     ask_once_end();
-    let covered = ask_ahead_ranges(ranges, true);
-    let final_now = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
-    let mut ahead = AHEAD.write().unwrap_or_else(|e| e.into_inner());
-    ahead.ranges = covered;
-    ahead.asked = final_now;
-    ahead.kept = !ahead.ranges.is_empty();
-    KEPT.store(ahead.kept, Ordering::Release);
-    AHEAD_ACTIVE.store(ahead.kept, Ordering::Release);
-    #[cfg(feature = "diagnostics")]
-    calls::covering(&ahead.ranges, ranges);
+    with_ask_scratch(|scratch| {
+        ask_ahead_ranges(ranges, true, scratch);
+        let final_now = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut ahead = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+        std::mem::swap(&mut ahead.ranges, &mut scratch.covered);
+        ahead.asked = final_now;
+        ahead.kept = !ahead.ranges.is_empty();
+        KEPT.store(ahead.kept, Ordering::Release);
+        AHEAD_ACTIVE.store(ahead.kept, Ordering::Release);
+        #[cfg(feature = "diagnostics")]
+        calls::covering(&ahead.ranges, ranges);
+    });
 }
 
 /// The submission's one asking stands no longer: its refreshes are done,
@@ -4002,16 +4037,36 @@ mod watch_tests {
     #[test]
     fn watchable_pages_filters_before_allocating_and_preserves_retries() {
         let views = [(1, PAGE + 1); 256];
-        assert_eq!(watchable_pages(&views, |_| true).capacity(), 0);
+        let mut pages = Vec::new();
+        watchable_pages(&views, &mut pages, |_| true);
+        assert_eq!(pages.capacity(), 0);
         let ranges = [(0, 0), (3, 1), (1, PAGE), (PAGE + 1, 2 * PAGE + 1), (2, PAGE)];
         let mut queries = Vec::new();
-        let pages = watchable_pages(&ranges, |at| {
+        watchable_pages(&ranges, &mut pages, |at| {
             queries.push(at);
             at == PAGE
         });
         assert_eq!(queries, [0, PAGE, 0]);
         assert_eq!(pages, [(0, 1), (0, 1)]);
-        assert_eq!(watchable_pages(&ranges, |_| false), [(0, 1), (1, 3), (0, 1)]);
+        let allocation = pages.as_ptr();
+        watchable_pages(&ranges, &mut pages, |_| false);
+        assert_eq!(pages, [(0, 1), (1, 3), (0, 1)]);
+        assert_eq!(pages.as_ptr(), allocation);
+    }
+
+    #[test]
+    fn asking_recycles_old_coverage_without_retaining_oversized_scratch() {
+        let mut scratch = AskScratch { pieces: Vec::with_capacity(16_384), covered: Vec::with_capacity(8) };
+        let mut active = Vec::with_capacity(16);
+        active.push((100, 103));
+        scratch.covered.push((200, 202));
+        let retired = active.as_ptr();
+        std::mem::swap(&mut active, &mut scratch.covered);
+        scratch.recycle();
+        assert_eq!(active, [(200, 202)]);
+        assert!(scratch.covered.is_empty());
+        assert_eq!(scratch.covered.as_ptr(), retired);
+        assert_eq!(scratch.pieces.capacity(), 0);
     }
 
     #[test]
