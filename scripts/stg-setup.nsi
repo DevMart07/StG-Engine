@@ -5,7 +5,7 @@ Var Portable
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-dev.13"
+Name "StG Engine 0.1.0-dev.13.1"
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
@@ -70,7 +70,7 @@ Section "StG Engine (required)"
   ${EndIf}
   !insertmacro apply install
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.13"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.13.1"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
