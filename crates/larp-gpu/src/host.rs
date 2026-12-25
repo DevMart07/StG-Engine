@@ -579,6 +579,8 @@ enum PreludeUploads {
     Off,
     /// Those of plain buffers that are not bulk ([`upload_route`]).
     Plain,
+    /// Only the fed graphics heap, on hosts with a shared hardware queue.
+    FedHeap,
     /// Every upload a graphics list can make, short of a bulk drain: also
     /// those into slabs the CPU maps or that lie in a shared heap, into
     /// tiled buffers and of pieces. The copy queue is left with nothing to
@@ -592,7 +594,11 @@ impl PreludeUploads {
     /// Where it does, the copy queue keeps what it has: `all` is `1` there,
     /// and nothing changes for that host.
     fn on(self, copy_queue_parallel: bool) -> Self {
-        if self == Self::All && copy_queue_parallel { Self::Plain } else { self }
+        match (self, copy_queue_parallel) {
+            (Self::All, true) => Self::Plain,
+            (Self::FedHeap, true) => Self::Off,
+            _ => self,
+        }
     }
 }
 
@@ -606,8 +612,14 @@ impl PreludeUploads {
 fn prelude_uploads_mode() -> PreludeUploads {
     static MODE: OnceLock<PreludeUploads> = OnceLock::new();
     let resolve = || {
-        let asked = prelude_uploads_setting(std::env::var("LARP_PRELUDE_UPLOADS").ok().as_deref());
-        let mode = asked.on(crate::vendor::policy().copy_queue_parallel);
+        let legacy = std::env::var_os("LARP_PRELUDE_UPLOADS");
+        let trial = upload_routing_trial();
+        let parallel = crate::vendor::policy().copy_queue_parallel;
+        let asked = requested_upload_mode(legacy.as_deref(), trial);
+        let mode = asked.on(parallel);
+        if trial.is_some() && crate::vendor::selected() {
+            tracing::info!(?mode, parallel, legacy_override = legacy.is_some(), "STG upload routing trial");
+        }
         if asked == PreludeUploads::All {
             tracing::info!(
                 all = mode == PreludeUploads::All,
@@ -620,6 +632,22 @@ fn prelude_uploads_mode() -> PreludeUploads {
     // The vendor policy is the host's once a device is selected; before
     // that the answer is not kept.
     if crate::vendor::selected() { *MODE.get_or_init(resolve) } else { resolve() }
+}
+
+fn upload_routing_trial() -> Option<bool> {
+    static TRIAL: OnceLock<Option<bool>> = OnceLock::new();
+    *TRIAL.get_or_init(|| match std::env::var("STG_UPLOAD_ROUTING").as_deref() {
+        Ok("0") => Some(false),
+        Ok("1") => Some(true),
+        _ => None,
+    })
+}
+
+fn requested_upload_mode(legacy: Option<&std::ffi::OsStr>, trial: Option<bool>) -> PreludeUploads {
+    match (legacy, trial) {
+        (None, Some(true)) => PreludeUploads::FedHeap,
+        (legacy, _) => prelude_uploads_setting(legacy.and_then(std::ffi::OsStr::to_str)),
+    }
 }
 
 fn prelude_uploads_on() -> bool {
@@ -678,8 +706,13 @@ fn upload_route(mode: PreludeUploads, prelude: Option<bool>, class: CopyClass, b
         return UploadRoute::CopyQueue;
     };
     let all = mode == PreludeUploads::All;
-    let bulk = if all { BULK_COPY_BYTES } else { EARLY_COPY_BYTES };
-    if (class == CopyClass::Pieces && !all) || !takes || (bytes >= bulk && !holds) {
+    let fed_only = mode == PreludeUploads::FedHeap;
+    let bulk = if all || fed_only { BULK_COPY_BYTES } else { EARLY_COPY_BYTES };
+    if (fed_only && class != CopyClass::Heap)
+        || (class == CopyClass::Pieces && !all)
+        || !takes
+        || (bytes >= bulk && !holds)
+    {
         return UploadRoute::CopyQueue;
     }
     UploadRoute::Prelude
@@ -1282,7 +1315,7 @@ mod prelude_upload_tests {
         BULK_COPY_BYTES, CopyClass, D3D12_HEAP_TYPE, D3D12_HEAP_TYPE_CUSTOM, D3D12_HEAP_TYPE_DEFAULT,
         D3D12_HEAP_TYPE_GPU_UPLOAD, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD, EARLY_COPY_BYTES, PreludeList,
         PreludeUploads, UploadMark, UploadPrelude, UploadRoute, copy_stream, copy_within, prelude_takes,
-        prelude_uploads_setting, upload_route, uploads_first,
+        prelude_uploads_setting, requested_upload_mode, upload_route, uploads_first,
     };
     use std::cell::Cell;
 
@@ -1292,6 +1325,36 @@ mod prelude_upload_tests {
         [0, 1, 4096, EARLY_COPY_BYTES - 1, EARLY_COPY_BYTES, BULK_COPY_BYTES - 1, BULK_COPY_BYTES, u64::MAX];
     const PLAIN: PreludeUploads = PreludeUploads::Plain;
     const ALL: PreludeUploads = PreludeUploads::All;
+
+    #[test]
+    fn fed_heap_trial_is_opt_in_and_respects_the_existing_override() {
+        use std::ffi::OsStr;
+
+        assert_eq!(requested_upload_mode(None, None), PreludeUploads::Off);
+        assert_eq!(requested_upload_mode(None, Some(false)), PreludeUploads::Off);
+        let mode = requested_upload_mode(None, Some(true));
+        assert_eq!(mode.on(false), PreludeUploads::FedHeap);
+        assert_eq!(mode.on(true), PreludeUploads::Off);
+        for (setting, expected) in [("0", PreludeUploads::Off), ("1", PLAIN), ("all", ALL)] {
+            assert_eq!(requested_upload_mode(Some(OsStr::new(setting)), Some(true)), expected);
+        }
+    }
+
+    #[test]
+    fn fed_heap_trial_leaves_other_destinations_and_bulk_on_the_copy_queue() {
+        let mode = PreludeUploads::FedHeap;
+        for class in [CopyClass::Object, CopyClass::Taken, CopyClass::Pieces] {
+            for holds in [false, true] {
+                assert_eq!(upload_route(mode, Some(holds), class, 4096, true), UploadRoute::CopyQueue);
+            }
+        }
+        let route = |prelude, bytes, takes| upload_route(mode, prelude, CopyClass::Heap, bytes, takes);
+        assert_eq!(route(None, 4096, true), UploadRoute::CopyQueue);
+        assert_eq!(route(Some(true), 4096, false), UploadRoute::CopyQueue);
+        assert_eq!(route(Some(false), BULK_COPY_BYTES - 1, true), UploadRoute::Prelude);
+        assert_eq!(route(Some(false), BULK_COPY_BYTES, true), UploadRoute::CopyQueue);
+        assert_eq!(route(Some(true), BULK_COPY_BYTES, true), UploadRoute::Prelude);
+    }
     /// Every kind of memory a destination lies in (`None`: a reserved buffer).
     const HEAPS: [Option<D3D12_HEAP_TYPE>; 6] = [
         None,
@@ -2044,7 +2107,7 @@ pub(crate) fn copy_line(frames: f64) {
     let p: [u64; 2 * COPY_CLASSES + 1] = std::array::from_fn(|i| PRELUDE_UPLOAD_COUNTS[i].swap(0, Ordering::Relaxed));
     let n = |v: u64| v as f64 / frames;
     let mb = |v: u64| v as f64 / 1e6 / frames;
-    let shown = crate::cardzones::times();
+    let shown = crate::cardzones::times() || upload_routing_trial().is_some();
     macro_rules! say {
         ($($line:tt)*) => {
             if shown { tracing::info!($($line)*) } else { tracing::debug!($($line)*) }
@@ -14068,7 +14131,7 @@ impl Host {
             // whichever way the others go. Asked only where the answer is
             // used: a prelude to record in, or one's uploads to go behind.
             let mode = prelude_uploads_mode();
-            let on = coalesce.is_some() && mode != PreludeUploads::Off;
+            let on = coalesce.is_some() && matches!(mode, PreludeUploads::Plain | PreludeUploads::All);
             let plain: Vec<bool> = if on || PRELUDE_UPLOADS.unwaited() {
                 let (all, tiles_after_copies) = (mode == PreludeUploads::All, self.tiles_after_copies());
                 up.iter().map(|send| prelude_destination(send, all, tiles_after_copies)).collect()
@@ -14590,7 +14653,7 @@ impl Host {
         // With [`PreludeUploads::All`] the slots in a shared heap too.
         let mode = prelude_uploads_mode();
         if let Some(prelude) = prelude
-            && mode != PreludeUploads::Off
+            && matches!(mode, PreludeUploads::Plain | PreludeUploads::All)
             && upload_route(mode, Some(true), CopyClass::Object, 0, {
                 let (all, tiles_after_copies) = (mode == PreludeUploads::All, self.tiles_after_copies());
                 zeros.iter().all(|z| prelude_takes(heap_type(&z.0), false, all, tiles_after_copies))
