@@ -1018,7 +1018,23 @@ function mountShell(): void {
   listenForClose()
   window.addEventListener('resize', fitShell)
   void document.fonts.ready.then(fitShell)
-  const visibility = () => document.documentElement.classList.toggle('stg-hidden', document.hidden)
+  let minimized = false
+  let visibilityRequest = 0
+  const visibility = () => document.documentElement.classList.toggle('stg-hidden', document.hidden || minimized)
+  // WebView2 can keep document.visibilityState visible when the native window is minimized.
+  if (isTauri()) {
+    const appWindow = getCurrentWindow()
+    const refreshMinimized = async () => {
+      const request = ++visibilityRequest
+      const value = await appWindow.isMinimized().catch(() => undefined)
+      if (request !== visibilityRequest || value === undefined) return
+      minimized = value
+      visibility()
+    }
+    void appWindow.onResized(refreshMinimized).catch(() => {})
+    void appWindow.onFocusChanged(refreshMinimized).catch(() => {})
+    void refreshMinimized()
+  }
   document.addEventListener('visibilitychange', visibility)
   visibility()
   const brandMark = `<img class="brand-mark" src="/stg-small.png" alt="StG" draggable="false">`

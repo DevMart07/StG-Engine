@@ -259,7 +259,7 @@ fn parse_hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
 fn preset_caption(preset: &str) -> Option<u32> {
     // shell.css uses --bg for --frame. Store palette.ts colors in COLORREF order (0x00BBGGRR).
     Some(match preset {
-        "ember" => 0x0012_0b08,
+        "ember" => 0x002a_1a11,
         "obsidian" => 0x000c_0c0c,
         "paper" => 0x00f3_f6f7,
         "vice" => 0x0014_070b,
@@ -282,7 +282,7 @@ fn caption_colorref_and_dark(theme: Option<&Theme>) -> (u32, bool) {
                 .map(|(r, g, b)| u32::from_le_bytes([r, g, b, 0]))
                 .or_else(|| preset_caption(&t.preset))
         })
-        .unwrap_or(0x0012_0b08);
+        .unwrap_or(0x002a_1a11);
     let [r, g, b, _] = colorref.to_le_bytes();
     let luminance = 0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b);
     (colorref, luminance < 140.0)
@@ -1447,7 +1447,7 @@ mod tests {
 
     #[test]
     fn windows_frame_uses_valid_bg_or_preset_regardless_of_panel_color() {
-        assert_eq!(caption_colorref_and_dark(None), (0x0012_0b08, true));
+        assert_eq!(caption_colorref_and_dark(None), (0x002a_1a11, true));
         let mut custom = Theme {
             preset: "paper".into(),
             colors: Default::default(),
