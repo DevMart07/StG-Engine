@@ -118,7 +118,8 @@ pub(crate) fn times() -> bool {
 #[inline(never)]
 fn times_init(state: &AtomicU8, on: &OnceLock<bool>) -> bool {
     *on.get_or_init(|| {
-        let enabled = std::env::var("LARP_CARD_TIMES").is_ok_and(|value| !value.is_empty() && value != "0");
+        let enabled = crate::stg::trial_gpu_timing()
+            || std::env::var("LARP_CARD_TIMES").is_ok_and(|value| !value.is_empty() && value != "0");
         // No dependent data: this byte is the entire answer.
         if crate::pipeline::hot_flags_cache() {
             state.store(1 + u8::from(enabled), Ordering::Relaxed);
@@ -1054,7 +1055,8 @@ mod tests {
 
     #[test]
     fn times_matches_the_once_lock_with_or_without_the_cache() {
-        let expected = std::env::var("LARP_CARD_TIMES").is_ok_and(|s| !s.is_empty() && s != "0");
+        let expected = crate::stg::trial_gpu_timing()
+            || std::env::var("LARP_CARD_TIMES").is_ok_and(|s| !s.is_empty() && s != "0");
         let state = AtomicU8::new(0);
         let on = OnceLock::new();
         assert_eq!(times_init(&state, &on), expected);

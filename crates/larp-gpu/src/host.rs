@@ -11863,9 +11863,7 @@ fn plan_card_order(
     use std::sync::Arc;
     let profile = crate::stg::start();
     let SubmitCopies { items, written, by_copy, gpu_writes, owners, owner_index, .. } = copies;
-    static INDEXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let indexed = *INDEXED.get_or_init(|| std::env::var("STG_CARD_OWNER_INDEX").as_deref() == Ok("1"));
-    let mut ownership = owner_ranges::OwnerQueries::new(by_copy, owner_index, indexed);
+    let mut ownership = owner_ranges::OwnerQueries::new(by_copy, owner_index, crate::stg::owner_index_enabled());
     let card = CARD_WORK.lock().unwrap_or_else(|e| e.into_inner()).is_some();
     let any_written = |from: usize, to: usize| touches(written, from, to);
     let shaders_write = |copy: usize, before_list: usize, from: usize, to: usize| {

@@ -11,7 +11,38 @@ use windows_sys::Win32::System::{
 
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("STG_PROFILE").as_deref() == Ok("1"))
+    *ON.get_or_init(|| {
+        trial_trace() != TrialTrace::Off || std::env::var("STG_PROFILE").as_deref() == Ok("1")
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrialTrace {
+    Off,
+    Cpu,
+    Gpu,
+}
+
+fn parse_trial_trace(mode: Option<&str>) -> TrialTrace {
+    match mode {
+        Some("cpu") => TrialTrace::Cpu,
+        Some("gpu") => TrialTrace::Gpu,
+        _ => TrialTrace::Off,
+    }
+}
+
+fn trial_trace() -> TrialTrace {
+    static MODE: OnceLock<TrialTrace> = OnceLock::new();
+    *MODE.get_or_init(|| parse_trial_trace(std::env::var("STG_TRIAL_TRACE").ok().as_deref()))
+}
+
+pub(crate) fn trial_gpu_timing() -> bool {
+    trial_trace() == TrialTrace::Gpu
+}
+
+pub(crate) fn owner_index_enabled() -> bool {
+    static INDEXED: OnceLock<bool> = OnceLock::new();
+    *INDEXED.get_or_init(|| std::env::var("STG_CARD_OWNER_INDEX").as_deref() == Ok("1"))
 }
 
 pub(crate) const LOCK: usize = 0;
@@ -105,6 +136,15 @@ pub(crate) struct Window {
 }
 impl Window {
     pub(crate) fn new() -> Option<Self> {
+        if trial_trace() != TrialTrace::Off {
+            tracing::info!(
+                pid = std::process::id(),
+                engine_profile = enabled(),
+                gpu_timing = crate::cardzones::times(),
+                owner_index_requested = owner_index_enabled(),
+                "STG trial trace active"
+            );
+        }
         enabled().then(|| Self {
             since: Instant::now(),
             last_cpu: cpu(),
@@ -144,6 +184,14 @@ impl Window {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trial_trace_requires_an_explicit_mode() {
+        for value in [None, Some(""), Some("0"), Some("1"), Some("unknown")] {
+            assert_eq!(parse_trial_trace(value), TrialTrace::Off);
+        }
+        assert_eq!(parse_trial_trace(Some("cpu")), TrialTrace::Cpu);
+        assert_eq!(parse_trial_trace(Some("gpu")), TrialTrace::Gpu);
+    }
     #[test]
     fn stg_peak_keeps_matching_payload() {
         let mut b = Batch::default();
