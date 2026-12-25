@@ -1396,11 +1396,24 @@ mod prelude_upload_tests {
     #[test]
     #[ignore = "run alone on a hardware adapter with LARP_D3D12_DEBUG=1"]
     fn prelude_uploads_reach_the_next_list_in_default_and_cpu_mapped_heaps() {
+        verify_upload_order(true, false);
+    }
+
+    #[test]
+    #[ignore = "run alone on a hardware adapter"]
+    fn both_upload_routes_publish_identical_bytes_to_the_consumer() {
+        verify_upload_order(false, true);
+    }
+
+    fn verify_upload_order(require_debug: bool, compare_copy_queue: bool) {
         use super::*;
         const LINE: u64 = 1 << 16;
         const LEN: u64 = 4096;
         let host = host().expect("D3D12 host");
-        let messages = host.messages.as_ref().expect("enable the D3D12 debug layer");
+        let messages = host.messages.as_ref();
+        if require_debug {
+            assert!(messages.is_some(), "enable the D3D12 debug layer");
+        }
         let mut submitted = host.submitted.lock().unwrap();
         assert_eq!(submissions(), (0, 0), "run this test alone");
         crate::shadow::note_fed_element_alias();
@@ -1420,7 +1433,9 @@ mod prelude_upload_tests {
         unsafe { host.device.CreateReservedResource(&desc, D3D12_RESOURCE_STATE_COMMON, None, &mut reserved) }.unwrap();
         assert_eq!(heap_type(&reserved.unwrap()), None);
         // SAFETY: the queue lives as long as the host.
-        unsafe { messages.ClearStoredMessages() };
+        if let Some(messages) = messages {
+            unsafe { messages.ClearStoredMessages() };
+        }
 
         let (default, default_heap) = host.uav_buffer_in_heap(Pool::FedHeap, 3 * LINE).unwrap();
         assert_eq!(heap_type(&default), Some(D3D12_HEAP_TYPE_DEFAULT));
@@ -1448,7 +1463,12 @@ mod prelude_upload_tests {
         println!("memories tested: {}", heaps.len());
         let (src, data) = host.upload_buffer(Pool::Upload, LINE).unwrap();
         let readback = host.read_back_buffer(Pool::ReadBack, 3 * LEN).unwrap();
-        for (round, (dst, heap, mapped)) in heaps.iter().cycle().take(6).enumerate() {
+        let routes = heaps.iter().flat_map(|heap| {
+            [false, true].into_iter()
+                .filter(move |&dedicated| !dedicated || (compare_copy_queue && heap.2.is_none()))
+                .map(move |dedicated| (heap, dedicated))
+        });
+        for (round, ((dst, heap, mapped), dedicated)) in routes.cycle().take(6).enumerate() {
             let alias = host.uav_buffer_from(heap, LINE, 2 * LINE).unwrap();
             let number = STARTED.fetch_add(1, Ordering::AcqRel) + 1;
             let bytes = |salt: usize| (0..LEN as usize).map(|i| (i * 7 + salt + round * 31) as u8).collect::<Vec<u8>>();
@@ -1462,10 +1482,19 @@ mod prelude_upload_tests {
             }
             let mut prelude = PreludeSends::default();
             let copies = [CopyUp { class: CopyClass::Heap, to: dst, from: &src, at: LINE, offset: 0, len: LEN }];
-            host.prelude_uploads(number, PreludeList::Uploads, &copies, &mut prelude, true);
+            let previous_waits = COPY_WAITS[0].load(Ordering::Relaxed);
+            if dedicated {
+                host.copy_send(number, &copies);
+                host.behind_copies(crate::queues::GRAPHICS);
+            } else {
+                host.prelude_uploads(number, PreludeList::Uploads, &copies, &mut prelude, true);
+            }
             let (lease, list) = host.small_list().unwrap();
             // SAFETY: live buffers that hold the ranges; waited for below.
             unsafe {
+                if dedicated {
+                    list.ResourceBarrier(&[scatter_alias_barrier(&alias)]);
+                }
                 list.CopyBufferRegion(&readback, 0, &alias, 0, LEN);
                 list.ResourceBarrier(&[scatter_alias_barrier(&alias)]);
                 list.CopyBufferRegion(&readback, LEN, dst, LINE, LEN);
@@ -1473,6 +1502,11 @@ mod prelude_upload_tests {
                 list.Close().unwrap();
                 prelude.push(list.cast().unwrap());
                 host.flush_prelude_sends(&mut submitted, &mut prelude);
+                // In the dedicated route the graphics batch has only the
+                // consumer. The helper does not signal a consumer-only batch.
+                if dedicated {
+                    host.signal(&mut submitted, crate::queues::GRAPHICS).unwrap();
+                }
                 host.fences[crate::queues::GRAPHICS]
                     .SetEventOnCompletion(submitted[crate::queues::GRAPHICS], HANDLE::default())
                     .unwrap();
@@ -1482,23 +1516,27 @@ mod prelude_upload_tests {
                 let result = std::slice::from_raw_parts(ptr.cast::<u8>(), 3 * LEN as usize).to_vec();
                 readback.Unmap(0, Some(&D3D12_RANGE::default()));
                 let [by_alias, by_heap, in_place] = std::array::from_fn(|i| &result[i * LEN as usize..][..LEN as usize]);
-                assert!(by_alias == copied && by_heap == copied, "round {round}: the prelude's upload");
+                assert!(by_alias == copied && by_heap == copied, "round {round}: dedicated={dedicated}");
                 assert!(mapped.is_none() || in_place == written, "round {round}: the write in place");
             }
+            assert_eq!(COPY_WAITS[0].load(Ordering::Relaxed) - previous_waits, u64::from(dedicated));
+            println!("round {round}: dedicated={dedicated}, mapped={}, consumer bytes verified", mapped.is_some());
             keep_small(number, (lease, list), Vec::new());
             FINISHED.store(number, Ordering::Release);
             bury(number);
         }
-        // SAFETY: each message buffer is sized by the debug queue.
-        unsafe {
-            for i in 0..messages.GetNumStoredMessages() {
-                let mut size = 0;
-                messages.GetMessage(i, None, &mut size).unwrap();
-                let mut buffer = vec![0u64; size.div_ceil(8)];
-                let msg = buffer.as_mut_ptr().cast::<D3D12_MESSAGE>();
-                messages.GetMessage(i, Some(msg), &mut size).unwrap();
-                let description = std::slice::from_raw_parts((*msg).pDescription, (*msg).DescriptionByteLength);
-                assert!((*msg).Severity.0 > D3D12_MESSAGE_SEVERITY_WARNING.0, "{}", String::from_utf8_lossy(description));
+        if let Some(messages) = messages {
+            // SAFETY: each message buffer is sized by the debug queue.
+            unsafe {
+                for i in 0..messages.GetNumStoredMessages() {
+                    let mut size = 0;
+                    messages.GetMessage(i, None, &mut size).unwrap();
+                    let mut buffer = vec![0u64; size.div_ceil(8)];
+                    let msg = buffer.as_mut_ptr().cast::<D3D12_MESSAGE>();
+                    messages.GetMessage(i, Some(msg), &mut size).unwrap();
+                    let description = std::slice::from_raw_parts((*msg).pDescription, (*msg).DescriptionByteLength);
+                    assert!((*msg).Severity.0 > D3D12_MESSAGE_SEVERITY_WARNING.0, "{}", String::from_utf8_lossy(description));
+                }
             }
         }
     }
