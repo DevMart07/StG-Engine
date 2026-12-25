@@ -27,7 +27,6 @@ use crate::hostmem::Pool;
 mod cardwait;
 mod ending;
 mod hitch_detail;
-mod owner_ranges;
 mod sweepfree;
 mod vblanks;
 mod fedscatter;
@@ -11751,7 +11750,6 @@ struct SubmitCopies {
     // Keep buckets across submissions. Clear strong references before
     // returning scratch storage so a flight's resource lifetime is unchanged.
     owners: FastMap<usize, std::sync::Arc<crate::shadow::Shadow>>,
-    owner_index: owner_ranges::OwnerIndex,
 }
 
 impl SubmitCopies {
@@ -11805,7 +11803,6 @@ impl SubmitCopies {
         self.spans.clear();
         self.by_shadow.reuse();
         self.writes.clear();
-        self.owner_index.clear();
     }
 
     fn snapshot(&mut self, line: &Line) {
@@ -11839,7 +11836,7 @@ fn prepare_copies(runs: &[&HostList], late: bool, copies: &mut SubmitCopies) {
         copies.gather(i, &list.deferred().copies);
     }
     if planning && !copies.has_run && !copies.items.is_empty() {
-        plan_card_order(runs, copies);
+        plan_card_order(runs, copies, &copies.owners);
     }
     copies.owners.reuse();
 }
@@ -11857,13 +11854,13 @@ fn plan_cpu_fill(plan: &mut FastMap<usize, Planned>, step: &CardStep) {
 /// Which steps the card can do in queue order instead of settling the flights.
 fn plan_card_order(
     runs: &[&HostList],
-    copies: &mut SubmitCopies,
+    copies: &SubmitCopies,
+    owners: &FastMap<usize, std::sync::Arc<crate::shadow::Shadow>>,
 ) {
     let _zone = larp_tracy::zone!("plan_card_order");
-    use std::sync::Arc;
     let profile = crate::stg::start();
-    let SubmitCopies { items, written, by_copy, gpu_writes, owners, owner_index, .. } = copies;
-    let mut ownership = owner_ranges::OwnerQueries::new(by_copy, owner_index, crate::stg::owner_index_enabled());
+    use std::sync::Arc;
+    let SubmitCopies { items, written, by_copy, gpu_writes, .. } = copies;
     let card = CARD_WORK.lock().unwrap_or_else(|e| e.into_inner()).is_some();
     let any_written = |from: usize, to: usize| touches(written, from, to);
     let shaders_write = |copy: usize, before_list: usize, from: usize, to: usize| {
@@ -11873,6 +11870,11 @@ fn plan_card_order(
         let met = items.iter().filter(|t| t.kind == CardKind::Fill && any_written(t.from, t.to)).count();
         FILL_LATE[3].fetch_add(met as u64, Ordering::Relaxed);
     }
+    let one_owner = |from: usize, to: usize| -> Option<usize> {
+        let mut owners = by_copy.iter().filter(|&&(_, a, b)| a < to && from < b).map(|&(o, _, _)| o);
+        let first = owners.next()?;
+        owners.all(|o| o == first).then_some(first)
+    };
     // (Not the fed heap: the layer puts no copy of its own into it.)
     let usable = |c: &crate::shadow::Shadow, from: usize, len: usize| {
         !c.writes_stay() && c.offset_in(from as u64).is_some() && c.left(from as u64) >= len as u64
@@ -11898,7 +11900,7 @@ fn plan_card_order(
                 if !any_written(src, src + len) {
                     continue;
                 }
-                if let Some(owner) = ownership.sole(src, src + len)
+                if let Some(owner) = one_owner(src, src + len)
                     && let Some(shadow) = crate::shadow::find(src as u64, len as u64)
                     && key(&shadow) == owner
                     && usable(&shadow, src, len)
@@ -11930,7 +11932,7 @@ fn plan_card_order(
                     if !usable(&source, src, len) || !usable(&dest, dst, len) || key(&source) == key(&dest) {
                         return Err("the fed heap's copy, too short, or the same copy");
                     }
-                    if ownership.other(key(&source), src, src + len) {
+                    if by_copy.iter().any(|&(o, a, b)| a < src + len && src < b && o != key(&source)) {
                         return Err("another copy's shaders write its source");
                     }
                     // The other steps over the destination's bytes. One before
@@ -12013,7 +12015,7 @@ fn plan_card_order(
                 }
                 let (from, to) = (t.from, t.to);
                 let mine = t.shadow_ptr;
-                if !touches(written, from, to) || !ownership.other(mine, from, to) {
+                if !touches_other(written, by_copy, mine, from, to) {
                     continue;
                 }
                 let Some(copy) = clone_step_shadow(runs, t.list, t.step_idx) else {
@@ -12033,7 +12035,7 @@ fn plan_card_order(
                         if o == 0 {
                             return Err("a read-back writes those bytes");
                         }
-                        if ownership.other(o, a, b) {
+                        if by_copy.iter().any(|&(p, c, d)| p != o && c < b && a < d) {
                             return Err("two copies' shaders write the same bytes");
                         }
                         let source = owners.get(&o).cloned().ok_or("the writing flight is being landed")?;
@@ -12066,7 +12068,7 @@ fn plan_card_order(
         }
     }
     PLANNED.set(plan);
-    crate::stg::card_plan(profile, ownership.checks, ownership.built);
+    crate::stg::card_plan(profile);
 }
 
 /// After the submission's write-watch asking: takes off the plan

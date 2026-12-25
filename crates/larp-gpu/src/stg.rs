@@ -40,11 +40,6 @@ pub(crate) fn trial_gpu_timing() -> bool {
     trial_trace() == TrialTrace::Gpu
 }
 
-pub(crate) fn owner_index_enabled() -> bool {
-    static INDEXED: OnceLock<bool> = OnceLock::new();
-    *INDEXED.get_or_init(|| std::env::var("STG_CARD_OWNER_INDEX").as_deref() == Ok("1"))
-}
-
 pub(crate) const LOCK: usize = 0;
 pub(crate) const BLOCK: usize = 1;
 pub(crate) const CLOSE: usize = 2;
@@ -54,14 +49,12 @@ pub(crate) const SEND: usize = 5;
 const N: usize = 6;
 static TOTAL: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 static CALLS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
-static CARD_PLAN: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static CARD_PLAN: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-pub(crate) fn card_plan(at: Option<Instant>, checks: u64, indexed: bool) {
+pub(crate) fn card_plan(at: Option<Instant>) {
     if let Some(at) = at {
         CARD_PLAN[0].fetch_add(at.elapsed().as_nanos() as u64, Relaxed);
         CARD_PLAN[1].fetch_add(1, Relaxed);
-        CARD_PLAN[2].fetch_add(checks, Relaxed);
-        CARD_PLAN[3].fetch_add(u64::from(indexed), Relaxed);
     }
 }
 #[inline]
@@ -141,7 +134,6 @@ impl Window {
                 pid = std::process::id(),
                 engine_profile = enabled(),
                 gpu_timing = crate::cardzones::times(),
-                owner_index_requested = owner_index_enabled(),
                 "STG trial trace active"
             );
         }
@@ -166,14 +158,13 @@ impl Window {
         let tid = cur.map(|x| x.0);
         let totals = TOTAL.each_ref().map(|x| x.swap(0, Relaxed) / 1000);
         let calls = CALLS.each_ref().map(|x| x.swap(0, Relaxed));
-        let [plan_ns, card_plan_calls, owner_checks, owner_index_builds] =
-            CARD_PLAN.each_ref().map(|x| x.swap(0, Relaxed));
+        let [plan_ns, card_plan_calls] = CARD_PLAN.each_ref().map(|x| x.swap(0, Relaxed));
         let b = std::mem::take(&mut self.batch);
         self.seq += 1;
         tracing::info!(qpc=stamp,seq=self.seq,window_us=elapsed.as_micros() as u64,frames=b.count,
             long=b.long,peak_us=b.worst,peak_qpc=b.peak_qpc,peak_hitch_us=?b.peak,hitch_us=?b.hitch,
             submit_us=?totals,submit_calls=?calls,card_plan_us=plan_ns / 1000,card_plan_calls,
-            owner_checks,owner_index_builds,?tid,?cpu_us,previous_emit_us=self.previous_emit.as_micros() as u64,
+            ?tid,?cpu_us,previous_emit_us=self.previous_emit.as_micros() as u64,
             "STG frame");
         self.since = now;
         self.last_cpu = cur;
