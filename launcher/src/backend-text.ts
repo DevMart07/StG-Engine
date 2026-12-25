@@ -66,6 +66,9 @@ export function backendText(source: string): string {
   if (/^containers\s+scanning for shaders$/i.test(source)) {
     return t('Scanning game shader archives (~1–2 min on first pass)…')
   }
+  if (source === "The driver's shader heap is raised for vodka.exe (fewer 0x887A0005 device resets).") {
+    return t(source).replace(/\bvodka\.exe\b/gi, t('VODKA core'))
+  }
   if (getLanguage() === 'en') return displayBrand(source)
   const benchmark = /^(VIrage failed \(([^)]+)\)|VIrage produced no report)\. Open the run folder to inspect runner-errors\.log\.$/.exec(source)
   if (benchmark) {

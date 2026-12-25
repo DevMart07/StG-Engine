@@ -339,7 +339,7 @@ pub(crate) fn check_gpu_preference(facts: &Facts, exe: &Path) -> Option<Check> {
 }
 
 pub(crate) fn gpu_pref_check(value: Option<&str>) -> Check {
-    let title = "GPU used by vodka.exe";
+    let title = "GPU preference for the selected engine";
     let Some(value) = value else {
         return Check::new("gpupref", title, Status::Info, "Could not be checked.");
     };
@@ -630,7 +630,7 @@ pub(crate) fn check_dxr(facts: &Facts, exe: Option<&Path>) -> Option<Check> {
     let restore = text.is_some_and(|t| backup.as_ref().ok().and_then(Option::as_ref).is_some_and(|b| b.restorable(t, &drs)));
     let app = exe
         .and_then(Path::file_name)
-        .map_or_else(|| "vodka.exe".into(), |n| n.to_string_lossy().into_owned());
+        .map_or_else(|| "selected engine".into(), |n| n.to_string_lossy().into_owned());
     Some(dxr_check(&dxr, &facts.gpu, &app, &drs, repair, restore))
 }
 
@@ -709,7 +709,7 @@ pub(crate) fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
         }
         SetupFix::GpuPref(exe) => {
             set_gpu_pref_high(exe).context("Windows refused the GPU preference.")?;
-            Ok("vodka.exe now runs on the High performance GPU.".into())
+            Ok("The selected engine now uses the High performance GPU.".into())
         }
         SetupFix::Shaders => crate::pcsetup::shaders::clean_shaders(config, root),
     }

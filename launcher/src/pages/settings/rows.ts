@@ -153,7 +153,7 @@ export function renderSection(section: Section, filtering: boolean): string {
         (state.boot?.platform?.runnerChoices.length ? renderPins() : '')
     case 'version':
       return filtering ? '' : `<div class="version-view">
-        <img width="108" src="/stg-small.png" alt="StG"><h2>About &amp; Credits</h2>
+        <div class="about-brand"><img src="/stg-small.png" alt="StG"><strong>Engine</strong></div><h2>About &amp; Credits</h2>
         <p><strong>StG Engine ${stgVersion}</strong> · Build ${esc(state.boot.stgBuild ?? 'development')}<br>
         Independently maintained by the StG community.</p>
         <h3>StG Engine development</h3>

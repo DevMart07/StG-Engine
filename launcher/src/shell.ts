@@ -1025,7 +1025,7 @@ function mountShell(): void {
   app.innerHTML = `
     <div class="app-frame" id="app-frame">
       <div class="titlebar" data-tauri-drag-region>
-        <div class="brand workspace-brand" data-tauri-drag-region title="StG Engine ${stgVersion}">${brandMark}<b data-tauri-drag-region>StG Engine</b></div>
+        <div class="brand workspace-brand" data-tauri-drag-region title="StG Engine ${stgVersion}">${brandMark}<b data-tauri-drag-region>Engine</b></div>
         <div class="stg-shortcuts">
           <button type="button" data-library>Game Library</button>
           <button type="button" data-jump-settings="version">About &amp; Credits</button>

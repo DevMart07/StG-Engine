@@ -36,9 +36,8 @@ html, body {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .boot-splash:not(.is-playing) .dawn-sky,
-  .boot-splash:not(.is-playing) .boot-splash-word {
+  .boot-splash:not(.is-playing) .dawn-sky {
     opacity: 0;
   }
 }
-.boot-splash {background:radial-gradient(ellipse,#151933,#080b12 72%)}
+.boot-splash {background:radial-gradient(ellipse,#2c3c61,#101c30 72%)}

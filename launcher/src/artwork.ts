@@ -24,21 +24,45 @@ function save() {
   try { localStorage.setItem(preference, JSON.stringify({index:current,auto,file:folderImages.has(current)?scenes[current]:''})) } catch { /* Session only */ }
 }
 
-// The browser's compositor owns the timer. No polling, frame callbacks or timers while unmounted.
+// One deadline owns rotation. The compositor only draws its progress.
 class StgArtwork extends HTMLElement {
   private serial = 0
-  private clock?:Animation
+  private progress?: Animation
+  private deadline?: number
+  private startedAt = 0
   private loading=false
   private pause=()=>{
-    const paused=document.hidden||document.documentElement.matches('.stg-running,.stg-hidden')||
+    const paused=!this.isConnected||document.hidden||document.documentElement.matches('.stg-running,.stg-hidden')||
       this.hasAttribute('data-paused')||!!this.querySelector('dialog[open]')
     if(!paused&&!loaded&&!this.loading) void this.refresh()
-    if(paused||reducedMotion()){
-      this.clock?.pause()
+    const rotating = auto && !reducedMotion()
+    this.toggleAttribute('data-rotating', rotating)
+    if(paused || !rotating) {
+      this.stopClock()
       return
     }
-
-    if(this.clock?.playState==='paused') this.clock.play()
+    if (this.deadline !== undefined) return
+    const remaining = rotationMs - elapsed
+    if (remaining <= 0) {
+      this.select((current + 1) % scenes.length)
+      return
+    }
+    this.startedAt = performance.now()
+    this.progress?.play()
+    this.deadline = window.setTimeout(() => {
+      this.stopClock()
+      this.pause()
+    }, remaining)
+  }
+  private stopClock() {
+    if (this.deadline === undefined) return
+    window.clearTimeout(this.deadline)
+    this.deadline = undefined
+    elapsed = Math.min(rotationMs, elapsed + performance.now() - this.startedAt)
+    if (this.progress) {
+      this.progress.pause()
+      this.progress.currentTime = elapsed
+    }
   }
   private activity=new MutationObserver(this.pause)
   private inView = new IntersectionObserver(entries => {
@@ -46,6 +70,7 @@ class StgArtwork extends HTMLElement {
     this.pause()
   })
   connectedCallback() {
+    this.setAttribute('data-paused', '')
     this.activity.observe(document.documentElement,{attributes:true,attributeFilter:['class']})
     this.inView.observe(this)
     document.addEventListener('visibilitychange',this.pause)
@@ -174,8 +199,8 @@ class StgArtwork extends HTMLElement {
     finally{this.loading=false;for(const url of next.values())URL.revokeObjectURL(url)}
   }
   disconnectedCallback(){
-    elapsed=Number(this.clock?.currentTime??0)
-    this.clock?.cancel()
+    this.stopClock()
+    this.progress?.cancel()
     this.serial++
     this.inView.disconnect()
     this.activity.disconnect()
@@ -190,9 +215,10 @@ class StgArtwork extends HTMLElement {
     this.select(current)
   }
   private select(index:number,resume=0) {
-    this.clock?.cancel()
-    this.clock=undefined
-    elapsed=0
+    this.stopClock()
+    this.progress?.cancel()
+    this.progress=undefined
+    elapsed=Math.min(rotationMs,resume)
     this.serial++
     current=index
     this.dataset.active=String(index)
@@ -220,15 +246,12 @@ class StgArtwork extends HTMLElement {
     })
     if(auto){
       const fill=this.querySelector<HTMLElement>('.art-strip b')!
-      const clock=fill.animate([
+      this.progress=fill.animate([
         { transform:'scaleX(0)' },
         { transform:'scaleX(1)' },
       ],{duration:rotationMs,fill:'both',easing:'linear'})
-      this.clock=clock
-      clock.currentTime=Math.min(rotationMs,resume)
-      clock.onfinish=()=>{
-        if(this.isConnected&&clock===this.clock&&clock.playState==='finished')this.select((current+1)%scenes.length)
-      }
+      this.progress.pause()
+      this.progress.currentTime=elapsed
     }
     this.pause()
     this.querySelector<HTMLButtonElement>('[data-reset]')!.disabled=!local.has(index)

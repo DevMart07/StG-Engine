@@ -102,7 +102,7 @@ test('theme defaults keep descriptions and warnings readable on their actual sur
 
 test('StG header contains no support buttons or social links', () => {
   assert.doesNotMatch(css('shell.ts'), /rail-links|data-link="(?:fluxer|kofi)"/)
-  assert.match(css('shell.ts'), />StG Engine<\/b>/)
+  assert.match(css('shell.ts'), />Engine<\/b>/)
 })
 
 test('theme readout sees the new pressed chip on each transition to and from Custom', () => {

@@ -5,11 +5,6 @@
   --sk: 0deg;
   --stg-border: linear-gradient(125deg,#00bfffaa,#7955ef66,#ff087caa);
 }
-:root[data-theme=ember] {
-  --bg:#080b12; --bg-elevated:#131925; --surface:#1a2233; --surface-hover:#232f48;
-  --border:#263149; --border-strong:#465875; --fg:#f1f5ff; --fg-muted:#b2bfd6;
-  --fg-subtle:#98a8c3; --accent:#4cd8ff; --accent-fg:#060b19; --ok:#56dfbf;
-}
 .app-frame {background:radial-gradient(ellipse at 10% 0%,#00bfff0a,transparent 52%),var(--bg)}
 .app-frame .top {padding:20px var(--gutter) 8px; height:84px; border-bottom:1px solid var(--border)}
 .top .brand .brand-mark {width:80px;height:54px;transform:scale(1.38);object-fit:contain}
@@ -217,7 +212,7 @@
 
 /* Keep the logo and labels stationary while artwork fades behind them. */
 .stg-scene,.stg-scene > i,.stg-scene::after {position:absolute;inset:0;pointer-events:none}
-.stg-scene::after {content:"";background:linear-gradient(180deg,#050922bb,transparent 35%,#05081bae 82%,#050716ed),radial-gradient(ellipse 42% 100% at center,#040619ed 18%,#050a1d99 57%,transparent)}
+.stg-scene::after {content:"";background:linear-gradient(180deg,#13214280,transparent 34%,#0a142d70 80%,#091327c9),radial-gradient(ellipse 42% 100% at center,#101d397e 18%,#14234540 57%,transparent)}
 .stg-hero img {filter:drop-shadow(0 9px 16px #020415)}
 .stg-hero .stg-version,.stg-hero .stg-hardware {background:#060d20d9;color:#edf6ff;padding:3px 9px;border-radius:6px;max-width:28%;text-align:right}
 .stg-shortcuts {display:flex;align-items:center;margin-right:14px;gap:14px}
@@ -252,7 +247,7 @@ dialog .version-actions {position:sticky;bottom:0;background:var(--bg-elevated);
   #launch-more svg, .theme-chip, .btn, dialog, .stg-library progress::-webkit-progress-value {animation:none;transition:none}
 }
 
-/* A Web Animation owns the 30s clock. Pausing pauses both fill and advancement. */
+/* The compositor draws progress while the artwork rotation is active. */
 stg-artwork {position:absolute;inset:0;pointer-events:none}
 .stg-scene {z-index:-1;background:#101b3a}
 .stg-scene > i {opacity:0;background:center 52% / cover no-repeat}
@@ -294,7 +289,8 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
   :root:not(.stg-running,.stg-hidden) #settings-profile-bar:popover-open {animation:stg-appear .23s ease-out}
   .art-strip button::before {transition:background-color .2s}
 }
-.shader-drawer-top > img {filter:drop-shadow(0 0 5px #17bfffcc) drop-shadow(0 0 10px #0074ff80)}
+.shader-brand {display:grid;justify-items:center;gap:2px;flex:none;color:var(--fg);font-size:11px}
+.shader-brand img {height:auto;filter:drop-shadow(0 0 5px #17bfff99)}
 .art-files {display:flex;flex-wrap:wrap;gap:6px}
 .art-picker button {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .art-strip button[data-scene] {grid-template-columns:minmax(0,1fr);padding-inline:2px}
@@ -304,4 +300,4 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
 .top .nav .nv:not([aria-selected=true]):is(:hover,:focus-visible),
 .stg-home .seg-btn:not([aria-checked=true]):is(:hover,:focus-visible) {background:#838da326;color:var(--fg)}
 .art-strip b {width:100%;display:block}
-@scope (:root[data-motion=reduce]) {.art-strip b {transform:none!important}}
+stg-artwork:not([data-rotating]) .art-strip b {transform:none!important}

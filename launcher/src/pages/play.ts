@@ -220,7 +220,7 @@ export function launchNotices(): string {
       <div class="shader-drawer" id="shader-drawer" aria-label="${tx('Shader preparation')}" hidden>
         <small>Ready includes reused pipelines. Changed shaders can need a one-time rebuild.</small>
         <div class="shader-drawer-top">
-          <img width="66" src="${logo}" alt="StG"><div class="shader-drawer-title">
+          <div class="shader-brand"><img width="66" src="${logo}" alt="StG"><strong>Engine</strong></div><div class="shader-drawer-title">
             <span class="shader-drawer-msg" id="shader-msg">${tx('Starting…')}</span>
           </div>
         </div>

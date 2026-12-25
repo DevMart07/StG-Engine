@@ -58,7 +58,7 @@ test('startup publishes both paths before automatic installs, switch commits onl
   assert.equal(s.host.hidden, false)
   assert.match(s.host.innerHTML, /old &amp; custom/)
   assert.ok(s.host.innerHTML.includes(bundled))
-  assert.match(s.host.innerHTML, /Use bundled vodka.exe/)
+  assert.match(s.host.innerHTML, /Use bundled stg-engine\.exe/)
   assert.match(s.host.innerHTML, /Keep selected core/)
   for (const trigger of ['startup', 'change', 'play']) assert.equal(s.automaticRuntimeIds(trigger, s, s.packages).length, 0)
   const first = Promise.withResolvers()

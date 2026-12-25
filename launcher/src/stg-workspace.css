@@ -1,4 +1,7 @@
 /* Persistent shell with one scrollable content area. */
+.app-frame .canvas {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--bg-elevated) 64%, var(--bg)), var(--bg) 75%);
+}
 .app-frame .titlebar {
   position: relative;
   height: 40px;
@@ -26,6 +29,8 @@
   letter-spacing: .04em;
   white-space: nowrap;
 }
+.about-brand { display: flex; align-items: center; gap: 10px; color: var(--fg); font-size: 19px }
+.about-brand img { width: 68px; height: auto }
 .app-frame .stg-shortcuts { margin-inline-end: 10px; gap: 4px }
 .app-frame .stg-shortcuts button {
   padding: 3px 9px;
@@ -167,11 +172,11 @@
 .stg-tools .tool-advanced { border-top: 1px solid var(--border); padding-top: 8px }
 .stg-tools #stg-feedback:empty { display: none }
 
-.stg-hero .art-strip { width: min(76%, 310px); padding: 1px 8px }
+.stg-hero .art-strip { width: min(76%, 310px); padding: 1px 8px; background: #101f36eb }
 .stg-hero .art-strip button[data-scene] { position: relative; min-width: 14px; padding: 0 }
 .stg-hero .art-strip button[aria-pressed=true] { flex-grow: 3 }
 .stg-hero .art-strip button[data-scene]::before,
-.stg-hero .art-strip b { position: absolute; inset: auto 2px; width: auto; height: 4px }
+.stg-hero .art-strip b { position: absolute; inset: 0 2px; width: auto; height: 4px; margin-block: auto }
 .stg-hero .art-strip button[aria-pressed=true]::before { background: #327ba7; height: 7px }
 .stg-hero .art-strip b {
   z-index: 1;
