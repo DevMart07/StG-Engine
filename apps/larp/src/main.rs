@@ -309,7 +309,7 @@ fn main() -> Result<()> {
         .as_ref()
         .is_ok_and(|cli| cli.command.starts_title())
         .then(larp_hle::modules::xmem::reserve_low4g_cushion);
-    larp_gpu::overlay::set_version("0.1.0-dev.14");
+    larp_gpu::overlay::set_version("0.1.0-dev.14.3");
     larp_core::logging::init();
     struct LogFlushGuard;
     impl Drop for LogFlushGuard {

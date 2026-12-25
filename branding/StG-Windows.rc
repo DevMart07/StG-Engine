@@ -16,11 +16,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "StG Community\0"
       VALUE "FileDescription", "StG Engine Core\0"
-      VALUE "FileVersion", "0.1.0-dev.14\0"
+      VALUE "FileVersion", "0.1.0-dev.14.3\0"
       VALUE "InternalName", "StG Engine\0"
       VALUE "OriginalFilename", "stg-engine.exe\0"
       VALUE "ProductName", "StG Engine\0"
-      VALUE "ProductVersion", "0.1.0-dev.14\0"
+      VALUE "ProductVersion", "0.1.0-dev.14.3\0"
       VALUE "LegalCopyright", "StG and upstream contributors. GPL-3.0-or-later\0"
     END
   END

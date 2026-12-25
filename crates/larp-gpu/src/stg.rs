@@ -23,6 +23,16 @@ pub(crate) const SEND: usize = 5;
 const N: usize = 6;
 static TOTAL: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
 static CALLS: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
+static CARD_PLAN: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+
+pub(crate) fn card_plan(at: Option<Instant>, checks: u64, indexed: bool) {
+    if let Some(at) = at {
+        CARD_PLAN[0].fetch_add(at.elapsed().as_nanos() as u64, Relaxed);
+        CARD_PLAN[1].fetch_add(1, Relaxed);
+        CARD_PLAN[2].fetch_add(checks, Relaxed);
+        CARD_PLAN[3].fetch_add(u64::from(indexed), Relaxed);
+    }
+}
 #[inline]
 pub(crate) fn start() -> Option<Instant> {
     enabled().then(Instant::now)
@@ -116,11 +126,14 @@ impl Window {
         let tid = cur.map(|x| x.0);
         let totals = TOTAL.each_ref().map(|x| x.swap(0, Relaxed) / 1000);
         let calls = CALLS.each_ref().map(|x| x.swap(0, Relaxed));
+        let [plan_ns, card_plan_calls, owner_checks, owner_index_builds] =
+            CARD_PLAN.each_ref().map(|x| x.swap(0, Relaxed));
         let b = std::mem::take(&mut self.batch);
         self.seq += 1;
         tracing::info!(qpc=stamp,seq=self.seq,window_us=elapsed.as_micros() as u64,frames=b.count,
             long=b.long,peak_us=b.worst,peak_qpc=b.peak_qpc,peak_hitch_us=?b.peak,hitch_us=?b.hitch,
-            submit_us=?totals,submit_calls=?calls,?tid,?cpu_us,previous_emit_us=self.previous_emit.as_micros() as u64,
+            submit_us=?totals,submit_calls=?calls,card_plan_us=plan_ns / 1000,card_plan_calls,
+            owner_checks,owner_index_builds,?tid,?cpu_us,previous_emit_us=self.previous_emit.as_micros() as u64,
             "STG frame");
         self.since = now;
         self.last_cpu = cur;
