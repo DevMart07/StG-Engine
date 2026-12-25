@@ -51,7 +51,8 @@ if ($ViseArchive) {
             }
         }
         $receiptPath = Join-Path $Out 'vise-ownership.json'
-        $receipt = @{ schema = 1; version = '0.9.10'; files = $owned }
+        # Match the published dev.14.1 receipt byte for byte for this package.
+        $receipt = [ordered]@{ files = $owned; version = '0.9.10'; schema = 1 }
         [IO.File]::WriteAllText($receiptPath, ($receipt | ConvertTo-Json -Depth 4))
         Add-SetupComponentFile vise '.stg-vise-managed.json' $receiptPath
 
