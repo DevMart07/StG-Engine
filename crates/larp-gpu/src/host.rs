@@ -5560,12 +5560,15 @@ fn defer_close_requested(value: Option<&str>) -> bool {
 /// Off where each title list is looked at by itself: a diagnostics build
 /// (captures, pass records, per-list timing), `LARP_GPU_TIMING` (each list
 /// runs alone) and `LARP_D3D12_DRED` (its markers name a list's commands).
+/// Direct recording (`LARP_DEFER_LISTS=0`) never reaches the carrier planner.
 /// `LARP_CARRIERS=0`, or unset, is one host list per title recording.
 pub(crate) fn carriers_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
         let asked = carriers_requested(std::env::var("LARP_CARRIERS").ok().as_deref());
-        let refused = carriers_refused(late(), dred_on(), cfg!(feature = "diagnostics"));
+        let deferred =
+            crate::list::deferred_lists_requested(std::env::var("LARP_DEFER_LISTS").ok().as_deref());
+        let refused = carriers_refused(deferred, late(), dred_on(), cfg!(feature = "diagnostics"));
         let on = asked && refused.is_none();
         if asked || crate::stg::trial_cpu_only() {
             tracing::info!(
@@ -5595,13 +5598,15 @@ fn carriers_requested(value: Option<&str>) -> bool {
 }
 
 /// Why title recordings do not share host lists here, asked for or not.
-fn carriers_refused(late: bool, dred: bool, diagnostics: bool) -> Option<&'static str> {
+fn carriers_refused(deferred: bool, late: bool, dred: bool, diagnostics: bool) -> Option<&'static str> {
     if diagnostics {
         Some("a diagnostics build looks at each title list by itself")
     } else if !late {
         Some("LARP_GPU_TIMING runs each title list alone")
     } else if dred {
         Some("LARP_D3D12_DRED names the commands of each title list")
+    } else if !deferred {
+        Some("LARP_DEFER_LISTS=0 bypasses the carrier planner")
     } else {
         None
     }
@@ -27823,16 +27828,20 @@ mod removal_report_tests {
             assert_eq!(carriers_requested(value), asked, "{value:?}");
         }
         // (late, LARP_D3D12_DRED markers, a diagnostics build)
-        assert_eq!(carriers_refused(true, false, false), None);
+        assert_eq!(carriers_refused(true, true, false, false), None);
+        for value in ["0", " off ", "FALSE", "no"] {
+            let deferred = crate::list::deferred_lists_requested(Some(value));
+            assert_eq!(carriers_refused(deferred, true, false, false), Some("LARP_DEFER_LISTS=0 bypasses the carrier planner"));
+        }
         for (late, dred, diagnostics) in [
             (false, false, false), (true, true, false), (true, false, true), (false, true, true),
         ] {
-            assert!(carriers_refused(late, dred, diagnostics).is_some(), "{late} {dred} {diagnostics}");
+            assert!(carriers_refused(true, late, dred, diagnostics).is_some(), "{late} {dred} {diagnostics}");
         }
         // A diagnostics build covers its captures and pass records, which
         // exist nowhere else; this build is one or it is not.
         assert_eq!(
-            carriers_refused(true, false, cfg!(feature = "diagnostics")).is_some(),
+            carriers_refused(true, true, false, cfg!(feature = "diagnostics")).is_some(),
             cfg!(feature = "diagnostics")
         );
         // Not asked for here: one host list per title recording.

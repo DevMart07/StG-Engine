@@ -67,6 +67,13 @@ fn chunk() -> usize {
 /// more share the last.
 const MOST_THREADS: usize = 32;
 
+pub(crate) fn deferred_lists_requested(value: Option<&str>) -> bool {
+    !value.is_some_and(|value| {
+        let value = value.trim();
+        ["0", "off", "false", "no"].iter().any(|off| value.eq_ignore_ascii_case(off))
+    })
+}
+
 /// Whether list calls are only written down (`LARP_DEFER_LISTS=1`, with a
 /// host device).
 pub(crate) fn on() -> bool {
@@ -75,11 +82,7 @@ pub(crate) fn on() -> bool {
         let asked = std::env::var("LARP_DEFER_LISTS").ok().map(|v| v.trim().to_ascii_lowercase());
         let auto = asked.as_deref() == Some("auto");
         // Default ON in VODKA (benchmarked +6.8% city FPS, 100% GPU util); opt out via `LARP_DEFER_LISTS=0`/`off`.
-        let enabled = match asked.as_deref() {
-            Some("0" | "off" | "false" | "no") => false,
-            _ => true,
-        };
-        if !enabled {
+        if !deferred_lists_requested(asked.as_deref()) {
             return false;
         }
         // Asked for but no host device yet: said, so a tester does not take a run without it
