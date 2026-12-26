@@ -5567,8 +5567,9 @@ pub(crate) fn carriers_on() -> bool {
         let asked = carriers_requested(std::env::var("LARP_CARRIERS").ok().as_deref());
         let refused = carriers_refused(late(), dred_on(), cfg!(feature = "diagnostics"));
         let on = asked && refused.is_none();
-        if asked {
+        if asked || crate::stg::trial_cpu_only() {
             tracing::info!(
+                asked,
                 on,
                 refused = refused.unwrap_or("no"),
                 "carriers: the title recordings of a submission share host lists (LARP_CARRIERS=1)"
@@ -5628,11 +5629,11 @@ mod carried {
     }
 
     /// The frame line's: said with carriers on, and with the card's times
-    /// (`LARP_CARD_TIMES`) also without, where it reads one a list.
+    /// (`LARP_CARD_TIMES`) or CPU-only trial profiling also without.
     pub(super) fn line(frames: f64) {
         let [lists, segments, most] = SENT.each_ref().map(|v| v.swap(0, Ordering::Relaxed));
         let placed = crate::list::carrier_counts();
-        if lists == 0 || !(carriers_on() || crate::cardzones::times()) {
+        if lists == 0 || !(carriers_on() || crate::cardzones::times() || crate::stg::trial_cpu_only()) {
             return;
         }
         let [held, joined, tails, parted, unused] = placed.map(|n| n as f64 / frames);

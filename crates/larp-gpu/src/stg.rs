@@ -40,6 +40,10 @@ pub(crate) fn trial_gpu_timing() -> bool {
     trial_trace() == TrialTrace::Gpu
 }
 
+pub(crate) fn trial_cpu_only() -> bool {
+    trial_trace() == TrialTrace::Cpu
+}
+
 pub(crate) const LOCK: usize = 0;
 pub(crate) const BLOCK: usize = 1;
 pub(crate) const CLOSE: usize = 2;
