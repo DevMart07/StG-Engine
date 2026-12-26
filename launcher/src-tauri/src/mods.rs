@@ -817,37 +817,52 @@ fn recorder_vise_0910(root: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn recorder_vise_100(root: &Path) -> bool {
-    // VISE v1.0.0 Windows runner, verified against the publisher's archive.
-    // The host and plugin layouts still match the recorder's SDK ABI 1.10.
-    matches_pin(&root.join("vise_core.dll"),
-        "71F0794D0AA2331F3CBB7F66F0A421468DAA30ED2D7996F1DB744B4101D3AC98")
-        && matches_pin(&root.join(PROXY),
-            "7A1AD3B551E124B6971A6FFF0CFC04C7DFFAE6CAD3E3352EC8B8B3FDAA654BB2")
-        && matches_pin(&root.join("vise-bundle.json"),
-            "96826F5DFA991AFEE74DAA532A5731F37D17B467B0D453B614B74856CC524892")
+fn recorder_vise_foundation(root: &Path) -> bool {
+    use crate::providers::vise;
+    // Reviewed Windows runner packages with the recorder's SDK ABI 1.10.
+    // Keep approval independent from the upstream updater and its ownership file.
+    const MODERN: [(&str, &str, &str); 2] = [
+        ("A46853CCD54BC81CE37C2FAC0BB235AD809AA6D951B38BE413B601768FA4E23F",
+         "6DB6F97E6F0D39097F67EADC37CC87D8290CFCBAFCD62690AA6E5F056CC1FDF6",
+         "3815A768562888968166CAE30DD3FFCD639D5F126EB5952A14D0316ACF0690D6"),
+        ("71F0794D0AA2331F3CBB7F66F0A421468DAA30ED2D7996F1DB744B4101D3AC98",
+         "7A1AD3B551E124B6971A6FFF0CFC04C7DFFAE6CAD3E3352EC8B8B3FDAA654BB2",
+         "96826F5DFA991AFEE74DAA532A5731F37D17B467B0D453B614B74856CC524892"),
+    ];
+    let core = root.join("vise_core.dll");
+    let proxy = root.join(PROXY);
+    MODERN.iter().any(|(c, p, m)| {
+        matches_pin(&core, c) && matches_pin(&proxy, p) && matches_pin(&root.join("vise-bundle.json"), m)
+    }) || (matches_pin(&core, vise::CORE) && matches_pin(&proxy, vise::PROXY))
+        || recorder_vise_0910(root)
 }
 
 #[cfg(windows)]
-fn recorder_pin(root:&Path)->Result<&'static str>{
-    if diag_root(root)!=root.join("diagnostics") {
-        use crate::providers::vise;
-        if matches_pin(&root.join("vise_core.dll"), vise::CORE)
-            && matches_pin(&root.join(PROXY), vise::PROXY)
-            || recorder_vise_0910(root)
-            || recorder_vise_100(root)
-        {
-            let folder = vise_config(root)?.plugins;
-            if [folder.join(REC), folder.join(format!("{REC}.stg-off"))]
-                .iter().any(|p| matches_pin(p, vise::NEW_RECORDER))
-            {
-                return Ok(vise::NEW_RECORDER);
-            }
-        }
-        return Ok("976693B7EBAF405300B45A00038CAA276B942ECD35402CAD9403050F6563EF07")
+fn recorder_pin(root: &Path, file: &Path) -> Result<&'static str> {
+    if diag_root(root) != root.join("diagnostics") {
+        use crate::providers::vise::{NEW_RECORDER, OLD_RECORDER};
+        return [NEW_RECORDER, OLD_RECORDER].into_iter()
+            .find(|pin| matches_pin(file, pin))
+            .with_context(|| format!("Unrecognised recorder SHA-256: {}. Repair Performance Recording.", file.display()));
     }
     option_env!("STG_RECORDER_PINS").unwrap_or("").split('|')
         .filter_map(|s|s.split_once(' ')).find(|(_,n)|*n==REC).map(|(h,_)|h).context("Recorder unavailable in this build")
+}
+
+#[cfg(windows)]
+fn recorder_location(folder: &Path) -> Result<Option<PathBuf>> {
+    let mut copies = scan(folder, Some("asi"))?.into_iter().filter(|i| i.name.eq_ignore_ascii_case(REC));
+    let first = copies.next();
+    let parked = folder.join(format!("{REC}.stg-off"));
+    let has_parked = metadata(&parked)?.is_some();
+    ensure!(copies.next().is_none() && !(has_parked && first.is_some()),
+        "Multiple recorder copies in {}. Resolve the duplicate in Mods.", folder.display());
+    if let Some(copy) = first {
+        ensure!(copy.enabled, "Recorder manually disabled: {}. Enable it in Mods.", copy.path.display());
+        Ok(Some(copy.path))
+    } else {
+        Ok(has_parked.then_some(parked))
+    }
 }
 
 #[cfg(windows)]
@@ -862,12 +877,10 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
     let folder=vise_config(root)?.plugins;
     let portable=dir==root.join("diagnostics");
     if portable {
-        use crate::providers::vise;
         let core = root.join("vise_core.dll");
         let proxy = root.join(PROXY);
-        ensure!((matches_pin(&core, CORE) && matches_pin(&proxy, ADAPTER))
-            || (matches_pin(&core, vise::CORE) && matches_pin(&proxy, vise::PROXY)) || recorder_vise_0910(root),
-            "Unsupported VISE core or proxy. Check Mods.");
+        ensure!((matches_pin(&core, CORE) && matches_pin(&proxy, ADAPTER)) || recorder_vise_foundation(root),
+            "Installed VISE foundation is not qualified for Performance Recording. Turn recording off to play.");
         for entry in option_env!("STG_RECORDER_PINS").unwrap_or("").split('|'){
             let (hash,name)=entry.split_once(' ').context("Recording components unavailable")?;
             ensure!(matches_pin(&dir.join(name),hash),"Missing or changed recording component: {name}");
@@ -877,13 +890,18 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
             ensure!(dir.join(name).is_file(),"Recording component missing: {name}");
         }
     }
-    let pin=recorder_pin(root)?;
-    let copies=scan(&folder,Some("asi"))?.into_iter().filter(|i|i.name.eq_ignore_ascii_case(REC)).collect::<Vec<_>>();
-    let parked=folder.join(format!("{REC}.stg-off"));
-    ensure!(copies.len()<=1 && copies.iter().all(|i| i.enabled && matches_pin(&i.path,pin)) &&
-        (metadata(&parked)?.is_none() || (copies.is_empty() && matches_pin(&parked,pin))),
-        "Duplicate, manually disabled or unknown recorder. Check Mods.");
-    ensure!(portable || !copies.is_empty() || parked.is_file(),"Recording plugin missing.");
+    if let Some(file) = recorder_location(&folder)? {
+        let pin = recorder_pin(root, &file)?;
+        ensure!(matches_pin(&file, pin), "Unrecognised recorder SHA-256: {}. Repair Performance Recording.", file.display());
+        if !portable && pin == crate::providers::vise::NEW_RECORDER {
+            ensure!(recorder_vise_foundation(root),
+                "Installed VISE core, proxy or manifest is not qualified for this recorder. Turn recording off to play.");
+        }
+    } else {
+        ensure!(portable, "Recording plugin missing.");
+        let staged = dir.join(REC);
+        ensure!(matches_pin(&staged, recorder_pin(root, &staged)?), "Verified recorder payload is missing or changed.");
+    }
     Ok(())
 }
 
@@ -909,7 +927,7 @@ pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> 
             let mut stage=tempfile::NamedTempFile::new_in(&folder)?;
             std::io::copy(&mut fs::File::open(diag_root(dir).join(REC))?, &mut stage)?;
             stage.as_file().sync_all()?;
-            ensure!(matches_pin(stage.path(),recorder_pin(dir)?),"Recording component changed");
+            ensure!(matches_pin(stage.path(),recorder_pin(dir, stage.path())?),"Recording component changed");
             stage.persist_noclobber(&parked)?;
         }
     }
@@ -925,7 +943,8 @@ pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> 
         ensure!(!diag_root(dir).join("disable.flag").try_exists()?,
             "Recording is disabled by disable.flag. Turn recording off to play.");
     }
-    reconcile_recorder(&active, &parked, enabled, recorder_pin(dir)?)
+    let file = if metadata(&active)?.is_some() { &active } else { &parked };
+    reconcile_recorder(&active, &parked, enabled, recorder_pin(dir, file)?)
 }
 
 #[cfg(any(windows, test))]
@@ -1057,8 +1076,8 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
-    #[ignore = "requires an isolated rolling installation with the verified VISE 1.0.0 stack"]
-    fn rolling_recorder_vise_100_qualification() -> Result<()> {
+    #[ignore = "requires an isolated rolling installation with the pinned VISE stack"]
+    fn rolling_recorder_qualification() -> Result<()> {
         let root = PathBuf::from(std::env::var_os("STG_TEST_RECORDER_ROOT").context("Missing fixture")?);
         ensure!(root.parent().and_then(Path::parent).is_some_and(|p| p.join("recorder-fixture.marker").is_file()),
             "Use an isolated recorder fixture");
@@ -1068,8 +1087,13 @@ mod tests {
         let launcher = root.join("stg-launcher.exe");
         let plugin = root.join("plugins").join(REC);
         let parked = plugin.with_extension("asi.stg-off");
-        assert!(recorder_vise_100(&root));
-        assert_eq!(recorder_pin(&root)?, crate::providers::vise::NEW_RECORDER);
+        assert!(recorder_vise_foundation(&root));
+        assert_eq!(recorder_pin(&root, &plugin)?, crate::providers::vise::NEW_RECORDER);
+        if let Some(live) = std::env::var_os("STG_TEST_RECORDER_LIVE") {
+            let live = PathBuf::from(live);
+            let saved = Config::read_saved(&live)?.context("Missing installed settings")?;
+            recording_ready(&saved, &live).context("Actual rolling installation readiness")?;
+        }
         recording_ready(&config, &root)?;
         prepare_recording(&config, &launcher)?;
         assert!(plugin.is_file() && !parked.exists());
@@ -1080,8 +1104,25 @@ mod tests {
         prepare_recording(&config, &launcher)?;
         assert!(plugin.is_file() && !parked.exists());
         fs::copy(&plugin, &parked)?;
-        assert!(recording_ready(&config, &root).is_err());
+        assert!(recording_ready(&config, &root).unwrap_err().to_string().contains("Multiple recorder"));
         fs::rename(&parked, root.join("duplicate.asi"))?;
+        let disabled = plugin.with_extension("asi.disabled");
+        fs::rename(&plugin, &disabled)?;
+        assert!(recording_ready(&config, &root).unwrap_err().to_string().contains("manually disabled"));
+        fs::rename(disabled, &plugin)?;
+        let core = root.join("vise_core.dll");
+        let saved_core = core.with_extension("known");
+        fs::rename(&core, &saved_core)?;
+        fs::write(&core, b"unqualified foundation")?;
+        assert!(recording_ready(&config, &root).unwrap_err().to_string().contains("foundation") ||
+            recording_ready(&config, &root).unwrap_err().to_string().contains("not qualified"));
+        config.launch.performance_recording = false;
+        prepare_recording(&config, &launcher)?;
+        assert!(parked.is_file() && !plugin.exists());
+        fs::rename(&core, core.with_extension("unqualified"))?;
+        fs::rename(saved_core, &core)?;
+        config.launch.performance_recording = true;
+        prepare_recording(&config, &launcher)?;
         for path in [plugin, root.join(PROXY), root.join("vise_core.dll"), root.join("vise-bundle.json")] {
             let original = path.with_extension("original");
             fs::rename(&path, &original)?;
