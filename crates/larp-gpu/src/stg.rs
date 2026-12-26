@@ -102,6 +102,7 @@ fn delta(prev: Option<(u32, u64)>, cur: Option<(u32, u64)>) -> Option<u64> {
 
 #[derive(Default)]
 struct Batch {
+    stream: crate::list::StreamTrial,
     count: u64,
     worst: u32,
     peak_qpc: i64,
@@ -151,6 +152,9 @@ impl Window {
     }
     pub(crate) fn frame(&mut self, now: Instant, dt: u32, h: [u64; 11]) {
         self.batch.add(dt, h, qpc);
+        if trial_cpu_only() {
+            self.batch.stream.frame();
+        }
         let elapsed = now.duration_since(self.since);
         if elapsed < Duration::from_secs(1) {
             return;
@@ -165,6 +169,9 @@ impl Window {
         let [plan_ns, card_plan_calls] = CARD_PLAN.each_ref().map(|x| x.swap(0, Relaxed));
         let b = std::mem::take(&mut self.batch);
         self.seq += 1;
+        if trial_cpu_only() {
+            b.stream.report(stamp, self.seq);
+        }
         tracing::info!(qpc=stamp,seq=self.seq,window_us=elapsed.as_micros() as u64,frames=b.count,
             long=b.long,peak_us=b.worst,peak_qpc=b.peak_qpc,peak_hitch_us=?b.peak,hitch_us=?b.hitch,
             submit_us=?totals,submit_calls=?calls,card_plan_us=plan_ns / 1000,card_plan_calls,

@@ -1078,7 +1078,7 @@ fn scheduling_line(now: std::time::Instant) {
         per(&SPINS[0]),
         per(&SPINS[1]),
     );
-    if let Some(shed) = adaptive_shed() {
+    if let Some(shed) = adaptive_shed() && !crate::stg::trial_cpu_only() {
         tracing::debug!(
             first = shed.steps[0].swap(0, Relaxed), second = shed.steps[1].swap(0, Relaxed),
             withheld = shed.slots(), "deferred lists: speculative shedding steps"
@@ -1182,6 +1182,8 @@ fn adaptive_shed() -> Option<&'static AdaptiveShed> {
 
 #[derive(Default)]
 struct AdaptiveShed {
+    // Trial only: speculative picks refused at the adaptive limit.
+    blocked: AtomicU64,
     // Low two bits: slots withheld, bit 2: rising, upper bits: next step in ms.
     state: AtomicU64,
     recovered: AtomicBool,
@@ -1221,7 +1223,7 @@ impl AdaptiveShed {
             // Its new dwell must never be armed with our preemption time.
             let now = clock();
             let (waiting, age, _, detiles) = bus.backlog(now);
-            let busy = waiting >= 4 || age >= 12 || detiles >= 8;
+            let busy = shedding_pressure(waiting, age, detiles);
             let slots = old & 3;
             let rising = old & Self::RISING != 0;
             let deadline = old >> 3;
@@ -1259,6 +1261,70 @@ impl AdaptiveShed {
         if self.recovered.load(Acquire) && self.recovered.swap(false, AcqRel) {
             wake();
         }
+    }
+}
+
+fn shedding_pressure(waiting: u64, age: u64, detiles: usize) -> bool {
+    waiting >= 4 || age >= 12 || detiles >= 8
+}
+
+// The storage scheduler already serializes publications. Record peaks there
+// so a burst between presents survives, without taking a second queue lock.
+static TRIAL_PEAK_READS: AtomicU64 = AtomicU64::new(0);
+static TRIAL_PEAK_AGE: AtomicU64 = AtomicU64::new(0);
+
+fn trial_peak(slot: &AtomicU64, value: u64) {
+    if value > slot.load(Relaxed) {
+        slot.fetch_max(value, Relaxed);
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct StreamTrial {
+    samples: u64,
+    busy: u64,
+    pressure: u64,
+    held: u64,
+    peak_reads: u64,
+    peak_age: u64,
+    peak_detiles: usize,
+    peak_slots: usize,
+}
+
+impl StreamTrial {
+    fn sample(&mut self, waiting: u64, age: u64, detiles: usize, slots: usize) {
+        self.samples += 1;
+        self.busy += u64::from(waiting != 0);
+        self.pressure += u64::from(shedding_pressure(waiting, age, detiles));
+        self.held += u64::from(slots != 0);
+        self.peak_reads = self.peak_reads.max(waiting);
+        self.peak_age = self.peak_age.max(age);
+        self.peak_detiles = self.peak_detiles.max(detiles);
+        self.peak_slots = self.peak_slots.max(slots);
+    }
+
+    pub(crate) fn frame(&mut self) {
+        let bus = stream();
+        if !bus.published.load(Acquire) {
+            return;
+        }
+        let (waiting, age, _, detiles) = bus.backlog(stream_ms(std::time::Instant::now()));
+        self.sample(waiting, age, detiles, adaptive_shed().map_or(0, AdaptiveShed::slots));
+    }
+
+    pub(crate) fn report(&self, qpc: i64, seq: u64) {
+        let shed = adaptive_shed();
+        let [first, second, blocked] = shed.map_or([0; 3], |s| [
+            s.steps[0].swap(0, Relaxed), s.steps[1].swap(0, Relaxed), s.blocked.swap(0, Relaxed),
+        ]);
+        tracing::info!(
+            qpc, seq, adaptive_shed = shed.is_some(), samples = self.samples, busy_frames = self.busy,
+            pressure_frames = self.pressure, held_frames = self.held,
+            peak_reads = self.peak_reads.max(TRIAL_PEAK_READS.swap(0, Relaxed)),
+            peak_age_ms = self.peak_age.max(TRIAL_PEAK_AGE.swap(0, Relaxed)),
+            peak_detiles = self.peak_detiles, peak_slots = self.peak_slots, first, second, blocked,
+            "STG stream pressure"
+        );
     }
 }
 
@@ -1367,6 +1433,12 @@ pub fn update_dstorage_pressure(waiting: usize, oldest: Option<std::time::Instan
     if stream_enabled() {
         let bus = stream();
         bus.publish(waiting, oldest.map_or(0, stream_ms), urgent);
+        if crate::stg::trial_cpu_only() && waiting != 0 {
+            trial_peak(&TRIAL_PEAK_READS, waiting.min(16) as u64);
+            if let Some(oldest) = oldest {
+                trial_peak(&TRIAL_PEAK_AGE, oldest.elapsed().as_millis() as u64);
+            }
+        }
         // Starts the clock too, which [`dstorage_backlog`] relies on.
         if !bus.published.load(Relaxed) {
             stream_ms(std::time::Instant::now());
@@ -2229,12 +2301,20 @@ impl Reserve {
 
     /// [`Room`], of `n` workers asked for.
     fn room(&self, n: usize, pressure: Pressure) -> Room {
+        self.admission(n, pressure).0
+    }
+
+    // Use the very same snapshot for admission and attribution. A full
+    // pool or a tighter independent cap is not an adaptive refusal.
+    fn admission(&self, n: usize, pressure: Pressure) -> (Room, bool) {
         let pressure_limit = background_limit(n, pressure);
         let shed = self.adaptive.map_or(0, AdaptiveShed::slots);
-        Room {
-            now: self.limit(pressure_limit, shed).saturating_sub(self.active.load(Acquire)),
+        let active = self.active.load(Acquire);
+        let room = Room {
+            now: self.limit(pressure_limit, shed).saturating_sub(active),
             burst: pressure_limit < n || shed != 0,
-        }
+        };
+        (room, room.now == 0 && shed != 0 && active < self.limit(pressure_limit, 0))
     }
 
     /// [`Self::room`] of the threads of ours, as it is now.
@@ -2288,7 +2368,7 @@ fn look(
             && reserve.room(n, pressure).now > 1;
         return Look { taken, capped, timed: capped, more };
     }
-    let room = reserve.room(n, pressure);
+    let (room, limited) = reserve.admission(n, pressure);
     // What is asked for goes first, whatever the cap: a waiting submission's
     // in the order it had before, then the oldest of the others.
     let urgent = if submitting { take_required(&mut ready.queue, by_size) } else { None };
@@ -2309,6 +2389,9 @@ fn look(
         None => (None, false),
     };
     let capped = taken.is_none();
+    if capped && limited && crate::stg::trial_cpu_only() && let Some(shed) = reserve.adaptive {
+        shed.blocked.fetch_add(1, Relaxed);
+    }
     Look { taken, capped, timed: capped && room.burst, more }
 }
 
@@ -5981,6 +6064,18 @@ mod scheduler_tests {
     }
 
     #[test]
+    fn trial_samples_distinguish_pressure_from_held_slots() {
+        let mut sample = StreamTrial::default();
+        sample.sample(0, 0, 0, 0);
+        sample.sample(3, 11, 7, 0);
+        sample.sample(4, 2, 0, 1);
+        sample.sample(1, 12, 0, 2);
+        sample.sample(0, 0, 8, 0);
+        assert_eq!((sample.samples, sample.busy, sample.pressure, sample.held), (5, 3, 3, 2));
+        assert_eq!((sample.peak_reads, sample.peak_age, sample.peak_detiles, sample.peak_slots), (4, 12, 8, 2));
+    }
+
+    #[test]
     fn adaptive_shedding_needs_sustained_backlog_and_recovers_one_slot_at_a_time() {
         for (waiting, age, detiles) in [(4, 0u64, 0), (1, 12, 0), (0, 0, 8)] {
             let shed = AdaptiveShed::default();
@@ -7494,6 +7589,19 @@ mod reserve_tests {
         assert!(job(2).yields_excess(&mut worker, &queue, cap, 6, || true, || Pressure::Calm));
         assert_eq!(cap.active.load(Acquire), 4);
         assert_eq!(held(&queue).queue.len(), 1);
+    }
+
+    #[test]
+    fn admission_attributes_only_a_binding_adaptive_limit() {
+        let shed = Box::leak(Box::new(AdaptiveShed::default()));
+        let cap = Reserve { adaptive: Some(shed), ..reserve(0, 5, 6) };
+        assert!(!cap.admission(6, Pressure::Calm).1);
+        shed.state.store(1, Release);
+        assert!(cap.admission(6, Pressure::Calm).1);
+        assert!(!cap.admission(6, Pressure::Critical).1);
+        assert!(!Reserve { max: 4, ..cap }.admission(6, Pressure::Calm).1);
+        cap.active.store(6, Release);
+        assert!(!cap.admission(6, Pressure::Calm).1);
     }
 
     #[test]
@@ -9988,6 +10096,18 @@ mod carrier_tests {
         assert!(super::deferring());
         assert_eq!(super::carriers::on(), expected);
         assert_eq!(super::carriers::hold_limit().is_some(), expected);
+        if let Ok(setting) = std::env::var("LARP_THIN_ADAPTIVE_SHED") {
+            assert!(crate::stg::trial_cpu_only());
+            assert!(expected);
+            assert_eq!(adaptive_shed().is_some(), setting == "1");
+            let mut sample = StreamTrial::default();
+            assert_eq!(sample.samples, 0);
+            update_dstorage_pressure(4, Some(std::time::Instant::now()), false);
+            sample.frame();
+            assert_eq!((sample.samples, sample.peak_reads, sample.pressure), (1, 4, 1));
+            update_dstorage_pressure(0, None, false);
+            eprintln!("pressure samples active, adaptive_shed={}", adaptive_shed().is_some());
+        }
         eprintln!("deferred recording active, carrier active={expected}");
     }
 
