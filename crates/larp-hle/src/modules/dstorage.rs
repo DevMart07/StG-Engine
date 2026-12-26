@@ -1056,7 +1056,59 @@ fn set_worker_priority(priority: i32, burst: bool) -> bool {
     }
 }
 
-// Worker-private wall times. No per-request locks, tracing or shared counters.
+// Only long holds touch shared counters. The first reader drains them after
+// dropping the scheduler lock. These scopes exclude acquisition and do not
+// distinguish execution from descheduling inside the critical section.
+#[derive(Default)]
+struct LongHold {
+    // One snapshot so a concurrent report cannot split a peak from its count.
+    // Saturate at u32::MAX per window (about 71 minutes for the duration).
+    sample: AtomicU64,
+}
+
+impl LongHold {
+    const fn new() -> Self {
+        Self { sample: AtomicU64::new(0) }
+    }
+
+    #[inline]
+    fn measure<T>(&self, enabled: bool, action: impl FnOnce() -> T) -> T {
+        let start = enabled.then(Instant::now);
+        let result = action();
+        if let Some(start) = start {
+            self.record(start.elapsed());
+        }
+        result
+    }
+
+    fn record(&self, elapsed: Duration) {
+        if elapsed >= Duration::from_millis(16) {
+            let us = elapsed.as_micros().min(u32::MAX as u128) as u32;
+            let _ = self.sample.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
+                let count = ((old >> 32) as u32).saturating_add(1);
+                let peak = (old as u32).max(us);
+                Some((u64::from(count) << 32) | u64::from(peak))
+            });
+        }
+    }
+
+    fn take(&self) -> (u32, u32) {
+        let value = self.sample.swap(0, Ordering::Relaxed);
+        ((value >> 32) as u32, value as u32)
+    }
+}
+
+static SUBMIT_HOLD: LongHold = LongHold::new();
+static FINISH_HOLD: LongHold = LongHold::new();
+static PAGER_HOLD: LongHold = LongHold::new();
+static STAGING_HOLD: LongHold = LongHold::new();
+
+fn reader_profile() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("STG_PROFILE").as_deref() == Ok("1"))
+}
+
+// Worker-private wall times. No per-request locks or tracing.
 // Service includes the phases below; parallel readers overlap.
 thread_local! {
     static STG_PHASES: std::cell::Cell<Option<[Duration; 3]>> = const { std::cell::Cell::new(None) };
@@ -1226,6 +1278,19 @@ impl ReaderWindow {
         let mut ticks = 0;
         // SAFETY: ticks is a writable LARGE_INTEGER-sized stack slot.
         let qpc = (unsafe { QueryPerformanceCounter(&mut ticks) } != 0).then_some(ticks);
+        if reader == 0 {
+            let submit = SUBMIT_HOLD.take();
+            let finish = FINISH_HOLD.take();
+            let pager = PAGER_HOLD.take();
+            let staging = STAGING_HOLD.take();
+            tracing::info!(
+                ?qpc, seq, submit_count = submit.0, submit_max_us = submit.1,
+                finish_count = finish.0, finish_max_us = finish.1,
+                pager_count = pager.0, pager_max_us = pager.1,
+                staging_count = staging.0, staging_max_us = staging.1,
+                "STG scheduler holds"
+            );
+        }
         let [read, inflate, unpack] = STG_PHASES.replace(Some([Duration::ZERO; 3])).unwrap_or_default();
         let us = |d: Duration| d.as_micros() as u64;
         let admission = &self.admission;
@@ -1278,8 +1343,10 @@ fn land_read(
     // Let a queued read start while this one schedules GPU uploads.
     if release {
         let mut lanes = shield::lock(&scheduler.lanes, protection);
-        lanes.release_staging(job);
-        scheduler.wake_staging(&mut lanes);
+        STAGING_HOLD.measure(reader_profile(), || {
+            lanes.release_staging(job);
+            scheduler.wake_staging(&mut lanes);
+        });
     }
     if protect && release {
         set_boost(true);
@@ -1313,7 +1380,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     let protect_aged = scheduling().land_protect && guard && reader == 0 && auto;
     let mut current = base;
     let _ = set_worker_priority(base, burst);
-    let mut window = (std::env::var("STG_PROFILE").as_deref() == Ok("1")).then(|| {
+    let mut window = reader_profile().then(|| {
         STG_PHASES.set(Some([Duration::ZERO; 3]));
         Instant::now()
     });
@@ -1430,11 +1497,14 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         let mut finished = summary.admission.completion_lock.measure(profile, || {
             shield::lock(&scheduler.lanes, &mut protection)
         });
-        let sync_us = finished.finish_at(&job, result.map(drop), done_us);
-        scheduler.wake_staging(&mut finished);
-        if finished.finished_waiters > 0 {
-            scheduler.finished.notify_all();
-        }
+        let sync_us = FINISH_HOLD.measure(profile, || {
+            let sync_us = finished.finish_at(&job, result.map(drop), done_us);
+            scheduler.wake_staging(&mut finished);
+            if finished.finished_waiters > 0 {
+                scheduler.finished.notify_all();
+            }
+            sync_us
+        });
         if let Some(guard) = protection {
             drop(finished);
             drop(guard);
@@ -2037,7 +2107,9 @@ pub fn destination_in_flight(at: usize, len: usize) -> bool {
     let Some(scheduler) = scheduler() else {
         return false;
     };
-    in_flight(&scheduler.lock(), at, len)
+    let profile = reader_profile();
+    let lanes = scheduler.lock();
+    PAGER_HOLD.measure(profile, || in_flight(&lanes, at, len))
 }
 
 fn in_flight(lanes: &Lanes, at: usize, len: usize) -> bool {
@@ -2215,7 +2287,7 @@ impl Scheduler {
             let submit = !batch.commands.is_empty();
             drop(batch);
             if submit {
-                lanes.submit(id);
+                SUBMIT_HOLD.measure(reader_profile(), || lanes.submit(id));
                 self.work.notify_all();
                 continue;
             }
@@ -2252,8 +2324,9 @@ impl Scheduler {
     /// [`Lane::flush`] here or by the finish of an earlier read, which has
     /// its own wakes. A backlog keeps the broadcast.
     fn submit_explicit(&self, id: u64) -> bool {
+        let profile = reader_profile();
         let mut lanes = self.lock();
-        let wake = lanes.submit(id);
+        let wake = SUBMIT_HOLD.measure(profile, || lanes.submit(id));
         // Workers recheck the lane predicate under this lock. Release it first
         // so a woken worker can start a read without contending with Submit.
         drop(lanes);
@@ -5038,6 +5111,114 @@ mod queue_tests {
         let state = StatusArray::new(1, false);
         assert!(state.begin(0).is_some());
         Instance::create(Object::new("dstorage status array", &STATUS_VTABLE), state).cast()
+    }
+
+    #[test]
+    fn long_hold_samples_are_thresholded_and_drained_together() {
+        let probe = LongHold::new();
+        assert_eq!(probe.measure(false, || 42), 42);
+        probe.record(Duration::from_micros(15_999));
+        assert_eq!(probe.take(), (0, 0));
+        probe.record(Duration::from_millis(16));
+        probe.record(Duration::from_millis(379));
+        probe.record(Duration::from_millis(20));
+        assert_eq!(probe.take(), (3, 379_000));
+        assert_eq!(probe.take(), (0, 0));
+    }
+
+    // Offline only. No file I/O, guest memory access, or worker policy changes.
+    #[test]
+    #[ignore = "manual scheduler timing replay"]
+    fn replay_scheduler_lock_at_route_depth() {
+        const DEPTH: usize = 2700;
+        const BASE: usize = 0x100000;
+        const STRIDE: usize = 4096;
+        let mut submit = Vec::new();
+        let mut finish = Vec::new();
+        let mut publish = Vec::new();
+        let mut scan = Vec::new();
+        let mut scattered = Vec::new();
+        let mut pending = Vec::new();
+        let mut held = Vec::new();
+        for round in 0..32 {
+            let mut lanes = test_lanes(STAGING);
+            lanes.lanes.insert(1, Lane::new(2, 4159));
+            let scheduler = test_scheduler(lanes);
+            let at = |i: usize| BASE + i * STRIDE;
+            let address = |i: usize| if round % 2 == 0 { at(i) } else { at(i * 137 % DEPTH) };
+            {
+                let lanes = scheduler.lock();
+                let mut batch = lanes.lanes[&1].unsubmitted.lock().unwrap();
+                for i in 0..DEPTH {
+                    let mut request = test_req(1024, ZLIB);
+                    request.destination = address(i) as *mut c_void;
+                    batch.push(Command::Read(QueuedRequest::new(request), None));
+                }
+            }
+            let gap = at(DEPTH / 2) + 2048;
+            let mut lanes = scheduler.lock();
+            let t = Instant::now();
+            assert!(!in_flight(&lanes, gap, 1));
+            pending.push(t.elapsed());
+            assert!(in_flight(&lanes, at(0), 1));
+            let t = Instant::now();
+            assert!(lanes.submit(1));
+            submit.push(t.elapsed());
+            assert_eq!(lanes.pressure.waiting, DEPTH);
+            let t = Instant::now();
+            assert!(!in_flight(&lanes, gap, 1));
+            let elapsed = t.elapsed();
+            if round % 2 == 0 { scan.push(elapsed); } else { scattered.push(elapsed); }
+            let status = push_status(&mut lanes, 1);
+            let first = lanes.start().unwrap();
+            assert_eq!(first.request.destination as usize, address(0));
+            for i in 1..DEPTH {
+                let next = lanes.start().unwrap();
+                assert_eq!(next.request.destination as usize, address(i));
+                let t = Instant::now();
+                lanes.finish_at(&next, Ok(()), 0);
+                finish.push(t.elapsed());
+            }
+            assert_eq!(status_result(status.array, 0), E_PENDING);
+            assert!(in_flight(&lanes, at(0), 1));
+            let t = Instant::now();
+            lanes.finish_at(&first, Err(END_OF_FILE), 0);
+            publish.push(t.elapsed());
+            assert_eq!(status_result(status.array, 0), END_OF_FILE);
+            assert!(!in_flight(&lanes, at(0), 1));
+            assert_eq!(lanes.staged, 0);
+            drop(lanes);
+            if round < 3 {
+                // Force the owner to stop making progress after acquiring the
+                // mutex. The waiter times acquisition only, not the body.
+                let owner = scheduler.lock();
+                std::thread::scope(|scope| {
+                    let (tx, rx) = std::sync::mpsc::sync_channel(0);
+                    let scheduler = &scheduler;
+                    let worker = scope.spawn(move || {
+                        let start = Instant::now();
+                        tx.send(()).unwrap();
+                        let _lock = scheduler.lock();
+                        start.elapsed()
+                    });
+                    rx.recv().unwrap();
+                    std::thread::sleep(Duration::from_millis(200));
+                    drop(owner);
+                    held.push(worker.join().unwrap());
+                });
+            }
+        }
+        for (label, mut samples) in [
+            ("submit", submit), ("finish", finish), ("publish", publish),
+            ("pending gap", pending), ("submitted gap", scan), ("scattered gap", scattered),
+            ("forced owner pause", held),
+        ] {
+            samples.sort_unstable();
+            let n = samples.len();
+            let us = |i: usize| samples[i].as_secs_f64() * 1e6;
+            println!("{label}: n={n} median={:.2} p95={:.2} max={:.2} us",
+                us(n / 2), us((n * 95).div_ceil(100) - 1), us(n - 1));
+        }
     }
 
     fn test_scheduler(lanes: Lanes) -> Scheduler {
