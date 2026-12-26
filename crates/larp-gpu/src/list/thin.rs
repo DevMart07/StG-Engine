@@ -9974,6 +9974,23 @@ mod upload_tests {
 /// not; a test says nothing that depends on which.
 #[cfg(test)]
 mod carrier_tests {
+    #[test]
+    #[ignore = "run alone on a hardware adapter with the trial environment"]
+    fn deferred_trial_enables_recording_and_honors_the_carrier_switch() {
+        assert_eq!(std::env::var("LARP_DEFER_LISTS").as_deref(), Ok("1"));
+        let expected = match std::env::var("LARP_CARRIERS").as_deref() {
+            Ok("0") => false,
+            Ok("1") => true,
+            _ => panic!("set the intended carrier arm explicitly"),
+        };
+        assert!(crate::host::offline_host().is_ok(), "offline D3D12 initialization failed");
+        assert!(super::on(), "deferred list workers were not enabled");
+        assert!(super::deferring());
+        assert_eq!(super::carriers::on(), expected);
+        assert_eq!(super::carriers::hold_limit().is_some(), expected);
+        eprintln!("deferred recording active, carrier active={expected}");
+    }
+
     use super::carriers::{Limits, Run, Slot, plan};
     use super::*;
 
