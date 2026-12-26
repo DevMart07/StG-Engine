@@ -1078,6 +1078,107 @@ fn profile_phase<T>(phase: Phase, f: impl FnOnce() -> T) -> T {
     value
 }
 
+enum Admission {
+    Empty,
+    BurstGated,
+    StagingRefused,
+    Started { job: Job, bypassed: bool },
+}
+
+#[derive(Clone, Copy)]
+enum AdmissionBlock {
+    Empty,
+    BurstGated,
+    StagingRefused,
+}
+
+impl Admission {
+    fn into_job(self) -> Option<Job> {
+        match self {
+            Self::Started { job, .. } => Some(job),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct ReaderTiming {
+    count: u64,
+    total: Duration,
+    max: Duration,
+}
+
+impl ReaderTiming {
+    #[inline]
+    fn measure<T>(&mut self, enabled: bool, action: impl FnOnce() -> T) -> T {
+        let start = enabled.then(Instant::now);
+        let result = action();
+        if let Some(start) = start {
+            let elapsed = start.elapsed();
+            self.count += 1;
+            self.total += elapsed;
+            self.max = self.max.max(elapsed);
+        }
+        result
+    }
+}
+
+#[derive(Default)]
+struct AdmissionWindow {
+    empty: u64,
+    burst_gated: u64,
+    staging_refused: u64,
+    admitted: u64,
+    bypassed: u64,
+    locked_admission: ReaderTiming,
+    lock: ReaderTiming,
+    completion_lock: ReaderTiming,
+    sleep_empty: ReaderTiming,
+    sleep_burst_gated: ReaderTiming,
+    sleep_staging_refused: ReaderTiming,
+    last_block: Option<AdmissionBlock>,
+}
+
+impl AdmissionWindow {
+    #[inline]
+    fn start(&mut self, enabled: bool, lanes: &mut Lanes, burst: bool, guard: bool, work: &Condvar) -> Option<Job> {
+        let result = self.locked_admission.measure(enabled, || lanes.admit(burst, guard, work));
+        if enabled {
+            self.last_block = match &result {
+                Admission::Empty => {
+                    self.empty += 1;
+                    Some(AdmissionBlock::Empty)
+                }
+                Admission::BurstGated => {
+                    self.burst_gated += 1;
+                    Some(AdmissionBlock::BurstGated)
+                }
+                Admission::StagingRefused => {
+                    self.staging_refused += 1;
+                    Some(AdmissionBlock::StagingRefused)
+                }
+                Admission::Started { bypassed, .. } => {
+                    self.admitted += 1;
+                    self.bypassed += u64::from(*bypassed);
+                    None
+                }
+            };
+        }
+        result.into_job()
+    }
+
+    #[inline]
+    fn wait<T>(&mut self, action: impl FnOnce() -> T) -> T {
+        let timing = match self.last_block {
+            Some(AdmissionBlock::Empty) => &mut self.sleep_empty,
+            Some(AdmissionBlock::BurstGated) => &mut self.sleep_burst_gated,
+            Some(AdmissionBlock::StagingRefused) => &mut self.sleep_staging_refused,
+            None => return action(),
+        };
+        timing.measure(true, action)
+    }
+}
+
 #[derive(Default)]
 struct ReaderWindow {
     requests: u64,
@@ -1095,6 +1196,7 @@ struct ReaderWindow {
     service: Duration,
     max_service: Duration,
     execute: Duration,
+    admission: AdmissionWindow,
 }
 
 impl ReaderWindow {
@@ -1126,6 +1228,7 @@ impl ReaderWindow {
         let qpc = (unsafe { QueryPerformanceCounter(&mut ticks) } != 0).then_some(ticks);
         let [read, inflate, unpack] = STG_PHASES.replace(Some([Duration::ZERO; 3])).unwrap_or_default();
         let us = |d: Duration| d.as_micros() as u64;
+        let admission = &self.admission;
         tracing::info!(
             ?qpc, seq, reader, burst, window_us = us(window), previous_emit_us = us(previous_emit),
             requests = self.requests, failed = self.failed, guard_hits = self.guard_hits,
@@ -1134,7 +1237,22 @@ impl ReaderWindow {
             max_service_us = us(self.max_service), execute_us = us(self.execute),
             queued_ge16ms = self.queued_16ms, queued_ge50ms = self.queued_50ms,
             service_ge50ms = self.service_50ms, starts_with_urgent_pending = self.urgent_backlog,
-            read_us = us(read), inflate_us = us(inflate), unpack_us = us(unpack), "STG dstorage"
+            read_us = us(read), inflate_us = us(inflate), unpack_us = us(unpack),
+            admit_empty = admission.empty, admit_burst_gated = admission.burst_gated,
+            admit_staging_refused = admission.staging_refused, admit_started = admission.admitted,
+            admit_bypassed = admission.bypassed,
+            admit_locked_us = us(admission.locked_admission.total), admit_locked_max_us = us(admission.locked_admission.max),
+            sched_locks = admission.lock.count, sched_lock_us = us(admission.lock.total),
+            sched_lock_max_us = us(admission.lock.max),
+            completion_locks = admission.completion_lock.count, completion_lock_us = us(admission.completion_lock.total),
+            completion_lock_max_us = us(admission.completion_lock.max),
+            cv_empty = admission.sleep_empty.count, cv_empty_us = us(admission.sleep_empty.total),
+            cv_empty_max_us = us(admission.sleep_empty.max),
+            cv_burst_gated = admission.sleep_burst_gated.count, cv_burst_gated_us = us(admission.sleep_burst_gated.total),
+            cv_burst_gated_max_us = us(admission.sleep_burst_gated.max),
+            cv_staging_refused = admission.sleep_staging_refused.count,
+            cv_staging_refused_us = us(admission.sleep_staging_refused.total),
+            cv_staging_refused_max_us = us(admission.sleep_staging_refused.max), "STG dstorage"
         );
     }
 }
@@ -1202,7 +1320,11 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     let mut summary = ReaderWindow::default();
     let mut previous_emit = Duration::ZERO;
     let mut seq = 0_u64;
-    let mut lanes = scheduler.lock();
+    let profile = window.is_some();
+    let lock = || scheduler.lock();
+    // Condvar::wait includes the kernel sleep and mutex reacquisition.
+    let wait = |lanes| scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
+    let mut lanes = summary.admission.lock.measure(profile, lock);
     loop {
         if lanes.reclaim_zlib {
             lanes.reclaim_zlib = false;
@@ -1210,10 +1332,10 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             if inflate_cache::under_pressure() {
                 inflate_cache::release_decoded();
             }
-            lanes = scheduler.lock();
+            lanes = summary.admission.lock.measure(profile, lock);
             continue;
         }
-        let mut job = match lanes.start_for(burst, guard, &scheduler.work) {
+        let mut job = match summary.admission.start(profile, &mut lanes, burst, guard, &scheduler.work) {
             Some(job) => job,
             None => {
                 if current != base {
@@ -1221,7 +1343,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
                     // predicate before sleeping so Submit cannot lose a wake.
                     drop(lanes);
                     let restored = set_worker_priority(base, burst);
-                    lanes = scheduler.lock();
+                    lanes = summary.admission.lock.measure(profile, lock);
                     if restored {
                         current = base;
                         continue;
@@ -1231,14 +1353,14 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
                     if lanes.reclaim_zlib {
                         continue;
                     }
-                    if let Some(next) = lanes.start_for(burst, guard, &scheduler.work) {
+                    if let Some(next) = summary.admission.start(profile, &mut lanes, burst, guard, &scheduler.work) {
                         next
                     } else {
-                        lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
+                        lanes = summary.admission.wait(|| wait(lanes));
                         continue;
                     }
                 } else {
-                    lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
+                    lanes = summary.admission.wait(|| wait(lanes));
                     continue;
                 }
             }
@@ -1305,7 +1427,9 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         #[cfg(feature = "diagnostics")]
         drop(protection.take());
         // Declare this guard last so even an unwind releases lanes first.
-        let mut finished = shield::lock(&scheduler.lanes, &mut protection);
+        let mut finished = summary.admission.completion_lock.measure(profile, || {
+            shield::lock(&scheduler.lanes, &mut protection)
+        });
         let sync_us = finished.finish_at(&job, result.map(drop), done_us);
         scheduler.wake_staging(&mut finished);
         if finished.finished_waiters > 0 {
@@ -1317,11 +1441,11 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             if let Some(us) = sync_us {
                 score::sync_status(us);
             }
-            lanes = scheduler.lock();
+            lanes = summary.admission.lock.measure(profile, lock);
         } else if let Some(us) = sync_us {
             drop(finished);
             score::sync_status(us);
-            lanes = scheduler.lock();
+            lanes = summary.admission.lock.measure(profile, lock);
         } else {
             lanes = finished;
         }
@@ -1335,7 +1459,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             previous_emit = now.elapsed();
             summary = ReaderWindow::default();
             window = Some(now);
-            lanes = scheduler.lock();
+            lanes = summary.admission.lock.measure(profile, lock);
         }
     }
 }
@@ -1345,22 +1469,24 @@ impl Lanes {
     /// threshold or a High/Realtime lane (`class >= 2`) is waiting while the
     /// primary workers are occupied. Declining due to low load must not mark
     /// staging as starved or count a refusal.
-    fn start_for(&mut self, burst: bool, guard: bool, work: &Condvar) -> Option<Job> {
+    fn admit(&mut self, burst: bool, guard: bool, work: &Condvar) -> Admission {
         if burst && !self.burst_needed() {
-            return None;
+            return if self.reads_waiting() { Admission::BurstGated } else { Admission::Empty };
         }
-        let job = self.start_read(burst, guard)?;
-        if !burst {
+        let admission = self.admit_read(burst, guard);
+        if let Admission::Started { job, .. } = &admission
+            && !burst
+        {
             self.busy_primaries += 1;
             // A helper can wake on submit, see an idle primary, and sleep
             // again. Taking the last primary changes that predicate too.
             // The post-pop summary was just computed under this lock. The
             // last primary makes the urgent-lane escape unconditional.
-            if self.wake_after_primary(&job) {
+            if self.wake_after_primary(job) {
                 work.notify_all();
             }
         }
-        Some(job)
+        admission
     }
 
     fn wake_after_primary(&self, job: &Job) -> bool {
@@ -1372,6 +1498,11 @@ impl Lanes {
         let Some(threshold) = self.burst_threshold else { return false };
         self.pressure.waiting >= threshold
             || (self.busy_primaries >= self.primary_workers && self.pressure.urgent)
+    }
+
+    #[cfg(test)]
+    fn start_for(&mut self, burst: bool, guard: bool, work: &Condvar) -> Option<Job> {
+        self.admit(burst, guard, work).into_job()
     }
 
     #[cfg(test)]
@@ -1406,7 +1537,7 @@ impl Lanes {
     /// smaller front requests from other lanes to bypass, then pauses bypasses
     /// until in-flight staging drains enough for the blocked winner (or
     /// `staged == 0` for oversized requests).
-    fn start_read(&mut self, burst: bool, guard: bool) -> Option<Job> {
+    fn admit_read(&mut self, burst: bool, guard: bool) -> Admission {
         let clock = self.clock;
         let staged = self.staged;
         let staging = self.staging;
@@ -1421,7 +1552,7 @@ impl Lanes {
         // A full worker probe must never transfer one request's wait to a
         // different lane. Serve fronts at the bypass bound first, breaking
         // ties by the same weighted order as ordinary work.
-        let ((can_bypass, _), winner, bytes) = self
+        let Some(((can_bypass, _), winner, bytes)) = self
             .lanes
             .iter()
             .filter_map(|(&id, l)| {
@@ -1429,7 +1560,10 @@ impl Lanes {
                 let order = (l.bypasses < MAX_HOL_BYPASS, key(l, *seq));
                 Some((order, id, staging_bytes(req)))
             })
-            .min_by_key(|&(k, ..)| k)?;
+            .min_by_key(|&(k, ..)| k)
+        else {
+            return Admission::Empty;
+        };
 
         let ordinary = if fits(bytes) {
             winner
@@ -1452,7 +1586,7 @@ impl Lanes {
                 self.starved = true;
                 self.publish_pressure();
                 stats::refused();
-                return None;
+                return Admission::StagingRefused;
             };
 
             // Every earlier front was skipped for lack of space. Count only
@@ -1485,9 +1619,13 @@ impl Lanes {
                 self.barrier_overrides = 0;
             }
         }
-        let lane = self.lanes.get_mut(&id)?;
+        let Some(lane) = self.lanes.get_mut(&id) else {
+            return Admission::Empty;
+        };
         let class = lane.class;
-        let (seq, request, submitted, into) = lane.reads.pop_front()?;
+        let Some((seq, request, submitted, into)) = lane.reads.pop_front() else {
+            return Admission::Empty;
+        };
         lane.destinations.pop_front();
         if lane.bypasses >= MAX_HOL_BYPASS {
             stats::capped_start();
@@ -1506,7 +1644,7 @@ impl Lanes {
         let (remaining, stream_yield, urgent_remaining) = self.refresh_pressure();
         let age = submitted.at.elapsed();
         let boost = ReadBoost::for_read(burst, remaining + 1, class, age, stream_yield, guard);
-        Some(Job {
+        let job = Job {
             aged: age >= Duration::from_millis(8),
             class,
             lane: id,
@@ -1521,7 +1659,13 @@ impl Lanes {
             urgent_remaining,
             guard_hit: guard && !stream_yield && boost == ReadBoost::Urgent,
             boost,
-        })
+        };
+        Admission::Started { job, bypassed: ordinary != winner }
+    }
+
+    #[cfg(test)]
+    fn start_read(&mut self, burst: bool, guard: bool) -> Option<Job> {
+        self.admit_read(burst, guard).into_job()
     }
 
     fn release_staging(&mut self, job: &mut Job) {
@@ -2981,6 +3125,71 @@ mod queue_tests {
             burst_threshold: burst_threshold(2, 2, 12, false),
             finished_waiters: 0,
         }
+    }
+
+    #[test]
+    fn reader_admission_counts_empty_queue_and_burst_gating_separately() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, 8));
+        let work = Condvar::new();
+        let mut profile = AdmissionWindow::default();
+        assert!(profile.start(true, &mut lanes, false, false, &work).is_none());
+        profile.wait(|| ());
+        assert!(profile.start(true, &mut lanes, true, false, &work).is_none());
+        push_read(&mut lanes, 1, 4096);
+        assert!(profile.start(true, &mut lanes, true, false, &work).is_none());
+        profile.wait(|| ());
+        assert!(!lanes.starved);
+        let job = profile.start(true, &mut lanes, false, false, &work).unwrap();
+        lanes.finish(&job, Ok(()));
+        assert_eq!((profile.empty, profile.burst_gated, profile.admitted), (2, 1, 1));
+        assert_eq!((profile.staging_refused, profile.bypassed), (0, 0));
+        assert_eq!(profile.locked_admission.count, 4);
+        assert_eq!((profile.sleep_empty.count, profile.sleep_burst_gated.count), (1, 1));
+    }
+
+    #[test]
+    fn reader_admission_counts_staging_bypass_refusal_and_release() {
+        let mut lanes = test_lanes(16 << 20);
+        lanes.lanes.insert(1, Lane::new(1, 8));
+        lanes.lanes.insert(2, Lane::new(0, 8));
+        let work = Condvar::new();
+        let mut profile = AdmissionWindow::default();
+        push_read(&mut lanes, 2, 10 << 20);
+        let holding = profile.start(true, &mut lanes, false, false, &work).unwrap();
+        push_read(&mut lanes, 1, 12 << 20);
+        push_read(&mut lanes, 2, 2 << 20);
+        let small = profile.start(true, &mut lanes, false, false, &work).unwrap();
+        assert_eq!((small.lane, profile.bypassed), (2, 1));
+        lanes.finish(&small, Ok(()));
+        assert!(profile.start(true, &mut lanes, false, false, &work).is_none());
+        profile.wait(|| ());
+        assert!(lanes.starved);
+        lanes.finish(&holding, Ok(()));
+        let large = profile.start(true, &mut lanes, false, false, &work).unwrap();
+        assert_eq!((large.lane, profile.admitted, profile.staging_refused), (1, 3, 1));
+        assert_eq!(profile.locked_admission.count, 4);
+        assert_eq!(profile.sleep_staging_refused.count, 1);
+        lanes.finish(&large, Ok(()));
+        assert_eq!(lanes.staged, 0);
+    }
+
+    #[test]
+    fn reader_admission_without_profiling_keeps_timing_and_counts_empty() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, 8));
+        let work = Condvar::new();
+        let mut profile = AdmissionWindow::default();
+        assert!(profile.start(false, &mut lanes, false, false, &work).is_none());
+        profile.wait(|| ());
+        push_read(&mut lanes, 1, 4096);
+        let job = profile.start(false, &mut lanes, false, false, &work).unwrap();
+        profile.completion_lock.measure(false, || lanes.finish(&job, Ok(())));
+        assert_eq!(lanes.staged, 0);
+        assert_eq!((profile.empty, profile.admitted, profile.locked_admission.count), (0, 0, 0));
+        assert_eq!(profile.completion_lock.count, 0);
+        assert_eq!(profile.completion_lock.total, Duration::ZERO);
+        assert_eq!(profile.sleep_empty.count, 0);
     }
 
     #[test]
