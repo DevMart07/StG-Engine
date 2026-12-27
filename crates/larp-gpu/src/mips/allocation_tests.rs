@@ -274,6 +274,14 @@ fn hardware_read_drop_and_recovery_queue_only_allocated_textures() {
     assert!(
         matches!(take().last(), Some(Op::Shows { hosted, .. }) if Arc::ptr_eq(hosted, &initial))
     );
+    // Queue real host allocations ahead of a read-free drop while dispatch is
+    // held. Keep these identities alive to measure allocation, not early exit.
+    const SPECULATIVE: usize = 32;
+    let shape = crate::texevents::handle_shape(&texture_2d().key, BASE.first).unwrap();
+    let speculative: Vec<_> = (0..SPECULATIVE)
+        .map(|_| Hosted::for_handle(&shape).expect("speculative host texture"))
+        .collect();
+    *CREATION_TIMING.lock().unwrap() = Some(Vec::new());
     // Hold the real creation worker before issuing the drop. The title
     // must return without waiting and keep the old texture until resume.
     let (resume, hold) = std::sync::mpsc::channel();
@@ -281,10 +289,21 @@ fn hardware_read_drop_and_recovery_queue_only_allocated_textures() {
         texture_maker().unwrap().give(TextureJob::Hold(hold)),
         Given::Queued
     );
+    let workload_start = Instant::now();
+    for hosted in &speculative {
+        made_ahead(hosted);
+    }
     let start = Instant::now();
     set_levels(handle, 3);
     issued(handle);
     let issue = start.elapsed();
+    {
+        let maker = texture_maker().unwrap();
+        let state = maker.state.lock().unwrap();
+        assert!(state.jobs.len() >= SPECULATIVE - 1);
+        assert!(matches!(state.jobs.front().map(|(entry, _)| &entry.job), Some(TextureJob::Confirm(_))) == confirm_first());
+        assert!(matches!(state.jobs.back().map(|(entry, _)| &entry.job), Some(TextureJob::Confirm(_))) != confirm_first());
+    }
     assert!(reads_pending(handle));
     assert!(take().is_empty());
     with_mips(|m| {
@@ -294,6 +313,7 @@ fn hardware_read_drop_and_recovery_queue_only_allocated_textures() {
     std::thread::sleep(Duration::from_millis(20));
     assert!(reads_pending(handle));
     let held = start.elapsed();
+    let resume_at = Instant::now();
     resume.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while reads_pending(handle) {
@@ -303,6 +323,30 @@ fn hardware_read_drop_and_recovery_queue_only_allocated_textures() {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
+    let (early, mandatory) = loop {
+        assert!(Instant::now() < deadline, "creation timing did not finish");
+        {
+            let mut timings = CREATION_TIMING.lock().unwrap();
+            let samples = timings.as_ref().unwrap();
+            if samples.iter().filter(|x| x.queued >= workload_start).count() == SPECULATIVE + 1 {
+                let samples = timings.take().unwrap();
+                break samples.into_iter().filter(|x| x.queued >= workload_start)
+                    .partition::<Vec<_>, _>(|x| !x.mandatory);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(early.len(), SPECULATIVE);
+    assert_eq!(mandatory.len(), 1);
+    assert!(speculative.iter().all(|hosted| hosted.made().is_some()));
+    let mandatory = &mandatory[0];
+    let earlier = early.iter().filter(|early| early.started < mandatory.started).count();
+    let early_work: Duration = early.iter().map(|early| early.worked).sum();
+    let early_queue = early.iter().map(|early| early.started - early.queued).max().unwrap();
+    eprintln!(
+        "creation replay: early={SPECULATIVE} started_before_confirm={earlier} longest_early_queue={early_queue:?} early_worker_time={early_work:?} confirm_queue={:?} confirm_after_resume={:?} confirm_work={:?}",
+        mandatory.started - mandatory.queued, mandatory.started - resume_at, mandatory.worked
+    );
     let coarse = shown(3);
     eprintln!("Read-free drop issued in {issue:?}, creation worker held for {held:?}");
     let ops = take();

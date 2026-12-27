@@ -1703,19 +1703,55 @@ enum TextureJob {
 #[cfg(test)]
 static CREATION_HOLD: Mutex<Option<mpsc::Receiver<()>>> = Mutex::new(None);
 
-impl WorkQueue<TextureJob> {
+struct QueuedTextureJob {
+    job: TextureJob,
+    #[cfg(test)]
+    queued: std::time::Instant,
+}
+
+#[cfg(test)]
+struct CreationTiming {
+    mandatory: bool,
+    queued: std::time::Instant,
+    started: std::time::Instant,
+    worked: std::time::Duration,
+}
+
+#[cfg(test)]
+static CREATION_TIMING: Mutex<Option<Vec<CreationTiming>>> = Mutex::new(None);
+
+impl WorkQueue<QueuedTextureJob> {
     fn give(&self, job: TextureJob) -> Given {
         #[cfg(test)]
         if let TextureJob::Hold(release) = job {
             *CREATION_HOLD.lock().unwrap_or_else(|e| e.into_inner()) = Some(release);
             return Given::Queued;
         }
-        self.try_push(job).map_or_else(|(why, _)| why, |_| Given::Queued)
+        let job = QueuedTextureJob { job, #[cfg(test)] queued: std::time::Instant::now() };
+        let before = if matches!(&job.job, TextureJob::Confirm(_)) && confirm_first() {
+            Some(is_speculative as fn(&QueuedTextureJob) -> bool)
+        } else {
+            None
+        };
+        self.try_push_before(job, before).map_or_else(|(why, _)| why, |_| Given::Queued)
     }
 }
 
-fn texture_maker() -> Option<&'static WorkQueue<TextureJob>> {
-    static MAKER: OnceLock<Option<Workers<TextureJob>>> = OnceLock::new();
+fn is_speculative(job: &QueuedTextureJob) -> bool {
+    matches!(&job.job, TextureJob::Early(_))
+}
+
+fn confirm_first() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("STG_MIPS_CONFIRM_FIRST").is_ok_and(|value| value.trim() == "1");
+        tracing::info!(on, "StG: prioritize mandatory texture confirmations (STG_MIPS_CONFIRM_FIRST)");
+        on
+    })
+}
+
+fn texture_maker() -> Option<&'static WorkQueue<QueuedTextureJob>> {
+    static MAKER: OnceLock<Option<Workers<QueuedTextureJob>>> = OnceLock::new();
     MAKER.get_or_init(|| {
         Workers::start("larp-mips-textures", EARLY_MOST as usize, crate::list::DetileSource::Creation, |job| {
             #[cfg(test)]
@@ -1725,7 +1761,11 @@ fn texture_maker() -> Option<&'static WorkQueue<TextureJob>> {
                     let _ = release.recv_timeout(std::time::Duration::from_secs(5));
                 }
             }
-            match job {
+            #[cfg(test)]
+            let started = std::time::Instant::now();
+            #[cfg(test)]
+            let mandatory = matches!(&job.job, TextureJob::Confirm(_));
+            match job.job {
                 #[cfg(test)]
                 TextureJob::Hold(_) => unreachable!("hold installed by give"),
                 TextureJob::Early(hosted) => make_early(hosted),
@@ -1735,6 +1775,13 @@ fn texture_maker() -> Option<&'static WorkQueue<TextureJob>> {
                     if with_mips_read(|m| m.is_some_and(|m| record_ref(m, job.handle).is_ok_and(|r| job.reserved(r)))) {
                         confirm_allocations(Some(job));
                     }
+                }
+            }
+            #[cfg(test)]
+            {
+                let worked = started.elapsed();
+                if let Some(samples) = CREATION_TIMING.lock().unwrap().as_mut() {
+                    samples.push(CreationTiming { mandatory, queued: job.queued, started, worked });
                 }
             }
         })
@@ -1830,6 +1877,10 @@ impl<T> WorkQueue<T> {
     // Producers may hold the handle lock. Never wait for capacity: return
     // the job so mandatory work can run inline after that lock is released.
     fn try_push(&self, job: T) -> Result<(), (Given, T)> {
+        self.try_push_before(job, None)
+    }
+
+    fn try_push_before(&self, job: T, before: Option<fn(&T) -> bool>) -> Result<(), (Given, T)> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.closed {
             return Err((Given::Stopped, job));
@@ -1837,7 +1888,13 @@ impl<T> WorkQueue<T> {
         if state.jobs.len() >= self.capacity {
             return Err((Given::Full, job));
         }
-        state.jobs.push_back((job, crate::list::DetileQueued::new(self.source)));
+        let at = before.and_then(|before| state.jobs.iter().position(|(existing, _)| before(existing)));
+        let entry = (job, crate::list::DetileQueued::new(self.source));
+        if let Some(at) = at {
+            state.jobs.insert(at, entry);
+        } else {
+            state.jobs.push_back(entry);
+        }
         drop(state);
         self.ready.notify_one();
         Ok(())
@@ -1924,6 +1981,20 @@ mod work_queue_tests {
         assert_eq!(q.pop(), Some(20));
         assert_eq!(q.pop(), Some(30));
         assert_eq!(q.pop(), None);
+    }
+
+    #[test]
+    fn priority_insertion_preserves_each_class_and_capacity() {
+        let q = WorkQueue::new(4, crate::list::DetileSource::Creation);
+        let speculative = |value: &u32| *value >= 10;
+        q.try_push(10).unwrap();
+        q.try_push_before(1, Some(speculative)).unwrap();
+        q.try_push(20).unwrap();
+        q.try_push_before(2, Some(speculative)).unwrap();
+        assert_eq!(q.try_push_before(3, Some(speculative)), Err((Given::Full, 3)));
+        q.close();
+        assert_eq!(q.try_push_before(3, Some(speculative)), Err((Given::Stopped, 3)));
+        assert_eq!([q.pop(), q.pop(), q.pop(), q.pop(), q.pop()], [Some(1), Some(2), Some(10), Some(20), None]);
     }
 
     #[test]
