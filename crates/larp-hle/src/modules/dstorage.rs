@@ -3517,6 +3517,62 @@ mod queue_tests {
         assert_eq!(title, source);
     }
 
+
+    #[test]
+    #[ignore = "isolated stream-score fixture, run alone"]
+    fn stream_score_observes_title_mip_and_mixed_status_boundaries() {
+        use larp_gpu::mips;
+        score::enable();
+        for (label, destinations) in [
+            ("title", &[false][..]),
+            ("mip", &[true][..]),
+            ("mixed", &[true, false][..]),
+        ] {
+            let mut lanes = test_lanes(STAGING);
+            lanes.barrier_prio = true;
+            lanes.lanes.insert(1, Lane::new(2, 8));
+            let source = [0x71u8; 8];
+            let mut title = [0u8; 8];
+            for &is_mip in destinations {
+                let ptr = if is_mip { mips::read_into(mips::HANDLE, 0, 8) } else { title.as_mut_ptr() };
+                let mut request = test_req(8, MEMORY_SOURCE);
+                request.destination = ptr.cast();
+                request.source = source.as_ptr().cast();
+                let into = mips::destination(ptr as usize, 8);
+                assert_eq!(matches!(into, Destination::Buffer(_)), is_mip);
+                lanes.lanes[&1].unsubmitted.lock().unwrap()
+                    .push(Command::Read(QueuedRequest::new(request), Some(into)));
+            }
+            let status = push_status(&mut lanes, 1);
+            let slot = &status.state().notices[0];
+            assert_eq!(status_result(status.array, 0), E_PENDING);
+            let first = status.first_poll().unwrap();
+            let mut jobs: Vec<_> = (0..destinations.len()).map(|_| lanes.start().unwrap()).collect();
+            let scheduler = test_scheduler(lanes);
+            let mut last = 0;
+            while let Some(mut job) = jobs.pop() {
+                assert!(execute(&job.request, job.into.as_ref()).is_ok());
+                land_read(&scheduler, &mut job, false, false, &mut None, |_| unreachable!(), |into| {
+                    mips::landed(into, true);
+                });
+                last = poll_clock_us();
+                assert_eq!(status_result(status.array, 0), E_PENDING);
+                scheduler.lock().finish_at(&job, Ok(()), last);
+                if !jobs.is_empty() {
+                    assert_eq!(status_result(status.array, 0), E_PENDING);
+                }
+            }
+            let result = status.entry().load(Ordering::Acquire);
+            assert_eq!(result, S_OK);
+            if destinations.contains(&false) { assert_eq!(title, source); }
+            let (pending, [publish, observe]) = slot.poll(status.generation, result, poll_clock_us).unwrap();
+            assert!(pending);
+            assert!(first <= last);
+            assert!(slot.poll(status.generation, result, poll_clock_us).is_none());
+            println!("{label}: first_poll_to_last_landing_us={} landing_to_publish_us={publish} publish_to_observe_us={observe}", last - first);
+        }
+    }
+
     #[test]
     fn notice_tracks_each_batch_even_when_later_reads_finish_first() {
         let mut lanes = test_lanes(STAGING);
