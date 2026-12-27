@@ -1750,10 +1750,44 @@ fn confirm_first() -> bool {
     })
 }
 
+static TEXTURE_MAKER: OnceLock<Option<Workers<QueuedTextureJob>>> = OnceLock::new();
+
+fn creation_age_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| crate::stg::trial_cpu_only()
+        && std::env::var("STG_TEXTURE_QUEUE_AGE").as_deref() == Ok("1"))
+}
+
+pub(crate) fn report_creation_age(qpc: i64, seq: u64) {
+    if !creation_age_enabled() {
+        return;
+    }
+    let Some(queue) = TEXTURE_MAKER.get().and_then(Option::as_ref).map(|workers| &workers.queue) else {
+        return;
+    };
+    let Ok(state) = queue.state.try_lock() else { return };
+    let Some(profile) = &state.profile else { return };
+    let [early, confirm] = profile.classes;
+    let confirm_behind_early = profile.confirm_behind_early;
+    let pending = state.jobs.len();
+    drop(state);
+    tracing::info!(
+        qpc, seq, confirm_first=confirm_first(), pending, confirm_behind_early,
+        early_accepted=early.accepted, early_full=early.full, early_closed=early.closed,
+        early_age_buckets=?early.ages, early_max_us=early.max_us,
+        confirm_accepted=confirm.accepted, confirm_full=confirm.full, confirm_closed=confirm.closed,
+        confirm_age_buckets=?confirm.ages, confirm_max_us=confirm.max_us,
+        "STG texture creation queue age"
+    );
+}
+
 fn texture_maker() -> Option<&'static WorkQueue<QueuedTextureJob>> {
-    static MAKER: OnceLock<Option<Workers<QueuedTextureJob>>> = OnceLock::new();
-    MAKER.get_or_init(|| {
-        Workers::start("larp-mips-textures", EARLY_MOST as usize, crate::list::DetileSource::Creation, |job| {
+    TEXTURE_MAKER.get_or_init(|| {
+        let mut queue = WorkQueue::new(EARLY_MOST as usize, crate::list::DetileSource::Creation);
+        if creation_age_enabled() {
+            queue.enable_profile(is_speculative);
+        }
+        Workers::start("larp-mips-textures", queue, |job| {
             #[cfg(test)]
             {
                 let mut hold = CREATION_HOLD.lock().unwrap_or_else(|e| e.into_inner());
@@ -1860,8 +1894,62 @@ struct WorkQueue<T> {
 }
 
 struct QueueState<T> {
-    jobs: VecDeque<(T, crate::list::DetileQueued)>,
+    jobs: VecDeque<QueueEntry<T>>,
     closed: bool,
+    profile: Option<Box<QueueProfile<T>>>,
+}
+
+struct QueueEntry<T> {
+    job: T,
+    _queued: crate::list::DetileQueued,
+    overtaken: u8,
+    stamp: Option<QueueStamp>,
+}
+
+#[derive(Clone, Copy)]
+struct QueueStamp {
+    since: std::time::Instant,
+    early_dispatched: u64,
+    early: bool,
+}
+
+// Fixed histogram buckets in microseconds. The last bucket includes the rest.
+const CREATION_AGE_BOUNDS_US: [u64; 8] = [100, 250, 500, 1000, 4000, 16000, 50000, 100000];
+const CONFIRM_OVERTAKE_LIMIT: u8 = 4;
+
+#[derive(Clone, Copy, Default)]
+struct QueueAge {
+    accepted: u64,
+    full: u64,
+    closed: u64,
+    ages: [u64; CREATION_AGE_BOUNDS_US.len() + 1],
+    max_us: u64,
+}
+
+struct QueueProfile<T> {
+    is_early: fn(&T) -> bool,
+    classes: [QueueAge; 2],
+    early_dispatched: u64,
+    confirm_behind_early: u64,
+}
+
+impl<T> QueueProfile<T> {
+    fn class(&mut self, early: bool) -> &mut QueueAge {
+        &mut self.classes[usize::from(!early)]
+    }
+
+    fn dispatched(&mut self, stamp: QueueStamp, at: std::time::Instant) {
+        if stamp.early {
+            self.early_dispatched += 1;
+        } else if stamp.early_dispatched != self.early_dispatched {
+            self.confirm_behind_early += 1;
+        }
+        let us = at.duration_since(stamp.since).as_micros() as u64;
+        let bucket = CREATION_AGE_BOUNDS_US.partition_point(|&bound| us >= bound);
+        let class = self.class(stamp.early);
+        class.ages[bucket] += 1;
+        class.max_us = class.max_us.max(us);
+    }
 }
 
 impl<T> WorkQueue<T> {
@@ -1869,9 +1957,18 @@ impl<T> WorkQueue<T> {
         Self {
             source,
             capacity,
-            state: Mutex::new(QueueState { jobs: VecDeque::new(), closed: false }),
+            state: Mutex::new(QueueState { jobs: VecDeque::new(), closed: false, profile: None }),
             ready: Condvar::new(),
         }
+    }
+
+    fn enable_profile(&mut self, is_early: fn(&T) -> bool) {
+        self.state.get_mut().unwrap_or_else(|e| e.into_inner()).profile = Some(Box::new(QueueProfile {
+            is_early,
+            classes: [QueueAge::default(); 2],
+            early_dispatched: 0,
+            confirm_behind_early: 0,
+        }));
     }
 
     // Producers may hold the handle lock. Never wait for capacity: return
@@ -1882,15 +1979,41 @@ impl<T> WorkQueue<T> {
 
     fn try_push_before(&self, job: T, before: Option<fn(&T) -> bool>) -> Result<(), (Given, T)> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.closed {
-            return Err((Given::Stopped, job));
+        let refused = if state.closed {
+            Some(Given::Stopped)
+        } else if state.jobs.len() >= self.capacity {
+            Some(Given::Full)
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            if let Some(profile) = &mut state.profile {
+                let class = profile.class((profile.is_early)(&job));
+                if why == Given::Full {
+                    class.full += 1;
+                } else {
+                    class.closed += 1;
+                }
+            }
+            return Err((why, job));
         }
-        if state.jobs.len() >= self.capacity {
-            return Err((Given::Full, job));
-        }
-        let at = before.and_then(|before| state.jobs.iter().position(|(existing, _)| before(existing)));
-        let entry = (job, crate::list::DetileQueued::new(self.source));
+
+        // Preserve FIFO for both job classes and bound how many arrivals can
+        // pass the oldest speculative job. Already queued confirmations keep
+        // their position when a previous arrival exhausted the bypass limit.
+        let at = before.and_then(|before| {
+            let at = state.jobs.iter().position(|entry| before(&entry.job))?;
+            (state.jobs[at].overtaken < CONFIRM_OVERTAKE_LIMIT
+                && state.jobs.iter().skip(at + 1).all(|entry| before(&entry.job))).then_some(at)
+        });
+        let stamp = state.profile.as_mut().map(|profile| {
+            let early = (profile.is_early)(&job);
+            profile.class(early).accepted += 1;
+            QueueStamp { since: std::time::Instant::now(), early_dispatched: profile.early_dispatched, early }
+        });
+        let entry = QueueEntry { job, _queued: crate::list::DetileQueued::new(self.source), overtaken: 0, stamp };
         if let Some(at) = at {
+            state.jobs[at].overtaken += 1;
             state.jobs.insert(at, entry);
         } else {
             state.jobs.push_back(entry);
@@ -1904,7 +2027,12 @@ impl<T> WorkQueue<T> {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut state = self.ready.wait_while(state, |s| s.jobs.is_empty() && !s.closed)
             .unwrap_or_else(|e| e.into_inner());
-        state.jobs.pop_front().map(|(job, _)| job)
+        let entry = state.jobs.pop_front()?;
+        if let Some(stamp) = entry.stamp {
+            state.profile.as_mut().expect("only an instrumented queue stamps entries")
+                .dispatched(stamp, std::time::Instant::now());
+        }
+        Some(entry.job)
     }
 
     fn close(&self) {
@@ -1926,9 +2054,9 @@ impl<T> Drop for Workers<T> {
 }
 
 impl<T: Send + 'static> Workers<T> {
-    fn start(name: &'static str, capacity: usize, source: crate::list::DetileSource, work: fn(T)) -> Option<Self> {
+    fn start(name: &'static str, queue: WorkQueue<T>, work: fn(T)) -> Option<Self> {
         let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let queue = Arc::new(WorkQueue::new(capacity, source));
+        let queue = Arc::new(queue);
         let mut started = false;
         for i in 0..pool_workers(logical) {
             let jobs = queue.clone();
@@ -1997,6 +2125,90 @@ mod work_queue_tests {
         assert_eq!([q.pop(), q.pop(), q.pop(), q.pop(), q.pop()], [Some(1), Some(2), Some(10), Some(20), None]);
     }
 
+
+    #[test]
+    fn speculative_head_progresses_under_sustained_confirmations() {
+        let q = WorkQueue::new(8, crate::list::DetileSource::Creation);
+        let early = |value: &u32| *value >= 1000;
+        q.try_push(1000).unwrap();
+        q.try_push(1001).unwrap();
+        for confirm in 0..u32::from(CONFIRM_OVERTAKE_LIMIT) {
+            q.try_push_before(confirm, Some(early)).unwrap();
+            assert_eq!(q.pop(), Some(confirm));
+        }
+        q.try_push_before(4, Some(early)).unwrap();
+        assert_eq!(q.pop(), Some(1000));
+        q.try_push_before(5, Some(early)).unwrap();
+        assert_eq!([q.pop(), q.pop(), q.pop()], [Some(1001), Some(4), Some(5)]);
+    }
+
+    #[test]
+    fn creation_profile_distinguishes_queue_age_and_speculative_dispatch() {
+        use std::time::{Duration, Instant};
+        let early = |value: &u32| *value >= 1000;
+        let qpc = Instant::now();
+        let mut q = WorkQueue::new(2, crate::list::DetileSource::Creation);
+        q.enable_profile(early);
+        q.try_push(1000).unwrap();
+        q.try_push(1).unwrap();
+        assert_eq!(q.try_push(2), Err((Given::Full, 2)));
+        {
+            let mut state = q.state.lock().unwrap();
+            let early = state.jobs[0].stamp.unwrap();
+            let confirm = state.jobs[1].stamp.unwrap();
+            let profile = state.profile.as_mut().unwrap();
+            assert_eq!([profile.classes[0].accepted, profile.classes[1].accepted], [1, 1]);
+            assert_eq!(profile.classes[1].full, 1);
+            let fresh = |stamp: QueueStamp| QueueStamp { since: qpc, ..stamp };
+            profile.dispatched(fresh(early), qpc + Duration::from_micros(99));
+            profile.dispatched(fresh(confirm), qpc + Duration::from_micros(16_000));
+            assert_eq!(profile.classes[0].ages[0], 1);
+            assert_eq!(profile.classes[1].ages[6], 1);
+            assert_eq!(profile.classes[1].max_us, 16_000);
+            assert_eq!(profile.confirm_behind_early, 1);
+        }
+        q.close();
+        assert_eq!(q.try_push(1001), Err((Given::Stopped, 1001)));
+        assert_eq!(q.state.lock().unwrap().profile.as_ref().unwrap().classes[0].closed, 1);
+
+        let mut priority = WorkQueue::new(2, crate::list::DetileSource::Creation);
+        priority.enable_profile(early);
+        priority.try_push(1000).unwrap();
+        priority.try_push_before(1, Some(early)).unwrap();
+        assert_eq!([priority.pop(), priority.pop()], [Some(1), Some(1000)]);
+        let state = priority.state.lock().unwrap();
+        let profile = state.profile.as_ref().unwrap();
+        assert_eq!(profile.confirm_behind_early, 0);
+        assert_eq!(profile.classes.map(|class| class.ages.iter().sum::<u64>()), [1, 1]);
+
+        let plain = WorkQueue::new(1, crate::list::DetileSource::Creation);
+        plain.try_push(1).unwrap();
+        assert!(plain.state.lock().unwrap().jobs.front().unwrap().stamp.is_none());
+    }
+
+    #[test]
+    #[ignore = "manual diagnostic overhead sample"]
+    fn creation_profile_overhead() {
+        use std::{hint::black_box, time::Instant};
+        const JOBS: usize = 200_000;
+        for on in [false, true, true, false] {
+            let mut q = WorkQueue::new(64, crate::list::DetileSource::Creation);
+            if on {
+                q.enable_profile(|value: &usize| value % 2 == 0);
+            }
+            for value in 0..32 {
+                q.try_push(value).unwrap();
+            }
+            let start = Instant::now();
+            for value in 32..JOBS + 32 {
+                black_box(q.pop().unwrap());
+                q.try_push(black_box(value)).unwrap();
+            }
+            let ns = start.elapsed().as_nanos() as f64 / JOBS as f64;
+            println!("creation queue profile={on}: {ns:.1} ns per push/pop");
+        }
+    }
+
     #[test]
     fn dropping_producer_wakes_all_idle_consumers() {
         let workers = Workers { queue: Arc::new(WorkQueue::<usize>::new(1, crate::list::DetileSource::Loaded)) };
@@ -2023,7 +2235,7 @@ mod work_queue_tests {
     #[test]
     fn workers_can_run_two_jobs_before_either_finishes() {
         type Job = (mpsc::Sender<std::thread::ThreadId>, mpsc::Receiver<()>);
-        let workers = Workers::start("test-mips", 2, crate::list::DetileSource::Loaded, |(started, release): Job| {
+        let workers = Workers::start("test-mips", WorkQueue::new(2, crate::list::DetileSource::Loaded), |(started, release): Job| {
             started.send(std::thread::current().id()).unwrap();
             let _ = release.recv_timeout(Duration::from_secs(5));
         }).unwrap();
@@ -3805,7 +4017,7 @@ fn send_loaded_detile(job: Arc<LoadedJob>) -> Result<(), Arc<LoadedJob>> {
     // returns the original snapshot and Landing for immediate inline work.
     static WORKERS: OnceLock<Option<Workers<Arc<LoadedJob>>>> = OnceLock::new();
     let workers = WORKERS.get_or_init(|| {
-        Workers::start("larp-detile", EARLY_MOST as usize, crate::list::DetileSource::Loaded, |job: Arc<LoadedJob>| job.run())
+        Workers::start("larp-detile", WorkQueue::new(EARLY_MOST as usize, crate::list::DetileSource::Loaded), |job: Arc<LoadedJob>| job.run())
     });
     match workers {
         Some(workers) => workers.queue.try_push(job).map_err(|(_, job)| job),

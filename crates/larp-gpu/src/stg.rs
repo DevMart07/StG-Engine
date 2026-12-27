@@ -171,6 +171,7 @@ impl Window {
         self.seq += 1;
         if trial_cpu_only() {
             b.stream.report(stamp, self.seq);
+            crate::mips::report_creation_age(stamp, self.seq);
         }
         tracing::info!(qpc=stamp,seq=self.seq,window_us=elapsed.as_micros() as u64,frames=b.count,
             long=b.long,peak_us=b.worst,peak_qpc=b.peak_qpc,peak_hitch_us=?b.peak,hitch_us=?b.hitch,

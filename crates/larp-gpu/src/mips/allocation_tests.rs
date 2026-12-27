@@ -289,6 +289,9 @@ fn hardware_read_drop_and_recovery_queue_only_allocated_textures() {
         texture_maker().unwrap().give(TextureJob::Hold(hold)),
         Given::Queued
     );
+    let before_profile = texture_maker().unwrap().state.lock().unwrap().profile.as_ref()
+        .map(|profile| (profile.classes[1].accepted, profile.confirm_behind_early));
+    assert_eq!(before_profile.is_some(), creation_age_enabled());
     let workload_start = Instant::now();
     for hosted in &speculative {
         made_ahead(hosted);
@@ -301,8 +304,8 @@ fn hardware_read_drop_and_recovery_queue_only_allocated_textures() {
         let maker = texture_maker().unwrap();
         let state = maker.state.lock().unwrap();
         assert!(state.jobs.len() >= SPECULATIVE - 1);
-        assert!(matches!(state.jobs.front().map(|(entry, _)| &entry.job), Some(TextureJob::Confirm(_))) == confirm_first());
-        assert!(matches!(state.jobs.back().map(|(entry, _)| &entry.job), Some(TextureJob::Confirm(_))) != confirm_first());
+        assert!(matches!(state.jobs.front().map(|entry| &entry.job.job), Some(TextureJob::Confirm(_))) == confirm_first());
+        assert!(matches!(state.jobs.back().map(|entry| &entry.job.job), Some(TextureJob::Confirm(_))) != confirm_first());
     }
     assert!(reads_pending(handle));
     assert!(take().is_empty());
@@ -347,6 +350,13 @@ fn hardware_read_drop_and_recovery_queue_only_allocated_textures() {
         "creation replay: early={SPECULATIVE} started_before_confirm={earlier} longest_early_queue={early_queue:?} early_worker_time={early_work:?} confirm_queue={:?} confirm_after_resume={:?} confirm_work={:?}",
         mandatory.started - mandatory.queued, mandatory.started - resume_at, mandatory.worked
     );
+    if let Some((accepted, passed_early)) = before_profile {
+        let maker = texture_maker().unwrap();
+        let state = maker.state.lock().unwrap();
+        let profile = state.profile.as_ref().unwrap();
+        assert_eq!(profile.classes[1].accepted - accepted, 1);
+        assert_eq!(profile.confirm_behind_early - passed_early, u64::from(!confirm_first()));
+    }
     let coarse = shown(3);
     eprintln!("Read-free drop issued in {issue:?}, creation worker held for {held:?}");
     let ops = take();
