@@ -124,6 +124,44 @@ pub(crate) fn srv(
     create_at(by_offset, buffer, desc, view.FirstElement * element, element, at)
 }
 
+// Rare fallback only. Cumulative totals separate the two reported base
+// offsets from other views. A successful descriptor is not a draw or a hit.
+pub(crate) static RECOVERED: [std::sync::atomic::AtomicU64; 3] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+pub(crate) static REFUSED: [std::sync::atomic::AtomicU64; 3] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+fn view_trace() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| crate::stg::trial_cpu_only()
+        && std::env::var("STG_VIEW_RECOVERY").as_deref() == Ok("1"))
+}
+
+pub(crate) fn note_recovery(base: u64, made: bool) {
+    if !view_trace() { return; }
+    let slot = match base { 91856 => 0, 90464 => 1, _ => 2 };
+    let counts = if made { &RECOVERED } else { &REFUSED };
+    counts[slot].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn report_recovery(qpc: i64, seq: u64) {
+    if !view_trace() { return; }
+    let Some(host) = crate::host::host() else { return };
+    let supported = by_offset(&host.device).is_some();
+    let load = |v: &std::sync::atomic::AtomicU64| v.load(std::sync::atomic::Ordering::Relaxed);
+    let [a, b, other] = RECOVERED.each_ref().map(load);
+    let [bad_a, bad_b, bad_other] = REFUSED.each_ref().map(load);
+    tracing::info!(qpc, seq, supported,
+        recovered_91856=a, recovered_90464=b, recovered_other=other,
+        refused_91856=bad_a, refused_90464=bad_b, refused_other=bad_other,
+        "STG view recovery");
+}
+
+#[cfg(test)]
+thread_local! {
+    static NO_BYTE_VIEWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A typed three-component view that cannot be placed on an alias grid.
 /// The caller has validated the format and count against the remaining width.
 /// A legacy element-based descriptor cannot represent this byte offset.
@@ -134,8 +172,18 @@ pub(crate) fn srv_at_byte_offset(
     offset: u64,
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
 ) -> bool {
+    #[cfg(test)]
+    if NO_BYTE_VIEWS.get() { return false; }
     let Some(by_offset) = by_offset(device) else { return false };
     create_at(by_offset, buffer, desc, offset, 12, at)
+}
+
+#[cfg(test)]
+pub(crate) fn without_byte_views<T>(test: impl FnOnce() -> T) -> T {
+    NO_BYTE_VIEWS.set(true);
+    let result = test();
+    NO_BYTE_VIEWS.set(false);
+    result
 }
 
 fn create_at(

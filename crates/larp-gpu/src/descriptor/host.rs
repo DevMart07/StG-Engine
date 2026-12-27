@@ -4596,6 +4596,9 @@ fn buffer_srv_on(
     } else {
         crate::byteviews::srv(&host.device, on_grid.as_ref().unwrap_or(&shadow.buffer), &desc, bytes, at)
     };
+    if byte_offset.is_some() {
+        crate::byteviews::note_recovery(offset, made);
+    }
     if !made {
         return None;
     }
@@ -6087,108 +6090,127 @@ mod tests {
         let (upload, data) = host.upload_buffer(Pool::Upload, size).unwrap();
         let out = host.uav_buffer(Pool::Diagnostics, 64).unwrap();
         let back = host.read_back_buffer(Pool::ReadBack, 64).unwrap();
-        let code = crate::host::compile(r#"
-            Buffer<float3> input : register(t0);
-            RWByteAddressBuffer output : register(u0);
-            [RootSignature("DescriptorTable(SRV(t0)), UAV(u0)")]
-            [numthreads(1,1,1)]
-            void main() {
-                output.Store3(0, asuint(input[0]));
-                output.Store3(12, asuint(input[1]));
-                output.Store3(24, asuint(input[2]));
-            }
-        "#, windows::core::s!("main"), windows::core::s!("cs_5_1")).unwrap();
-        // SAFETY: all descriptors, buffers and shader data outlive the fence.
-        unsafe {
-            let root: ID3D12RootSignature = device.CreateRootSignature(0, &code).unwrap();
-            let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
-                pRootSignature: std::mem::ManuallyDrop::new(Some(root.clone())),
-                CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
-                ..Default::default()
-            };
-            let pipeline: ID3D12PipelineState = device.CreateComputePipelineState(&desc).unwrap();
-            drop(std::mem::ManuallyDrop::into_inner(desc.pRootSignature));
-            let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
-                Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                NumDescriptors: 1,
-                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
-                ..Default::default()
-            }).unwrap();
-            let at = heap.GetCPUDescriptorHandleForHeapStart();
-            let mut view = D3D12_SHADER_RESOURCE_VIEW_DESC {
-                Format: DXGI_FORMAT_R32G32B32_FLOAT,
-                ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
-                Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-                Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
-                    Buffer: D3D12_BUFFER_SRV { FirstElement: 1, NumElements: 2, ..Default::default() },
-                },
-            };
-            for i in 0..size as usize / 4 {
-                data.cast::<u32>().add(i).write_unaligned(0x3f800000 + i as u32);
-            }
-            use windows::core::Interface;
-            let direct = D3D12_COMMAND_LIST_TYPE_DIRECT;
-            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
-                Type: direct,
-                ..Default::default()
-            }).unwrap();
-            let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
-            let mut copied = false;
-            for (index, offset) in [0, 91856, 90464, size - 36].into_iter().enumerate() {
-                if offset != 0 {
-                    assert!(shadow.on_element(start + offset, 12).is_none());
+        for (format, ty) in [
+            (DXGI_FORMAT_R32G32B32_FLOAT, "float3"),
+            (DXGI_FORMAT_R32G32B32_UINT, "uint3"),
+            (DXGI_FORMAT_R32G32B32_SINT, "int3"),
+        ] {
+            let code = crate::host::compile(&r#"
+                Buffer<TYPE> input : register(t0);
+                RWByteAddressBuffer output : register(u0);
+                [RootSignature("DescriptorTable(SRV(t0)), UAV(u0)")]
+                [numthreads(1,1,1)]
+                void main() {
+                    output.Store3(0, asuint(input[0]));
+                    output.Store3(12, asuint(input[1]));
+                    output.Store3(24, asuint(input[2]));
                 }
-                let bound = buffer_srv_on(&shadow, start + offset, 36, view, at);
-                eprintln!("offset={offset} bound={}", bound.is_some());
-                assert!(bound.is_some());
-                let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(direct).unwrap();
-                let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, direct, &allocator, None).unwrap();
-                if !copied {
-                    list.CopyBufferRegion(&shadow.buffer, 0, &upload, 0, size);
-                    list.ResourceBarrier(&[crate::host::transition(&shadow.buffer,
-                        D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
-                    copied = true;
+            "#.replace("TYPE", ty), windows::core::s!("main"), windows::core::s!("cs_5_1")).unwrap();
+            // SAFETY: all descriptors, buffers and shader data outlive the fence.
+            unsafe {
+                let root: ID3D12RootSignature = device.CreateRootSignature(0, &code).unwrap();
+                let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                    pRootSignature: std::mem::ManuallyDrop::new(Some(root.clone())),
+                    CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                    ..Default::default()
+                };
+                let pipeline: ID3D12PipelineState = device.CreateComputePipelineState(&desc).unwrap();
+                drop(std::mem::ManuallyDrop::into_inner(desc.pRootSignature));
+                let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: 1,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    ..Default::default()
+                }).unwrap();
+                let at = heap.GetCPUDescriptorHandleForHeapStart();
+                let mut view = D3D12_SHADER_RESOURCE_VIEW_DESC {
+                    Format: format,
+                    ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
+                    Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                        Buffer: D3D12_BUFFER_SRV { FirstElement: 1, NumElements: 2, ..Default::default() },
+                    },
+                };
+                for i in 0..size as usize / 4 {
+                    data.cast::<u32>().add(i).write_unaligned(0x3f800000 + i as u32);
                 }
-                list.SetComputeRootSignature(&root);
-                list.SetPipelineState(&pipeline);
-                list.SetDescriptorHeaps(&[Some(heap.clone())]);
-                list.SetComputeRootDescriptorTable(0, heap.GetGPUDescriptorHandleForHeapStart());
-                list.SetComputeRootUnorderedAccessView(1, out.GetGPUVirtualAddress());
-                list.Dispatch(1, 1, 1);
-                list.ResourceBarrier(&[crate::host::transition(&out,
-                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-                list.CopyBufferRegion(&back, 0, &out, 0, 36);
-                list.Close().unwrap();
-                queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
-                let target = index as u64 + 1;
-                queue.Signal(&fence, target).unwrap();
-                let started = std::time::Instant::now();
-                while fence.GetCompletedValue() < target {
-                    assert!(started.elapsed() < std::time::Duration::from_secs(5));
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+                use windows::core::Interface;
+                let direct = D3D12_COMMAND_LIST_TYPE_DIRECT;
+                let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                    Type: direct,
+                    ..Default::default()
+                }).unwrap();
+                let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+                let mut copied = false;
+                let load = |counts: &[std::sync::atomic::AtomicU64; 3]| {
+                    counts.each_ref().map(|n| n.load(std::sync::atomic::Ordering::Relaxed))
+                };
+                let before = load(&crate::byteviews::RECOVERED);
+                let refused = load(&crate::byteviews::REFUSED);
+                assert!(crate::byteviews::without_byte_views(|| {
+                    buffer_srv_on(&shadow, start + 91856, 36, view, at)
+                }).is_none());
+                for (index, offset) in [0, 91856, 90464, size - 36].into_iter().enumerate() {
+                    if offset != 0 {
+                        assert!(shadow.on_element(start + offset, 12).is_none());
+                    }
+                    let bound = buffer_srv_on(&shadow, start + offset, 36, view, at);
+                    eprintln!("offset={offset} bound={}", bound.is_some());
+                    assert!(bound.is_some());
+                    let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(direct).unwrap();
+                    let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, direct, &allocator, None).unwrap();
+                    if !copied {
+                        list.CopyBufferRegion(&shadow.buffer, 0, &upload, 0, size);
+                        list.ResourceBarrier(&[crate::host::transition(&shadow.buffer,
+                            D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
+                        copied = true;
+                    }
+                    list.SetComputeRootSignature(&root);
+                    list.SetPipelineState(&pipeline);
+                    list.SetDescriptorHeaps(&[Some(heap.clone())]);
+                    list.SetComputeRootDescriptorTable(0, heap.GetGPUDescriptorHandleForHeapStart());
+                    list.SetComputeRootUnorderedAccessView(1, out.GetGPUVirtualAddress());
+                    list.Dispatch(1, 1, 1);
+                    list.ResourceBarrier(&[crate::host::transition(&out,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+                    list.CopyBufferRegion(&back, 0, &out, 0, 36);
+                    list.Close().unwrap();
+                    queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+                    let target = index as u64 + 1;
+                    queue.Signal(&fence, target).unwrap();
+                    let started = std::time::Instant::now();
+                    while fence.GetCompletedValue() < target {
+                        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                    device.GetDeviceRemovedReason().unwrap();
+                    assert_eq!(fence.GetCompletedValue(), target);
+                    let mut ptr = std::ptr::null_mut();
+                    back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 36 }), Some(&mut ptr)).unwrap();
+                    let bytes = ptr.cast::<[u32; 9]>().read_unaligned();
+                    back.Unmap(0, Some(&D3D12_RANGE::default()));
+                    eprintln!("format={ty} offset={offset} read={bytes:?}");
+                    for (i, &word) in bytes[..6].iter().enumerate() {
+                        assert_eq!(word, 0x3f800000 + (offset as u32 + 12) / 4 + i as u32, "offset {offset}");
+                    }
+                    if offset == size - 36 {
+                        assert_eq!(&bytes[6..], &[0; 3]);
+                    }
                 }
+                let after = load(&crate::byteviews::RECOVERED);
+                let bad = load(&crate::byteviews::REFUSED);
+                let enabled = u64::from(crate::stg::trial_cpu_only() && std::env::var("STG_VIEW_RECOVERY").as_deref() == Ok("1"));
+                assert_eq!(after, before.map(|n| n + enabled));
+                assert_eq!(bad, [refused[0] + enabled, refused[1], refused[2]]);
+                assert!(buffer_srv_on(&shadow, start + 91857, 36, view, at).is_none());
+                view.Anonymous.Buffer.NumElements = 0;
+                assert!(buffer_srv_on(&shadow, start + 91856, 36, view, at).is_none());
+                view.Anonymous.Buffer.NumElements = 2;
+                assert!(buffer_srv_on(&shadow, start + size - 8, 36, view, at).is_none());
+                view.Anonymous.Buffer.FirstElement = u64::MAX;
+                assert!(buffer_srv_on(&shadow, start + 91856, 36, view, at).is_none());
                 device.GetDeviceRemovedReason().unwrap();
-                assert_eq!(fence.GetCompletedValue(), target);
-                let mut ptr = std::ptr::null_mut();
-                back.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 36 }), Some(&mut ptr)).unwrap();
-                let bytes = ptr.cast::<[u32; 9]>().read_unaligned();
-                back.Unmap(0, Some(&D3D12_RANGE::default()));
-                eprintln!("offset={offset} read={bytes:?}");
-                for (i, &word) in bytes[..6].iter().enumerate() {
-                    assert_eq!(word, 0x3f800000 + (offset as u32 + 12) / 4 + i as u32, "offset {offset}");
-                }
-                if offset == size - 36 {
-                    assert_eq!(&bytes[6..], &[0; 3]);
-                }
             }
-            assert!(buffer_srv_on(&shadow, start + 91857, 36, view, at).is_none());
-            view.Anonymous.Buffer.NumElements = 0;
-            assert!(buffer_srv_on(&shadow, start + 91856, 36, view, at).is_none());
-            view.Anonymous.Buffer.NumElements = 2;
-            assert!(buffer_srv_on(&shadow, start + size - 8, 36, view, at).is_none());
-            view.Anonymous.Buffer.FirstElement = u64::MAX;
-            assert!(buffer_srv_on(&shadow, start + 91856, 36, view, at).is_none());
-            device.GetDeviceRemovedReason().unwrap();
         }
     }
 
