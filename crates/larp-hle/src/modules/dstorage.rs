@@ -1099,6 +1099,19 @@ impl LongHold {
 }
 
 static SUBMIT_HOLD: LongHold = LongHold::new();
+static SUBMIT_PHASE_HOLDS: [LongHold; 5] = [const { LongHold::new() }; 5];
+
+fn submit_phase_profile() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| reader_profile()
+        && std::env::var("STG_DSTORAGE_SUBMIT_PHASES").as_deref() == Ok("1"))
+}
+
+fn record_submit_phase_holds(counters: &[LongHold; 5], durations: [Duration; 5]) {
+    for (counter, duration) in counters.iter().zip(durations) {
+        counter.record(duration);
+    }
+}
 static FINISH_HOLD: LongHold = LongHold::new();
 static PAGER_HOLD: LongHold = LongHold::new();
 static STAGING_HOLD: LongHold = LongHold::new();
@@ -1290,6 +1303,16 @@ impl ReaderWindow {
                 staging_count = staging.0, staging_max_us = staging.1,
                 "STG scheduler holds"
             );
+            if submit_phase_profile() {
+                let [prefix, pending, transfer, status, pressure] = SUBMIT_PHASE_HOLDS.each_ref().map(LongHold::take);
+                tracing::info!(?qpc, seq,
+                    prefix_count=prefix.0, prefix_max_us=prefix.1,
+                    pending_count=pending.0, pending_max_us=pending.1,
+                    transfer_count=transfer.0, transfer_max_us=transfer.1,
+                    status_count=status.0, status_max_us=status.1,
+                    pressure_count=pressure.0, pressure_max_us=pressure.1,
+                    "STG scheduler submit phases");
+            }
         }
         let [read, inflate, unpack] = STG_PHASES.replace(Some([Duration::ZERO; 3])).unwrap_or_default();
         let us = |d: Duration| d.as_micros() as u64;
@@ -1779,10 +1802,21 @@ impl Lanes {
     /// reads waiting, including the ones just added. Status entries are
     /// completed here or by a finishing read.
     fn submit(&mut self, id: u64) -> bool {
-        self.submit_inner(id, #[cfg(test)] |_| {})
+        if !submit_phase_profile() {
+            return self.submit_inner(id, |_| {});
+        }
+        let mut last = Instant::now();
+        let mut durations = [Duration::ZERO; 5];
+        let waiting = self.submit_inner(id, |phase| {
+            let now = Instant::now();
+            durations[phase] = now - last;
+            last = now;
+        });
+        record_submit_phase_holds(&SUBMIT_PHASE_HOLDS, durations);
+        waiting
     }
 
-    fn submit_inner(&mut self, id: u64, #[cfg(test)] mut phase: impl FnMut(usize)) -> bool {
+    fn submit_inner(&mut self, id: u64, mut phase: impl FnMut(usize)) -> bool {
         let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
             return self.reads_waiting();
         };
@@ -1806,10 +1840,8 @@ impl Lanes {
             at: Instant::now(),
         };
         // Reuse the lane's allocation across batches (larpcity/larp #1984).
-        #[cfg(test)]
         phase(0);
         let mut batch = lane.unsubmitted.lock().unwrap_or_else(|e| e.into_inner());
-        #[cfg(test)]
         phase(1);
         tracing::trace!(commands = batch.commands.len(), "dstorage: submit");
         for command in batch.commands.drain(..) {
@@ -1831,14 +1863,11 @@ impl Lanes {
         batch.destinations.clear();
         batch.limit = lane.room();
         drop(batch);
-        #[cfg(test)]
         phase(2);
         let _ = lane.flush(id);
-        #[cfg(test)]
         phase(3);
         let (waiting, _, _) = self.refresh_pressure();
         stats::depth(waiting);
-        #[cfg(test)]
         phase(4);
         waiting != 0
     }
@@ -5140,6 +5169,18 @@ mod queue_tests {
         assert_eq!(probe.take(), (0, 0));
     }
 
+    #[test]
+    fn submit_phase_holds_remain_separate_and_thresholded() {
+        let counters = [const { LongHold::new() }; 5];
+        let ms = Duration::from_millis;
+        record_submit_phase_holds(&counters, [ms(1), ms(150), ms(2), ms(20), ms(0)]);
+        record_submit_phase_holds(&counters, [ms(0), ms(25), ms(15), ms(0), ms(16)]);
+        assert_eq!(counters.each_ref().map(LongHold::take), [
+            (0, 0), (2, 150_000), (0, 0), (1, 20_000), (1, 16_000),
+        ]);
+        assert_eq!(counters.each_ref().map(LongHold::take), [(0, 0); 5]);
+    }
+
     // Offline only. No file I/O, guest memory access, or worker policy changes.
     #[test]
     #[ignore = "manual scheduler timing replay"]
@@ -5286,7 +5327,7 @@ mod queue_tests {
                 let mut phases = [Duration::ZERO; 4];
                 let mut previous = Instant::now();
                 let mut lanes = s.lock();
-                assert!(lanes.submit_inner(1, #[cfg(test)] |phase| {
+                assert!(lanes.submit_inner(1, |phase| {
                     if phase == 0 {
                         submit_ready.send(()).unwrap();
                         previous = Instant::now();
