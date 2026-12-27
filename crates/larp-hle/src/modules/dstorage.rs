@@ -5392,6 +5392,115 @@ mod queue_tests {
         assert_eq!(scheduler.lock().pressure.waiting, 0);
     }
 
+
+    #[test]
+    #[ignore = "manual scheduler transfer replay"]
+    fn replay_mixed_submit_transfer() {
+        use std::hint::black_box;
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+
+        fn cpu_ticks() -> u64 {
+            let (mut birth, mut exit, mut kernel, mut user) = Default::default();
+            // SAFETY: the current thread pseudo-handle and four writable FILETIMEs.
+            assert_ne!(unsafe {
+                GetThreadTimes(GetCurrentThread(), &mut birth, &mut exit, &mut kernel, &mut user)
+            }, 0);
+            let ticks = |t: windows_sys::Win32::Foundation::FILETIME| {
+                (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
+            };
+            ticks(kernel) + ticks(user)
+        }
+
+        const BASE: usize = 0x100000;
+        let address = |i: usize| BASE + i * 4096;
+        for depth in [32usize, 512, 2700, 8192] {
+            for reserved in [false, true] {
+                let mut transfers = Vec::new();
+                let mut indexes = Vec::new();
+                let mut growths = 0;
+                for round in 0..32 {
+                    let mut lanes = test_lanes(STAGING);
+                    let mut lane = Lane::new(0, u16::try_from(depth + 1).unwrap());
+                    if reserved {
+                        lane.reads.reserve(depth);
+                        lane.statuses.reserve(depth.div_ceil(32));
+                        lane.destinations.groups.reserve(depth.div_ceil(GROUP_SIZE));
+                    }
+                    let before = (lane.reads.capacity(), lane.statuses.capacity(), lane.destinations.groups.capacity());
+                    let mut batch = lane.unsubmitted.lock().unwrap();
+                    for i in 0..depth {
+                        if i % 32 == 31 {
+                            batch.push(Command::Status(Status {
+                                array: test_status_array(), index: 0, submitted: Stamp::now(),
+                                submitted_at: None, generation: 0, done_us: 0,
+                            }));
+                        } else {
+                            let mut request = test_req(1024, ZLIB);
+                            request.destination = address(i) as *mut c_void;
+                            batch.push(Command::Read(QueuedRequest::new(request), None));
+                        }
+                    }
+                    // Measure a separate pass over the same commands. This is a
+                    // component estimate, not a duration to subtract from submit.
+                    let mut index = Destinations::default();
+                    if reserved {
+                        index.groups.reserve(depth.div_ceil(GROUP_SIZE));
+                    }
+                    let at = Instant::now();
+                    for command in &batch.commands {
+                        if let Command::Read(request, _) = command {
+                            index.push(request.address_destination());
+                        }
+                    }
+                    indexes.push(at.elapsed());
+                    black_box(&index);
+                    drop(batch);
+                    lanes.lanes.insert(1, lane);
+                    let mut begin = Instant::now();
+                    let mut elapsed = Duration::ZERO;
+                    let mut cpu = 0;
+                    let mut paused_cpu = 0;
+                    let paused = round == 0 && depth == 2700 && !reserved;
+                    assert!(lanes.submit_inner(1, |phase| {
+                        if phase == 1 {
+                            if paused { cpu = cpu_ticks(); }
+                            begin = Instant::now();
+                            if paused { std::thread::sleep(Duration::from_millis(160)); }
+                        } else if phase == 2 {
+                            elapsed = begin.elapsed();
+                            if paused { paused_cpu = cpu_ticks() - cpu; }
+                        }
+                    }));
+                    let lane = &lanes.lanes[&1];
+                    let after = (lane.reads.capacity(), lane.statuses.capacity(), lane.destinations.groups.capacity());
+                    assert_eq!(lane.reads.len(), depth - depth / 32);
+                    assert_eq!(lane.statuses.len(), depth / 32);
+                    assert_eq!(lane.destinations.len, index.len);
+                    assert!(in_flight(&lanes, address(0), 1));
+                    assert!(!in_flight(&lanes, address(31), 1));
+                    assert!(lane.reads.iter().all(|(seq, req, _, _)| {
+                        req.destination as usize == address((*seq - lane.reads[0].0) as usize)
+                    }));
+                    if paused {
+                        println!("forced transfer pause: wall={elapsed:?} thread_cpu_us={}", paused_cpu / 10);
+                        assert!(elapsed >= Duration::from_millis(150));
+                    } else {
+                        transfers.push(elapsed);
+                        growths += usize::from(before != after);
+                    }
+                }
+                let stats = |mut samples: Vec<Duration>| {
+                    samples.sort_unstable();
+                    let us = |i: usize| samples[i].as_secs_f64() * 1e6;
+                    let n = samples.len();
+                    [us(n / 2), us((n * 95).div_ceil(100) - 1), us(n - 1)]
+                };
+                println!("depth={depth} reserved={reserved} growths={growths} transfer_us={:?} index_us={:?}",
+                    stats(transfers), stats(indexes));
+            }
+        }
+    }
+
     fn test_scheduler(lanes: Lanes) -> Scheduler {
         Scheduler { lanes: Mutex::new(lanes), work: Condvar::new(), finished: Condvar::new() }
     }
