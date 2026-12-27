@@ -1779,6 +1779,10 @@ impl Lanes {
     /// reads waiting, including the ones just added. Status entries are
     /// completed here or by a finishing read.
     fn submit(&mut self, id: u64) -> bool {
+        self.submit_inner(id, #[cfg(test)] |_| {})
+    }
+
+    fn submit_inner(&mut self, id: u64, #[cfg(test)] mut phase: impl FnMut(usize)) -> bool {
         let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
             return self.reads_waiting();
         };
@@ -1802,7 +1806,11 @@ impl Lanes {
             at: Instant::now(),
         };
         // Reuse the lane's allocation across batches (larpcity/larp #1984).
+        #[cfg(test)]
+        phase(0);
         let mut batch = lane.unsubmitted.lock().unwrap_or_else(|e| e.into_inner());
+        #[cfg(test)]
+        phase(1);
         tracing::trace!(commands = batch.commands.len(), "dstorage: submit");
         for command in batch.commands.drain(..) {
             let seq = self.next_seq;
@@ -1823,9 +1831,15 @@ impl Lanes {
         batch.destinations.clear();
         batch.limit = lane.room();
         drop(batch);
+        #[cfg(test)]
+        phase(2);
         let _ = lane.flush(id);
+        #[cfg(test)]
+        phase(3);
         let (waiting, _, _) = self.refresh_pressure();
         stats::depth(waiting);
+        #[cfg(test)]
+        phase(4);
         waiting != 0
     }
 
@@ -5219,6 +5233,122 @@ mod queue_tests {
             println!("{label}: n={n} median={:.2} p95={:.2} max={:.2} us",
                 us(n / 2), us((n * 95).div_ceil(100) - 1), us(n - 1));
         }
+    }
+
+
+    #[test]
+    #[ignore = "manual scheduler timing replay"]
+    fn replay_pending_producer_stalls_submit_and_completion() {
+        use std::sync::mpsc::sync_channel;
+        const DEPTH: usize = 2700;
+        const BASE: usize = 0x200000;
+        let addr = |i: usize| BASE + i * 4096;
+        let request = |i| {
+            let mut r = test_req(1024, ZLIB);
+            r.destination = addr(i) as *mut c_void;
+            Command::Read(QueuedRequest::new(r), None)
+        };
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, u16::try_from(DEPTH + 4).unwrap()));
+        let pending = Arc::clone(&lanes.lanes[&1].unsubmitted);
+        pending.lock().unwrap().push(request(0));
+        let first = push_status(&mut lanes, 1);
+        let running = lanes.start().unwrap();
+
+        let array = test_status_array();
+        let status = Status {
+            array, index: 0, submitted: Stamp::now(), submitted_at: None, generation: 0, done_us: 0,
+        };
+        add_ref_instance(array);
+        let observer = Status { ..status };
+        {
+            let mut batch = pending.lock().unwrap();
+            batch.push(request(1));
+            batch.push(Command::Status(status));
+        }
+        let scheduler = test_scheduler(lanes);
+        std::thread::scope(|scope| {
+            let (producer_ready, producer_locked) = sync_channel(0);
+            let (release, resume) = sync_channel(0);
+            let pending = &pending;
+            let producer = scope.spawn(move || {
+                let mut batch = pending.lock().unwrap();
+                for i in 2..DEPTH {
+                    batch.push(request(i));
+                }
+                producer_ready.send(()).unwrap();
+                resume.recv_timeout(Duration::from_secs(5)).unwrap();
+            });
+            producer_locked.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (submit_ready, before_pending) = sync_channel(0);
+            let s = &scheduler;
+            let submit = scope.spawn(move || {
+                let mut phases = [Duration::ZERO; 4];
+                let mut previous = Instant::now();
+                let mut lanes = s.lock();
+                assert!(lanes.submit_inner(1, #[cfg(test)] |phase| {
+                    if phase == 0 {
+                        submit_ready.send(()).unwrap();
+                        previous = Instant::now();
+                    } else {
+                        let now = Instant::now();
+                        phases[phase - 1] = now - previous;
+                        previous = now;
+                    }
+                }));
+                assert_eq!(lanes.pressure.waiting, DEPTH - 1);
+                assert!(in_flight(&lanes, addr(0), 1));
+                assert!(in_flight(&lanes, addr(1), 1));
+                assert!(in_flight(&lanes, addr(DEPTH - 1), 1));
+                phases
+            });
+            before_pending.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (trying, waiting) = sync_channel(0);
+            let s = &scheduler;
+            let completion = scope.spawn(move || {
+                let start = Instant::now();
+                trying.send(()).unwrap();
+                let mut lanes = s.lock();
+                let waited = start.elapsed();
+                lanes.finish(&running, Err(END_OF_FILE));
+                waited
+            });
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            std::thread::sleep(Duration::from_millis(150));
+            release.send(()).unwrap();
+            producer.join().unwrap();
+            let [pending_wait, transfer, flush, pressure] = submit.join().unwrap();
+            let completion_wait = completion.join().unwrap();
+            println!(
+                "contended submit: pending={pending_wait:?} transfer={transfer:?} \
+                 status_flush={flush:?} pressure={pressure:?} completion_lock={completion_wait:?}"
+            );
+            assert!(pending_wait >= Duration::from_millis(100));
+            assert!(completion_wait >= Duration::from_millis(100));
+        });
+
+        {
+            let mut lanes = scheduler.lock();
+            assert_eq!(first.entry().load(Ordering::Acquire), END_OF_FILE);
+            assert_eq!(observer.entry().load(Ordering::Acquire), E_PENDING);
+            assert!(!in_flight(&lanes, addr(0), 1));
+            let first_in_batch = lanes.start().unwrap();
+            let later = lanes.start().unwrap();
+            assert_eq!(first_in_batch.request.destination as usize, addr(1));
+            assert_eq!(later.request.destination as usize, addr(2));
+            lanes.finish(&later, Ok(()));
+            assert_eq!(observer.entry().load(Ordering::Acquire), E_PENDING);
+            lanes.finish(&first_in_batch, Ok(()));
+            assert_eq!(observer.entry().load(Ordering::Acquire), S_OK);
+        }
+        // Close cancels waiting reads and discards an unsubmitted read.
+        scheduler.enqueue(1, &pending, request(DEPTH));
+        assert!(in_flight(&scheduler.lock(), addr(DEPTH), 1));
+        scheduler.close_lane(1);
+        assert!(pending.lock().unwrap().closed);
+        assert!(!in_flight(&scheduler.lock(), addr(DEPTH - 1), 1));
+        assert!(!in_flight(&scheduler.lock(), addr(DEPTH), 1));
+        assert_eq!(scheduler.lock().pressure.waiting, 0);
     }
 
     fn test_scheduler(lanes: Lanes) -> Scheduler {
