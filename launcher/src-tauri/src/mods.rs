@@ -817,8 +817,11 @@ fn recorder_vise_0910(root: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn recorder_vise_foundation(root: &Path) -> bool {
+fn recorder_vise_foundation(root: &Path) -> Result<()> {
     use crate::providers::vise;
+    if vise::has_managed_foundation(root)? {
+        return vise::recorder_foundation(root);
+    }
     // Reviewed Windows runner packages with the recorder's SDK ABI 1.10.
     // Keep approval independent from the upstream updater and its ownership file.
     const MODERN: [(&str, &str, &str); 2] = [
@@ -831,10 +834,12 @@ fn recorder_vise_foundation(root: &Path) -> bool {
     ];
     let core = root.join("vise_core.dll");
     let proxy = root.join(PROXY);
-    MODERN.iter().any(|(c, p, m)| {
+    ensure!(MODERN.iter().any(|(c, p, m)| {
         matches_pin(&core, c) && matches_pin(&proxy, p) && matches_pin(&root.join("vise-bundle.json"), m)
     }) || (matches_pin(&core, vise::CORE) && matches_pin(&proxy, vise::PROXY))
-        || recorder_vise_0910(root)
+        || recorder_vise_0910(root),
+        "The VISE foundation has no managed integrity record or recognised legacy fingerprint");
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -879,8 +884,10 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
     if portable {
         let core = root.join("vise_core.dll");
         let proxy = root.join(PROXY);
-        ensure!((matches_pin(&core, CORE) && matches_pin(&proxy, ADAPTER)) || recorder_vise_foundation(root),
-            "Installed VISE foundation is not qualified for Performance Recording. Turn recording off to play.");
+        if crate::providers::vise::has_managed_foundation(root)?
+            || !(matches_pin(&core, CORE) && matches_pin(&proxy, ADAPTER)) {
+            recorder_vise_foundation(root).context("Performance Recording unavailable. Turn recording off to play")?;
+        }
         for entry in option_env!("STG_RECORDER_PINS").unwrap_or("").split('|'){
             let (hash,name)=entry.split_once(' ').context("Recording components unavailable")?;
             ensure!(matches_pin(&dir.join(name),hash),"Missing or changed recording component: {name}");
@@ -894,8 +901,7 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
         let pin = recorder_pin(root, &file)?;
         ensure!(matches_pin(&file, pin), "Unrecognised recorder SHA-256: {}. Repair Performance Recording.", file.display());
         if !portable && pin == crate::providers::vise::NEW_RECORDER {
-            ensure!(recorder_vise_foundation(root),
-                "Installed VISE core, proxy or manifest is not qualified for this recorder. Turn recording off to play.");
+            recorder_vise_foundation(root).context("Performance Recording unavailable. Turn recording off to play")?;
         }
     } else {
         ensure!(portable, "Recording plugin missing.");
@@ -1087,7 +1093,7 @@ mod tests {
         let launcher = root.join("stg-launcher.exe");
         let plugin = root.join("plugins").join(REC);
         let parked = plugin.with_extension("asi.stg-off");
-        assert!(recorder_vise_foundation(&root));
+        recorder_vise_foundation(&root)?;
         assert_eq!(recorder_pin(&root, &plugin)?, crate::providers::vise::NEW_RECORDER);
         if let Some(live) = std::env::var_os("STG_TEST_RECORDER_LIVE") {
             let live = PathBuf::from(live);
@@ -1114,8 +1120,8 @@ mod tests {
         let saved_core = core.with_extension("known");
         fs::rename(&core, &saved_core)?;
         fs::write(&core, b"unqualified foundation")?;
-        assert!(recording_ready(&config, &root).unwrap_err().to_string().contains("foundation") ||
-            recording_ready(&config, &root).unwrap_err().to_string().contains("not qualified"));
+        let error = recording_ready(&config, &root).unwrap_err();
+        assert!(format!("{error:#}").contains("Turn recording off to play"));
         config.launch.performance_recording = false;
         prepare_recording(&config, &launcher)?;
         assert!(parked.is_file() && !plugin.exists());

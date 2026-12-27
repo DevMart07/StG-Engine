@@ -1056,6 +1056,22 @@ fn main() {
         std::process::exit(platform::review::helper_main(&args));
     }
     #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some("--recording-readiness".as_ref()) {
+        let result = (|| -> Result<()> {
+            let root = std::env::args_os().nth(2).context("Expected the installation directory")?;
+            let root = std::path::Path::new(&root);
+            anyhow::ensure!(root.is_absolute(), "Expected an absolute installation directory");
+            let config = Config::read_saved(root)?.context("Missing installed settings")?;
+            mods::recording_ready(&config, root)
+        })();
+        if let Err(error) = result {
+            eprintln!("{error:#}");
+            std::process::exit(2);
+        }
+        println!("Performance Recording runtime checks passed");
+        return;
+    }
+    #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref() == Some("--playtest-plan".as_ref()) {
         if let Err(error) = process::export_playtest_plan() {
             eprintln!("{error:#}");

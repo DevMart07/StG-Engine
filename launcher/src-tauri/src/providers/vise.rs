@@ -114,6 +114,8 @@ struct BundleManifest {
     version: String,
     platform: String,
     target_build: String,
+    #[serde(default)]
+    abi: serde_json::Value,
     entry_proxy: String,
     core_library: String,
     compat_libraries: Vec<String>,
@@ -171,6 +173,38 @@ fn member_location(root: &Path, name: &str) -> Result<Option<PathBuf>> {
         }
     }
     Ok(found)
+}
+
+/// Check installed bytes against the digest-verified updater's ownership record.
+/// The legacy runner marker "1.1" also ships in ABI 1.10 bundles. The
+/// recorder checks the actual ABI and vtable size before calling the host.
+pub(crate) fn recorder_foundation(root: &Path) -> Result<()> {
+    for name in [".stg-vise-pending", ".vise-install-manifest.json", ".vise-manage-manifest.json", ".vise-stage-manifest.json"] {
+        ensure!(mods::metadata(&root.join(name))?.is_none(), "Resolve VISE installer state {name} before recording");
+    }
+    let record = ownership(root)?;
+    for name in [CORE_PATH, PROXY_PATH, MANIFEST] {
+        let path = root.join(name);
+        ensure!(mods::matches_pin(&path, &record.files[name]),
+            "VISE {name} is missing or differs from the managed SHA-256");
+    }
+    let bytes = fs::read(root.join(MANIFEST))?;
+    ensure!(bytes.len() <= 65536, "Invalid VISE runner manifest size");
+    let manifest: BundleManifest = serde_json::from_slice(&bytes).context("Invalid VISE runner manifest")?;
+    ensure!(manifest.schema == "vise.bundle_manifest.v1" && manifest.version == record.version
+        && manifest.platform == "windows-x64" && manifest.target_build == "1.0.2.1"
+        && manifest.entry_proxy == PROXY_PATH && manifest.core_library == CORE_PATH,
+        "VISE runner manifest does not match the managed Windows bundle and game build");
+    let abi = manifest.abi.as_str().unwrap_or("");
+    let supported = abi.split_once('.').is_some_and(|(major, minor)| {
+        major == "1" && minor.parse::<u16>().is_ok_and(|minor| minor == 1 || minor >= 10)
+    });
+    ensure!(supported, "VISE runner ABI marker {abi:?} is unsupported for the ABI 1.10 recorder");
+    Ok(())
+}
+
+pub(crate) fn has_managed_foundation(root: &Path) -> Result<bool> {
+    Ok(mods::metadata(&root.join(OWNERSHIP))?.is_some())
 }
 
 fn installed_members(root: &Path, record: &Ownership, repair: bool) -> Result<BTreeMap<String, PathBuf>> {
