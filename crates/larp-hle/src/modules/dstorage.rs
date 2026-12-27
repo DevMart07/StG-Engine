@@ -3467,6 +3467,56 @@ mod queue_tests {
         observer
     }
 
+
+    #[test]
+    fn title_bytes_and_mip_landing_precede_ordered_status_publication() {
+        use larp_gpu::mips;
+        let mut lanes = test_lanes(STAGING);
+        lanes.barrier_prio = true;
+        lanes.lanes.insert(1, Lane::new(2, 8));
+        let source = [0x71u8; 8];
+        let mut title = [0u8; 8];
+        let mip = mips::read_into(mips::HANDLE, 0, 8);
+        let mut queue_read = |destination: *mut u8| {
+            let mut r = test_req(8, MEMORY_SOURCE);
+            r.source = source.as_ptr().cast();
+            r.destination = destination.cast();
+            let into = mips::destination(destination as usize, 8);
+            lanes.lanes[&1].unsubmitted.lock().unwrap().push(Command::Read(QueuedRequest::new(r), Some(into)));
+        };
+        queue_read(mip);
+        queue_read(title.as_mut_ptr());
+        let status = push_status(&mut lanes, 1);
+        assert_eq!(status.state().result(0, || 47), E_PENDING);
+        assert_eq!(status.first_poll(), Some(47));
+        let mut first = lanes.start().unwrap();
+        let mut later = lanes.start().unwrap();
+        assert!(matches!(first.into, Some(Destination::Buffer(_))));
+        assert!(matches!(later.into, Some(Destination::Title)));
+        let scheduler = test_scheduler(lanes);
+        assert!(execute(&later.request, later.into.as_ref()).is_ok());
+        land_read(&scheduler, &mut later, false, false, &mut None, |_| unreachable!(), |into| {
+            assert!(matches!(into, Destination::Title));
+            mips::landed(into, true);
+        });
+        assert_eq!(title, source);
+        assert!(!is_complete(status.array, 0));
+        scheduler.lock().finish_at(&later, Ok(()), 70);
+        assert_eq!(status_result(status.array, 0), E_PENDING);
+        assert!(in_flight(&scheduler.lock(), mip as usize, 8));
+        assert!(!in_flight(&scheduler.lock(), title.as_ptr() as usize, 8));
+        assert!(execute(&first.request, first.into.as_ref()).is_ok());
+        land_read(&scheduler, &mut first, false, false, &mut None, |_| unreachable!(), |into| {
+            assert!(!is_complete(status.array, 0));
+            mips::landed(into, true);
+        });
+        assert!(!is_complete(status.array, 0));
+        scheduler.lock().finish_at(&first, Ok(()), 85);
+        assert_eq!(status_result(status.array, 0), S_OK);
+        assert!(!in_flight(&scheduler.lock(), mip as usize, 8));
+        assert_eq!(title, source);
+    }
+
     #[test]
     fn notice_tracks_each_batch_even_when_later_reads_finish_first() {
         let mut lanes = test_lanes(STAGING);
