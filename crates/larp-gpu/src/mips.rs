@@ -1717,7 +1717,7 @@ impl WorkQueue<TextureJob> {
 fn texture_maker() -> Option<&'static WorkQueue<TextureJob>> {
     static MAKER: OnceLock<Option<Workers<TextureJob>>> = OnceLock::new();
     MAKER.get_or_init(|| {
-        Workers::start("larp-mips-textures", EARLY_MOST as usize, |job| {
+        Workers::start("larp-mips-textures", EARLY_MOST as usize, crate::list::DetileSource::Creation, |job| {
             #[cfg(test)]
             {
                 let mut hold = CREATION_HOLD.lock().unwrap_or_else(|e| e.into_inner());
@@ -1806,6 +1806,7 @@ pub(crate) fn pool_workers(logical: usize) -> usize {
 }
 
 struct WorkQueue<T> {
+    source: crate::list::DetileSource,
     capacity: usize,
     state: Mutex<QueueState<T>>,
     ready: Condvar,
@@ -1817,8 +1818,9 @@ struct QueueState<T> {
 }
 
 impl<T> WorkQueue<T> {
-    fn new(capacity: usize) -> Self {
+    fn new(capacity: usize, source: crate::list::DetileSource) -> Self {
         Self {
+            source,
             capacity,
             state: Mutex::new(QueueState { jobs: VecDeque::new(), closed: false }),
             ready: Condvar::new(),
@@ -1835,7 +1837,7 @@ impl<T> WorkQueue<T> {
         if state.jobs.len() >= self.capacity {
             return Err((Given::Full, job));
         }
-        state.jobs.push_back((job, crate::list::DetileQueued::new()));
+        state.jobs.push_back((job, crate::list::DetileQueued::new(self.source)));
         drop(state);
         self.ready.notify_one();
         Ok(())
@@ -1867,9 +1869,9 @@ impl<T> Drop for Workers<T> {
 }
 
 impl<T: Send + 'static> Workers<T> {
-    fn start(name: &'static str, capacity: usize, work: fn(T)) -> Option<Self> {
+    fn start(name: &'static str, capacity: usize, source: crate::list::DetileSource, work: fn(T)) -> Option<Self> {
         let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let queue = Arc::new(WorkQueue::new(capacity));
+        let queue = Arc::new(WorkQueue::new(capacity, source));
         let mut started = false;
         for i in 0..pool_workers(logical) {
             let jobs = queue.clone();
@@ -1911,7 +1913,7 @@ mod work_queue_tests {
 
     #[test]
     fn full_queue_returns_job_and_shutdown_drains_in_order() {
-        let q = WorkQueue::new(2);
+        let q = WorkQueue::new(2, crate::list::DetileSource::Loaded);
         q.try_push(10).unwrap();
         q.try_push(20).unwrap();
         assert_eq!(q.try_push(30), Err((Given::Full, 30)));
@@ -1926,7 +1928,7 @@ mod work_queue_tests {
 
     #[test]
     fn dropping_producer_wakes_all_idle_consumers() {
-        let workers = Workers { queue: Arc::new(WorkQueue::<usize>::new(1)) };
+        let workers = Workers { queue: Arc::new(WorkQueue::<usize>::new(1, crate::list::DetileSource::Loaded)) };
         let (done, completed) = mpsc::channel();
         let start = Arc::new(Barrier::new(5));
         let mut threads = Vec::new();
@@ -1950,7 +1952,7 @@ mod work_queue_tests {
     #[test]
     fn workers_can_run_two_jobs_before_either_finishes() {
         type Job = (mpsc::Sender<std::thread::ThreadId>, mpsc::Receiver<()>);
-        let workers = Workers::start("test-mips", 2, |(started, release): Job| {
+        let workers = Workers::start("test-mips", 2, crate::list::DetileSource::Loaded, |(started, release): Job| {
             started.send(std::thread::current().id()).unwrap();
             let _ = release.recv_timeout(Duration::from_secs(5));
         }).unwrap();
@@ -1969,7 +1971,7 @@ mod work_queue_tests {
     #[test]
     fn multiple_producers_and_consumers_deliver_each_job_once() {
         const N: usize = 1024;
-        let q = Arc::new(WorkQueue::new(7));
+        let q = Arc::new(WorkQueue::new(7, crate::list::DetileSource::Loaded));
         let mut consumers = Vec::new();
         for _ in 0..3 {
             let q = q.clone();
@@ -3732,7 +3734,7 @@ fn send_loaded_detile(job: Arc<LoadedJob>) -> Result<(), Arc<LoadedJob>> {
     // returns the original snapshot and Landing for immediate inline work.
     static WORKERS: OnceLock<Option<Workers<Arc<LoadedJob>>>> = OnceLock::new();
     let workers = WORKERS.get_or_init(|| {
-        Workers::start("larp-detile", EARLY_MOST as usize, |job: Arc<LoadedJob>| job.run())
+        Workers::start("larp-detile", EARLY_MOST as usize, crate::list::DetileSource::Loaded, |job: Arc<LoadedJob>| job.run())
     });
     match workers {
         Some(workers) => workers.queue.try_push(job).map_err(|(_, job)| job),

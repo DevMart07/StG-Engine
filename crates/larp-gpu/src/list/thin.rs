@@ -1128,6 +1128,7 @@ struct StreamPressure {
     // Oldest queue timestamp in ms, urgent flag and depth (saturated at 16).
     reads: AtomicU64,
     detiles: AtomicUsize,
+    sources: [AtomicUsize; 4],
     // Low two bits are Pressure. Upper bits hold the step-down deadline.
     state: AtomicU64,
     // A read count has been published at least once.
@@ -1139,6 +1140,7 @@ fn stream() -> &'static StreamPressure {
     static STREAM: StreamPressure = StreamPressure {
         reads: AtomicU64::new(0),
         detiles: AtomicUsize::new(0),
+        sources: [const { AtomicUsize::new(0) }; 4],
         state: AtomicU64::new(0),
         published: AtomicBool::new(false),
     };
@@ -1288,6 +1290,7 @@ pub(crate) struct StreamTrial {
     peak_reads: u64,
     peak_age: u64,
     peak_detiles: usize,
+    sources_at_peak: [usize; 4],
     peak_slots: usize,
 }
 
@@ -1309,6 +1312,10 @@ impl StreamTrial {
             return;
         }
         let (waiting, age, _, detiles) = bus.backlog(stream_ms(std::time::Instant::now()));
+        // These are concurrent samples, not a second scheduling input.
+        if self.samples == 0 || detiles > self.peak_detiles {
+            self.sources_at_peak = bus.sources.each_ref().map(|n| n.load(Relaxed));
+        }
         self.sample(waiting, age, detiles, adaptive_shed().map_or(0, AdaptiveShed::slots));
     }
 
@@ -1325,6 +1332,9 @@ impl StreamTrial {
             peak_detiles = self.peak_detiles, peak_slots = self.peak_slots, first, second, blocked,
             "STG stream pressure"
         );
+        let [creation, loaded, shard, parked] = self.sources_at_peak;
+        tracing::info!(qpc, seq, peak = self.peak_detiles, creation, loaded, shard, parked,
+            "STG detile sources at sampled peak");
     }
 }
 
@@ -1470,22 +1480,53 @@ pub(crate) fn storage_waiting() -> Option<(u64, u64)> {
     })
 }
 
-/// A zero-sized queue entry marker. Dequeue and queue destruction both
-/// release the count. Failed or inline submissions never acquire it.
+/// The pressure signal counts queued entries, including allocations and
+/// deferred followers. The CPU trace separates these without changing it.
+#[derive(Clone, Copy)]
+pub(crate) enum DetileSource {
+    Creation,
+    Loaded,
+    Shard,
+    Parked,
+}
+
+#[cfg(test)]
+pub(crate) fn queued_sources() -> [usize; 4] {
+    stream().sources.each_ref().map(|n| n.load(Relaxed))
+}
+
 pub(crate) struct DetileQueued {
+    source: Option<DetileSource>,
     #[cfg(test)]
     bus: Arc<StreamPressure>,
 }
 
 impl DetileQueued {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(kind: DetileSource) -> Self {
         let bus = stream();
+        let source = (cfg!(test) || crate::stg::trial_cpu_only()).then_some(kind);
+        if let Some(kind) = source {
+            bus.sources[kind as usize].fetch_add(1, Relaxed);
+        }
         if stream_enabled() && matches!(bus.detiles.fetch_add(1, AcqRel), 0 | 3 | 7 | 11 | 23) {
             bus.pressure();
         }
         Self {
+            source,
             #[cfg(test)]
             bus,
+        }
+    }
+
+    pub(crate) fn park(&mut self) {
+        if let Some(DetileSource::Shard) = self.source {
+            #[cfg(test)]
+            let bus = &self.bus;
+            #[cfg(not(test))]
+            let bus = stream();
+            bus.sources[DetileSource::Shard as usize].fetch_sub(1, Relaxed);
+            bus.sources[DetileSource::Parked as usize].fetch_add(1, Relaxed);
+            self.source = Some(DetileSource::Parked);
         }
     }
 }
@@ -1496,6 +1537,9 @@ impl Drop for DetileQueued {
         let bus = &self.bus;
         #[cfg(not(test))]
         let bus = stream();
+        if let Some(kind) = self.source {
+            bus.sources[kind as usize].fetch_sub(1, Relaxed);
+        }
         if stream_enabled() && matches!(bus.detiles.fetch_sub(1, AcqRel), 1 | 4 | 8 | 12 | 24) {
             bus.pressure();
         }
@@ -6308,9 +6352,33 @@ mod scheduler_tests {
     }
 
     #[test]
+    fn detile_sources_distinguish_parked_followers_at_the_sampled_peak() {
+        let bus = stream();
+        let mut jobs = Vec::new();
+        for kind in [DetileSource::Creation, DetileSource::Loaded, DetileSource::Shard] {
+            jobs.push(DetileQueued::new(kind));
+        }
+        for _ in 0..340 {
+            let mut item = DetileQueued::new(DetileSource::Shard);
+            item.park();
+            jobs.push(item);
+        }
+        update_dstorage_pressure(1, Some(std::time::Instant::now()), false);
+        let mut trace = StreamTrial::default();
+        trace.frame();
+        assert_eq!(trace.peak_detiles, if stream_enabled() { 343 } else { 0 });
+        assert_eq!(trace.sources_at_peak, [1, 1, 1, 340]);
+        drop(jobs);
+        trace.frame();
+        assert_eq!(trace.sources_at_peak, [1, 1, 1, 340]);
+        assert_eq!(bus.sources.each_ref().map(|n| n.load(Relaxed)), [0; 4]);
+        assert_eq!(bus.detiles.load(Acquire), 0);
+    }
+
+    #[test]
     fn detile_markers_balance_on_another_thread_without_sharing_test_pressure() {
         let bus = stream();
-        let markers: Vec<_> = (0..8).map(|_| DetileQueued::new()).collect();
+        let markers: Vec<_> = (0..8).map(|_| DetileQueued::new(DetileSource::Loaded)).collect();
         assert_eq!(bus.detiles.load(Acquire), if stream_enabled() { 8 } else { 0 });
         std::thread::spawn(move || {
             assert_eq!(stream().detiles.load(Acquire), 0);

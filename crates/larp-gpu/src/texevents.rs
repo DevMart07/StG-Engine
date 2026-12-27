@@ -1926,7 +1926,7 @@ struct Shard {
 
 impl Shard {
     fn push(&self, late: Arc<Late>) {
-        let queued = (late, crate::list::DetileQueued::new());
+        let queued = (late, crate::list::DetileQueued::new(crate::list::DetileSource::Shard));
         lock(&self.waiting).push_back(ShardWork::Read(queued));
         self.ready.notify_one();
     }
@@ -1967,9 +1967,10 @@ impl Shard {
         };
         'work: loop {
             match self.next() {
-                ShardWork::Read(item) => {
+                ShardWork::Read(mut item) => {
                     let address = item.0.address;
                     if let Some(followers) = blocked.get_mut(&address) {
+                        item.1.park();
                         followers.push_back(item);
                     } else if !try_read(item) {
                         blocked.insert(address, VecDeque::new());
@@ -7615,9 +7616,11 @@ mod registry_tests {
             reads.push(late.address);
             match late.address {
                 2 => {
+                    assert_eq!(crate::list::queued_sources(), [0, 0, 1, 2]);
                     head.discard().unwrap();
                 }
                 3 => {
+                    assert_eq!(crate::list::queued_sources(), [0, 0, 0, 1]);
                     next.discard().unwrap();
                 }
                 _ => {}
@@ -7625,6 +7628,7 @@ mod registry_tests {
             Bytes::Read(None, 0)
         });
         assert_eq!(reads, [2, 3, 1]);
+        assert_eq!(crate::list::queued_sources(), [0; 4]);
         assert!(matches!(*head.state(), Bytes::Dropped));
         assert!(matches!(*next.state(), Bytes::Dropped));
         assert!(matches!(*follower.state(), Bytes::Read(..)));
