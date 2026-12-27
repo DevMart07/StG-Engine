@@ -121,11 +121,38 @@ pub(crate) fn srv(
     };
     // SAFETY: the caller's view is a buffer's.
     let view = unsafe { desc.Anonymous.Buffer };
+    create_at(by_offset, buffer, desc, view.FirstElement * element, element, at)
+}
+
+/// A typed three-component view that cannot be placed on an alias grid.
+/// The caller has validated the format and count against the remaining width.
+/// A legacy element-based descriptor cannot represent this byte offset.
+pub(crate) fn srv_at_byte_offset(
+    device: &ID3D12Device,
+    buffer: &ID3D12Resource,
+    desc: &D3D12_SHADER_RESOURCE_VIEW_DESC,
+    offset: u64,
+    at: D3D12_CPU_DESCRIPTOR_HANDLE,
+) -> bool {
+    let Some(by_offset) = by_offset(device) else { return false };
+    create_at(by_offset, buffer, desc, offset, 12, at)
+}
+
+fn create_at(
+    by_offset: &ByOffset,
+    buffer: &ID3D12Resource,
+    desc: &D3D12_SHADER_RESOURCE_VIEW_DESC,
+    offset: u64,
+    element: u64,
+    at: D3D12_CPU_DESCRIPTOR_HANDLE,
+) -> bool {
+    // SAFETY: the caller's view is a buffer's.
+    let view = unsafe { desc.Anonymous.Buffer };
     let by_bytes = Desc {
         format: desc.Format,
         dimension: BYTE_OFFSET,
         mapping: desc.Shader4ComponentMapping,
-        offset: view.FirstElement * element,
+        offset,
         size: u64::from(view.NumElements) * element,
         stride: view.StructureByteStride,
         flags: view.Flags,
