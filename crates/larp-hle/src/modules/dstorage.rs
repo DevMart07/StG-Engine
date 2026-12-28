@@ -817,6 +817,20 @@ fn burst_threshold(started: usize, helpers: usize, parallelism: usize, topology_
     })
 }
 
+// An isolated four-reader trial, narrower than topology v2. Retain the
+// automatic guard and the four-read threshold, including the urgent escape.
+fn layout_trial(value: Option<&str>, qualified: bool) -> bool {
+    qualified && value == Some("3+1")
+}
+
+fn layout_threshold(started: usize, helpers: usize, threads: usize, topology_v2: bool, trial: bool) -> Option<usize> {
+    if trial && (started, helpers) == (3, 1) {
+        Some(4)
+    } else {
+        burst_threshold(started, helpers, threads, topology_v2)
+    }
+}
+
 /// Opt in to matching the list translators on busy CPUs (@marquezinii, #1276).
 /// Unset and unknown values keep normal priority without reading translator settings.
 #[cfg(any(windows, test))]
@@ -891,6 +905,16 @@ fn scheduler() -> Option<&'static Scheduler> {
             explicit.is_some(),
             policy.topology_v2,
         );
+        let layout = std::env::var("STG_DSTORAGE_LAYOUT").ok();
+        let trial = layout_trial(layout.as_deref(),
+            (workers, burst) == (2, 2) && parallelism == 12 && ecores == 0 && guard
+                && policy.shield && policy.land_protect && policy.barrier_prio && !policy.topology_v2
+                && std::env::var_os("LARP_DSTORAGE_PRIORITY").is_none()
+                && std::env::var_os("STG_DSTORAGE_HELPER_BASE").is_none());
+        if layout.is_some() && !trial {
+            tracing::warn!("STG reader layout trial refused");
+        }
+        let (workers, burst) = if trial { (3, 1) } else { (workers, burst) };
         // Trial-only: setting LARP_DSTORAGE_PRIORITY here would also
         // change automatic priority policy and disable the read shield.
         let helper_base_probe = std::env::var("STG_DSTORAGE_HELPER_BASE").ok().and_then(|value| {
@@ -911,17 +935,20 @@ fn scheduler() -> Option<&'static Scheduler> {
                 .name(name)
                 .spawn(move || {
                     READER_SLOT.set(reader);
-                    work(scheduler, helper, reader.0, guard && guard_reader(helper, reader.0, workers), helper_base_probe);
+                    work(scheduler, helper, reader.0, guard && guard_reader(helper, reader.0, workers), helper_base_probe, trial);
                 })
                 .is_ok();
             slot += usize::from(started);
             started
         })?;
-        let threshold = burst_threshold(started, burst_started, parallelism, policy.topology_v2);
+        let threshold = layout_threshold(started, burst_started, parallelism, policy.topology_v2, trial);
         {
             let mut lanes = scheduler.lock();
             lanes.primary_workers = started;
             lanes.burst_threshold = threshold;
+        }
+        if trial {
+            tracing::info!(started, burst_started, "STG reader layout trial 3+1");
         }
         tracing::info!(
             workers = started,
@@ -1432,7 +1459,7 @@ fn reader_base(primary: i32, burst: bool, helper_trial: Option<i32>) -> i32 {
 }
 
 /// Run the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool, helper_trial: Option<i32>) {
+fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool, helper_trial: Option<i32>, layout_trial: bool) {
     crate::modules::placement::bind_background_ecores(true);
     static PRIORITY: OnceLock<(i32, bool)> = OnceLock::new();
     let (primary, auto) = *PRIORITY.get_or_init(|| {
@@ -1448,11 +1475,15 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool, 
     let protect_aged = scheduling().land_protect && guard && reader == 0 && auto;
     let mut current = base;
     let applied = set_worker_priority(base, burst);
-    if helper_trial.is_some() {
+    if helper_trial.is_some() || layout_trial {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
         // SAFETY: this queries only the running reader's pseudo-handle.
         let actual = unsafe { GetThreadPriority(GetCurrentThread()) };
-        tracing::info!(reader, burst, base, actual, applied, guard, protect_aged, shield, "STG helper base trial");
+        if layout_trial {
+            tracing::info!(reader, burst, base, actual, applied, guard, protect_aged, shield, "STG layout reader");
+        } else {
+            tracing::info!(reader, burst, base, actual, applied, guard, protect_aged, shield, "STG helper base trial");
+        }
     }
     let mut window = reader_profile().then(|| {
         STG_PHASES.set(Some([Duration::ZERO; 3]));
@@ -3183,6 +3214,69 @@ mod queue_tests {
         assert_eq!(dstorage_workers_for(None, 12), 8);
         assert_eq!(dstorage_workers_for(Some(32), 4), 4);
         assert_eq!(dstorage_workers_for(Some(16), 0), 1);
+    }
+
+    #[test]
+    fn layout_trial_keeps_four_slots_and_the_original_burst_gate() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
+        assert!(!layout_trial(None, true));
+        assert!(!layout_trial(Some("3+1"), false));
+        assert!(!layout_trial(Some("3+2"), true));
+        assert!(layout_trial(Some("3+1"), true));
+        let pool = worker_pool(Some(31), 12, 0, None, false);
+        assert_eq!(pool, (2, 2));
+        assert_eq!(layout_threshold(2, 2, 12, false, false), Some(4));
+        for n in 0..=4 {
+            let actual = spawn_workers(3, 1, |i, helper| {
+                assert_eq!(helper, i == 3 && n >= 3);
+                i < n
+            });
+            assert_eq!(actual, (n != 0).then_some((n.min(3), n.saturating_sub(3))));
+            if let Some((regular, helpers)) = actual {
+                assert_eq!(layout_threshold(regular, helpers, 12, false, true), (n == 4).then_some(4));
+            }
+        }
+        let mut roles = Vec::new();
+        assert_eq!(spawn_workers(3, 1, |_, helper| {
+            let reader = roles.len();
+            roles.push(std::thread::spawn(move || {
+                let base = reader_base(THREAD_PRIORITY_NORMAL, helper, None);
+                assert!(set_worker_priority(base, helper));
+                // SAFETY: this is the current test thread's pseudo-handle.
+                assert_eq!(unsafe { GetThreadPriority(GetCurrentThread()) }, base);
+                (helper, guard_reader(helper, reader, 3), base)
+            }));
+            true
+        }), Some((3, 1)));
+        assert_eq!(roles.into_iter().map(|t| t.join().unwrap()).collect::<Vec<_>>(),
+            [(false, true, 0), (false, false, 0), (false, false, 0), (true, true, -1)]);
+
+        let mut lanes = test_lanes(STAGING);
+        lanes.primary_workers = 3;
+        lanes.burst_threshold = layout_threshold(3, 1, 12, false, true);
+        lanes.lanes.insert(1, Lane::new(0, 16));
+        lanes.lanes.insert(2, Lane::new(1, 8));
+        for _ in 0..3 {
+            push_read(&mut lanes, 1, 8);
+        }
+        let work = Condvar::new();
+        assert!(matches!(lanes.admit(true, true, &work), Admission::BurstGated));
+        push_read(&mut lanes, 1, 8);
+        let helper = lanes.start_for(true, true, &work).unwrap();
+        lanes.finish(&helper, Ok(()));
+        let running: Vec<_> = (0..3).map(|i| lanes.start_for(false, i == 0, &work).unwrap()).collect();
+        push_read(&mut lanes, 2, 8);
+        let urgent = lanes.start_for(true, true, &work).unwrap();
+        assert_eq!(urgent.lane, 2);
+        lanes.finish(&urgent, Ok(()));
+        for job in running {
+            lanes.finish(&job, Ok(()));
+        }
+        assert_eq!((lanes.staged, lanes.busy_primaries), (0, 0));
+        let scheduler = test_scheduler(lanes);
+        scheduler.close_lane(1);
+        scheduler.close_lane(2);
+        assert!(scheduler.lock().lanes.is_empty());
     }
 
     #[test]
