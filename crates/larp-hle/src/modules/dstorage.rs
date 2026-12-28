@@ -1877,21 +1877,41 @@ impl Lanes {
         let mut batch = lane.unsubmitted.lock().unwrap_or_else(|e| e.into_inner());
         phase(1);
         tracing::trace!(commands = batch.commands.len(), "dstorage: submit");
-        for command in batch.commands.drain(..) {
+        // An empty read queue can take the pending index intact. Its bounds
+        // already cover exactly the new destinations. Only statuses need to
+        // be removed from the logical counts, since they occupy no read slot.
+        // Keep the original path for a backlog or an unindexed batch.
+        let reuse = lane.reads.is_empty() && batch.commands.len() >= GROUP_SIZE
+            && batch.destinations.len == batch.commands.len();
+        if reuse {
+            std::mem::swap(&mut lane.destinations, &mut batch.destinations);
+        }
+        for (i, command) in batch.commands.drain(..).enumerate() {
             let seq = self.next_seq;
             self.next_seq += 1;
             match command {
                 Command::Read(request, into) => {
-                    lane.destinations.push(request.address_destination());
+                    if !reuse {
+                        lane.destinations.push(request.address_destination());
+                    }
                     lane.reads.push_back((seq, request, submitted, into))
                 }
                 Command::Status(mut status) => {
+                    if reuse {
+                        lane.destinations.groups[i / GROUP_SIZE].count -= 1;
+                    }
                     status.submitted = submitted.stamp;
                     status.submitted_at = score::enabled().then_some(submitted.at);
                     status.done_us = std::mem::take(&mut lane.unmarked_done_us);
                     lane.statuses.push_back((seq, status));
                 }
             }
+        }
+        if reuse {
+            let index = &mut lane.destinations;
+            index.groups.retain(|group| group.count != 0);
+            index.len = lane.reads.len();
+            index.tail_room = index.groups.back().map_or(0, |group| GROUP_SIZE - group.count);
         }
         batch.destinations.clear();
         batch.limit = lane.room();
@@ -4336,6 +4356,47 @@ mod queue_tests {
     }
 
     #[test]
+    fn submitted_groups_drop_status_slots_and_reuse_only_an_empty_read_queue() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(0, 256));
+        let pending = lanes.lanes[&1].unsubmitted.clone();
+        let read = |i: usize| {
+            let mut r = test_req(4, 0);
+            r.destination = (i * 256) as *mut c_void;
+            Command::Read(QueuedRequest::new(r), None)
+        };
+        let status = || Command::Status(Status {
+            array: test_status_array(), index: 0, submitted: Stamp::now(),
+            submitted_at: None, generation: 0, done_us: 0,
+        });
+        // A whole group of statuses, an interleaved group and a partial
+        // tail. No status-only group may remain in the read index.
+        for i in 0..71 {
+            pending.lock().unwrap().push(if i < 32 || i % 3 == 0 { status() } else { read(i) });
+        }
+        compare_destination_scans(&lanes);
+        lanes.submit(1);
+        assert_eq!(lanes.lanes[&1].destinations.groups.len(), 2);
+        compare_destination_scans(&lanes);
+        for i in 71..130 {
+            pending.lock().unwrap().push(read(i));
+        }
+        lanes.submit(1);
+        compare_destination_scans(&lanes);
+        while let Some(job) = lanes.start() {
+            lanes.finish(&job, Ok(()));
+            compare_destination_scans(&lanes);
+        }
+        assert!(lanes.lanes[&1].destinations.groups.is_empty());
+        for _ in 0..64 {
+            pending.lock().unwrap().push(status());
+        }
+        assert!(!lanes.submit(1));
+        assert!(lanes.lanes[&1].destinations.groups.is_empty());
+        compare_destination_scans(&lanes);
+    }
+
+    #[test]
     fn grouped_destination_scans_follow_enqueue_submit_wrap_finish_and_close() {
         let mut lanes = test_lanes(STAGING);
         let lane = Lane::new(0, 66);
@@ -5559,9 +5620,10 @@ mod queue_tests {
         for depth in [32usize, 512, 2700, 8192] {
             for reserved in [false, true] {
                 let mut transfers = Vec::new();
+                let mut control = Vec::new();
                 let mut indexes = Vec::new();
                 let mut growths = 0;
-                for round in 0..32 {
+                for round in 0..64 {
                     let mut lanes = test_lanes(STAGING);
                     let mut lane = Lane::new(0, u16::try_from(depth + 1).unwrap());
                     if reserved {
@@ -5597,6 +5659,12 @@ mod queue_tests {
                     }
                     indexes.push(at.elapsed());
                     black_box(&index);
+                    // Both arms build the same pending index. Force the
+                    // original per-read path before timing on alternate rounds.
+                    let fallback = round % 2 == 1;
+                    if fallback {
+                        batch.destinations.clear();
+                    }
                     drop(batch);
                     lanes.lanes.insert(1, lane);
                     let mut begin = Instant::now();
@@ -5628,7 +5696,11 @@ mod queue_tests {
                         println!("forced transfer pause: wall={elapsed:?} thread_cpu_us={}", paused_cpu / 10);
                         assert!(elapsed >= Duration::from_millis(150));
                     } else {
-                        transfers.push(elapsed);
+                        if fallback {
+                            control.push(elapsed);
+                        } else {
+                            transfers.push(elapsed);
+                        }
                         growths += usize::from(before != after);
                     }
                 }
@@ -5638,8 +5710,8 @@ mod queue_tests {
                     let n = samples.len();
                     [us(n / 2), us((n * 95).div_ceil(100) - 1), us(n - 1)]
                 };
-                println!("depth={depth} reserved={reserved} growths={growths} transfer_us={:?} index_us={:?}",
-                    stats(transfers), stats(indexes));
+                println!("depth={depth} reserved={reserved} growths={growths} control_us={:?} transfer_us={:?} index_us={:?}",
+                    stats(control), stats(transfers), stats(indexes));
             }
         }
     }
