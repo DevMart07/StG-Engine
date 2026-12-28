@@ -4,7 +4,7 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { launcherScript, modules, statements } from './launcher-source.mjs'
-import { defaultUpscalerMode, launchFields, outputSize, segmentedTitleControls } from '../src/controls.ts'
+import { allowsNative, defaultUpscalerMode, launchFields, outputSize, segmentedTitleControls } from '../src/controls.ts'
 
 const source = modules.find(m => m.fileName === 'graphics-presets.ts')
 const names = ['runtimeInstallStatus', 'runtimePercent', 'drawRuntimeProgress', 'frameGenProvider', 'warnNeuralRendering', 'launchHook', 'selectedLaunchHook', 'unlockerRelevant', 'selectedFrameGenProvider', 'neuralRenderingWarning', 'settingValue', 'dlssFgStackState', 'renderPresetRow', 'graphicsParts', 'graphicsSummary',
@@ -31,7 +31,7 @@ function fixture(arch = 'ampere') {
     values: { frame_rate: '40', motion_blur: 'on', depth_of_field: 'off', hdr: 'on', gamma: '10', panel_scale: '75%' },
     hdrSliderFields: [], writes: [], pendingSettingWrites: {}, packages: [], runtimesChecked: true,
     t, tx: t, listSeparator: () => ', ', esc: String, icons: {}, launchFields, consoleField: launchFields.find(f => f.key === 'console'),
-    isLaunchModified: () => false, defaultUpscalerMode, outputSize, segmentedTitleControls,
+    isLaunchModified: () => false, allowsNative, defaultUpscalerMode, outputSize, segmentedTitleControls,
     isNvidiaGpu: () => arch !== 'rdna3', isBusyProcess: () => false, getFieldDimState: () => ({ disabled: false }),
     clearTrimUndo() {}, compactGpuName: String, renderFitHint: () => '', renderResolutionSelectHtml: () => app.defaultResolutionLabel(),
     renderProfileSelect: () => '<select>',
@@ -70,13 +70,13 @@ async function clickPreset(app, id, html = app.renderGraphicsTop({})) {
 }
 
 test('the labeled graphics buttons and search results save and restore Custom for every quality tier', async () => {
-  for (const id of ['max-fps', 'performance', 'balanced', 'quality']) {
+  for (const id of ['max-fps', 'performance', 'balanced', 'quality', 'max-quality']) {
     const app = fixture()
     app.values.draw_scale = '92%'
     const before = { ...app.values }
     const html = app.renderGraphicsTop({ budget_gb: 12, reasons: [] })
     assert.match(html, />Quality preset<\/div>\s*<div class="looks" role="radiogroup" aria-label="Quality preset">/)
-    assert.deepEqual([...html.matchAll(/data-art="([^"]+)"/g)].map(m => m[1]), ['max-fps', 'performance', 'balanced', 'quality'])
+    assert.deepEqual([...html.matchAll(/data-art="([^"]+)"/g)].map(m => m[1]), ['max-fps', 'performance', 'balanced', 'quality', 'max-quality'])
     assert.equal(html.match(/tabindex="0"/g).length, 1)
     assertCustom(html, true, false)
     await clickPreset(app, id, html)
@@ -94,6 +94,33 @@ test('the labeled graphics buttons and search results save and restore Custom fo
     assert.doesNotMatch(app.renderGraphicsTop({}), /undo-preset/)
     assertCustom(app.renderGraphicsTop({}), false, true)
   }
+})
+
+test('Max Quality uses native resolution without changing FG and rejects unsupported outputs', () => {
+  const app = fixture()
+  app.values.frame_generation = 'off'
+  app.hardware.vramBytes = 8 * 2 ** 30
+  assert.match(app.renderPresetRow(), /Performance · Recommended/)
+  app.applyGraphicsPreset('max-quality')
+  assert.equal(app.values.draw_scale, '125%')
+  assert.equal(app.values.upscaler_mode, 'native')
+  assert.equal(app.values.frame_generation, 'off')
+  assert.equal(app.values.crowd_density, '100%')
+  assert.equal(app.values.traffic_density, '100%')
+  app.config.launch.resolution = '3840x2160'
+  assert.match(presetButton(app.renderPresetRow(), 'max-quality'), /disabled/)
+  const before = app.writes.length
+  app.applyGraphicsPreset('max-quality')
+  assert.equal(app.writes.length, before)
+  const amd = fixture('rdna3')
+  assert.match(presetButton(amd.renderPresetRow(), 'max-quality'), /disabled/)
+  amd.config.launch.console = 'series-x'
+  assert.doesNotMatch(presetButton(amd.renderPresetRow(), 'max-quality'), /disabled/)
+  assert.equal(amd.recommendedTier(), undefined)
+  amd.hardware.logicalCores = 12
+  assert.equal(amd.recommendedTier(), 'performance')
+  amd.hardwarePending = true
+  assert.equal(amd.recommendedTier(), undefined)
 })
 
 test('hovering Custom previews the saved mix without applying it', async () => {
@@ -142,7 +169,7 @@ test('all four graphics tiers preserve the console profile and personal choices 
     for (const key of ['desired_fps', 'graphics_quality_preset', 'first_person', 'resolution', ...Object.keys(personal)]) {
       assert.ok(!(key in pro), key)
     }
-    assert.equal(app.graphicsPresets().length, 4)
+    assert.equal(app.graphicsPresets().length, 5)
     for (const [id, mode, draw, density] of [
       ['max-fps', 'performance', '50%', '40%'], ['performance', 'balanced', '70%', '50%'],
       ['balanced', 'quality', '80%', '75%'], ['quality', 'quality', '100%', '100%'],

@@ -1,3 +1,4 @@
+import { allowsNative } from './controls'
 import { t } from './i18n'
 import { flushSettingWrites, forkDefaultProfile, saveConfig } from './persistence'
 import { dlssFgStackState, isNvidiaGpu, settingValue } from './render'
@@ -19,6 +20,9 @@ const profiles = [
     hint: 'Best mix of sharpness and FPS.' },
   { id: 'quality', label: 'Quality', mode: 'quality', draw: '100%', density: '100%',
     hint: 'Full draw distance, crowds, and sharp upscaling.' },
+  // Adapted from VODKA Continued 1.1.3 (GPL-3.0-or-later).
+  { id: 'max-quality', label: 'Max Quality', mode: 'native', draw: '125%', density: '100%',
+    hint: 'Native resolution and 125% draw distance. Higher GPU and memory demand.' },
 ]
 
 // Detail overrides adapted on 2026-12-17 from recompdev/tequila v0.3.0
@@ -161,26 +165,39 @@ export function smartFrameGeneration(enabled = true): GraphicsPreset {
   }
 }
 
+export function recommendedTier() {
+  const hardware = state.hardware
+  if (state.hardwarePending || !hardware) return
+  const { vramBytes, logicalCores } = hardware
+  if (vramBytes && vramBytes > 0 && vramBytes < 8.5 * 2 ** 30) return 'performance'
+  if (logicalCores && logicalCores > 0 && logicalCores <= 12) return 'performance'
+}
+
 export function graphicsPresets() {
   const nvidia = isNvidiaGpu()
   const fg = smartFrameGeneration()
   const pins = presetOverrides()
+  const { console, resolution, ultrawide } = state.config.launch
+  const upscaler = nvidia ? 'dlss' : 'fsr'
   return profiles.map(profile => {
+    const native = profile.id === 'max-quality'
+    const unavailable = native && (pins.includes('upscaler') || pins.includes('upscaler_mode')
+      || !allowsNative(console, resolution, upscaler, nvidia, state.hardware, ultrawide))
     const settings: Values = {
-      ...fg.settings,
-      upscaler: nvidia ? 'dlss' : 'fsr', upscaler_mode: profile.mode,
+      ...(native ? {} : fg.settings),
+      upscaler, upscaler_mode: profile.mode,
       texture_detail: profile.id === 'max-fps' ? '1 level down' : 'full',
       draw_scale: profile.draw, lod_scale: 'default',
       crowd_density: profile.density, traffic_density: profile.density,
     }
     for (const key of pins) delete settings[key]
-    return { ...profile, launch: fg.launch, settings }
+    return { ...profile, unavailable, launch: native ? {} : fg.launch, settings }
   })
 }
 
 // Frame generation is independently adjustable and runtime availability can change.
-export function matchesPreset({ settings }: GraphicsPreset): boolean {
-  return !state.hardwarePending &&
+export function matchesPreset({ settings, unavailable }: GraphicsPreset & { unavailable?: boolean }): boolean {
+  return !unavailable && !state.hardwarePending &&
     Object.entries(settings).every(([key, value]) =>
       key === 'frame_generation' || key === 'frame_generator' || settingValue(key) === value)
 }
@@ -281,7 +298,7 @@ export function applyWithUndo(edit: GraphicsPreset, label: string, tier?: string
   const id = tier ?? presetHistory()?.id ?? graphicsPresets().find(matchesPreset)?.id
   const leavingCustom = tier && !graphicsPresets().some(matchesPreset)
   if (state.config.activeProfile === 'Default') forkDefaultProfile()
-  if (leavingCustom) rememberCustom(undo)
+  if (leavingCustom) rememberCustom(tier === 'max-quality' ? presetUndo(graphicsPresets()[0]) : undo)
   historyEntry = { profile: state.config.activeProfile, dataDir: state.config.paths.dataDir, id, undo }
   applyPreset(edit, label)
   views.refreshSettingsViewPreservingFocus()
@@ -319,7 +336,7 @@ export function applyGraphicsPreset(id: string): void {
     return
   }
   const preset = graphicsPresets().find(item => item.id === id)
-  if (preset) applyWithUndo(preset, t(preset.label), id)
+  if (preset && !preset.unavailable) applyWithUndo(preset, t(preset.label), id)
 }
 
 export function undoGraphicsPreset(): void {
