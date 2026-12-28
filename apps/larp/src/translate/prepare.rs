@@ -627,6 +627,7 @@ fn check_read(path: &std::path::Path, result: std::io::Result<()>) -> Result<()>
     Ok(())
 }
 
+#[cfg(test)]
 fn scan(
     paths: &[PathBuf],
     cache: Option<&Path>,
@@ -636,6 +637,7 @@ fn scan(
     scan_with_interval(paths, cache, SCAN_REPORT_INTERVAL, submit, report)
 }
 
+#[cfg(test)]
 fn scan_with_interval(
     paths: &[PathBuf],
     cache: Option<&Path>,
