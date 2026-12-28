@@ -118,7 +118,7 @@ fn mixed(path: &std::path::Path, delay: Delay, fail_title: bool) {
     } else {
         execute(&later.request, later.into.as_ref()).map(|_| ())
     };
-    land_read(&scheduler, &mut later, false, false, &mut None, |_| unreachable!(), |into| {
+    land_read(&scheduler, &mut later, false, false, &mut None, |_| unreachable!(), None, |into| {
         mips::landed(into, result.is_ok());
     });
     later.request.release_file();
@@ -131,11 +131,22 @@ fn mixed(path: &std::path::Path, delay: Delay, fail_title: bool) {
     let mut window = ReaderWindow::default();
     let mut protection = None;
     let read = score::begin(mip as usize);
+    if delay == Delay::None && WATCH.get() {
+        let start = Instant::now();
+        for _ in 0..20_000 {
+            let mut probe = reader_handoff::Read::start(black_box(&first));
+            probe.decoded();
+            black_box(probe);
+        }
+        println!("two CPU stamps and read metadata: {:?} per read", start.elapsed() / 20_000);
+    }
     let service = Start::now();
+    let mut probe = WATCH.get().then(|| reader_handoff::Read::start(&first));
     let execute_start = Instant::now();
     let served = execute(&first.request, first.into.as_ref()).unwrap();
     let execute_time = execute_start.elapsed();
     let decoded = Instant::now();
+    if let Some(sample) = &mut probe { sample.decoded(); }
     // SAFETY: the live mip hold owns all eight bytes, and execute has returned.
     assert_eq!(unsafe { std::slice::from_raw_parts(mip, 8) }, &BYTES);
     protected();
@@ -155,7 +166,7 @@ fn mixed(path: &std::path::Path, delay: Delay, fail_title: bool) {
             });
             wait.recv_timeout(Duration::from_secs(2)).unwrap();
         }
-        land_read(&scheduler, &mut first, false, false, &mut protection, |_| unreachable!(), |into| {
+        land_read(&scheduler, &mut first, false, false, &mut protection, |_| unreachable!(), probe.as_mut(), |into| {
             assert_eq!(scheduler.lanes.try_lock().unwrap().staged, 0);
             pending();
             landing = measure(|| {
@@ -201,6 +212,14 @@ fn mixed(path: &std::path::Path, delay: Delay, fail_title: bool) {
     assert!(first.request.source.is_null());
     protected();
     let service = service.elapsed();
+    if let Some(mut sample) = probe {
+        if delay == Delay::Lock { assert!(sample.lock >= PAUSE); }
+        if delay == Delay::Landing { assert!(sample.landing >= PAUSE); }
+        sample.bookkeeping = bookkeeping.wall;
+        sample.release = release.wall;
+        window.handoff.record(sample, service.wall, execute_time);
+        window.handoff.report(Some(123), 1, 0);
+    }
     window.record(&first, false, false, false, execute_time, service.wall);
     assert_eq!(window.requests, 1);
     assert_eq!(window.max_service, service.wall);
@@ -229,13 +248,17 @@ fn mixed(path: &std::path::Path, delay: Delay, fail_title: bool) {
 #[ignore = "isolated handoff timing fixture, run alone with STG_PROFILE unset"]
 fn reader_handoff_phases() {
     use std::io::Write;
-    assert!(!reader_profile());
+    let gate = reader_handoff::enabled(reader_profile());
+    println!("gate={gate}");
+    assert!(!reader_handoff::enabled(false));
     assert!(STG_PHASES.get().is_none());
     assert!(before_lock().is_none());
     let path = std::env::temp_dir().join(format!("stg-handoff-{}.bin", std::process::id()));
     let mut out = std::fs::File::create_new(&path).unwrap();
     out.write_all(&ZLIB_BYTES).unwrap();
     drop(out);
+    mixed(&path, Delay::None, false);
+    WATCH.set(gate);
     mixed(&path, Delay::None, false);
     WATCH.set(true);
     for delay in [Delay::None, Delay::Lock, Delay::Landing, Delay::Bookkeeping, Delay::Release, Delay::OffCpu, Delay::Busy] {

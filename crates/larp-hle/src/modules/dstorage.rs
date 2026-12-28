@@ -38,6 +38,7 @@ use windows_sys::Win32::System::Threading::{
 
 mod inflate_cache;
 mod notice;
+mod reader_handoff;
 mod scratch;
 pub mod score;
 mod shield;
@@ -1262,6 +1263,7 @@ struct ReaderWindow {
     max_service: Duration,
     execute: Duration,
     admission: AdmissionWindow,
+    handoff: reader_handoff::Window,
 }
 
 impl ReaderWindow {
@@ -1314,6 +1316,7 @@ impl ReaderWindow {
                     "STG scheduler submit phases");
             }
         }
+        self.handoff.report(qpc, seq, reader);
         let [read, inflate, unpack] = STG_PHASES.replace(Some([Duration::ZERO; 3])).unwrap_or_default();
         let us = |d: Duration| d.as_micros() as u64;
         let admission = &self.admission;
@@ -1355,6 +1358,7 @@ fn land_read(
     protect_aged: bool,
     protection: &mut Option<shield::Guard>,
     mut set_boost: impl FnMut(bool),
+    mut handoff: Option<&mut reader_handoff::Read>,
     land: impl FnOnce(Destination),
 ) {
     let mip = matches!(job.into, Some(Destination::Buffer(_)));
@@ -1367,7 +1371,11 @@ fn land_read(
     if release {
         #[cfg(test)]
         let probe = queue_tests::handoff::before_lock();
+        let start = handoff.as_ref().map(|_| Instant::now());
         let mut lanes = shield::lock(&scheduler.lanes, protection);
+        if let (Some(start), Some(read)) = (start, handoff.as_deref_mut()) {
+            read.lock = start.elapsed();
+        }
         #[cfg(test)]
         queue_tests::handoff::after_lock(probe);
         STAGING_HOLD.measure(reader_profile(), || {
@@ -1379,7 +1387,11 @@ fn land_read(
         set_boost(true);
     }
     if let Some(into) = job.into.take() {
+        let start = handoff.as_ref().map(|_| Instant::now());
         land(into);
+        if let (Some(start), Some(read)) = (start, handoff) {
+            read.landing = start.elapsed();
+        }
     }
     if protect {
         set_boost(false);
@@ -1415,6 +1427,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     let mut previous_emit = Duration::ZERO;
     let mut seq = 0_u64;
     let profile = window.is_some();
+    let handoff_enabled = reader_handoff::enabled(profile);
     let lock = || scheduler.lock();
     // Condvar::wait includes the kernel sleep and mutex reacquisition.
     let wait = |lanes| scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
@@ -1461,6 +1474,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         };
         drop(lanes);
         let start = window.map(|_| Instant::now());
+        let mut handoff = handoff_enabled.then(|| reader_handoff::Read::start(&job));
         let before = current;
         let shielded = shield && shield::eligible(burst, reader, &job);
         let adaptive = adaptive_priority(auto, burst, shielded, reader);
@@ -1481,6 +1495,9 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         let result = execute(&job.request, job.into.as_ref());
         let exec_time = exec_start.map(|at| at.elapsed());
         let timing = read.map(|r| (r, Instant::now()));
+        if let Some(sample) = &mut handoff {
+            sample.decoded();
+        }
         // Larger hosts keep their existing boosts. On shared cores protect
         // only an actual promotion. Track failed OS changes for the retry
         // before sleeping above. Landing still precedes status publication:
@@ -1498,9 +1515,11 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
                     current = target;
                 }
             },
+            handoff.as_mut(),
             |into| larp_gpu::mips::landed(into, result.is_ok()),
         );
         // Capture completion before bookkeeping, file release and the lanes lock.
+        let bookkeeping = handoff.as_ref().map(|_| Instant::now());
         let done_us = if timing.is_some() { poll_clock_us() } else { 0 };
         if let Some((read, decoded)) = timing {
             score::landed(read, job.class, decoded, &mut protection);
@@ -1508,11 +1527,21 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         stats::finished(&job.request, *result.as_ref().unwrap_or(&Served::Failed));
         // Release the file handle before taking the scheduler lock and before
         // `Lanes::finish_at` publishes status completion (larp #5461).
+        if let (Some(start), Some(sample)) = (bookkeeping, &mut handoff) {
+            sample.bookkeeping = start.elapsed();
+        }
+        let release = handoff.as_ref().map(|_| Instant::now());
         job.request.release_file();
+        if let (Some(start), Some(sample)) = (release, &mut handoff) {
+            sample.release = start.elapsed();
+        }
         let mut report = None;
         if let (Some(since), Some(start), Some(exec)) = (window, start, exec_time) {
             let now = Instant::now();
             summary.record(&job, result.is_err(), running > base, running > before, exec, now - start);
+            if let Some(sample) = handoff {
+                summary.handoff.record(sample, now - start, exec);
+            }
             if now - since >= Duration::from_secs(1) {
                 report = Some(since);
             }
@@ -3516,7 +3545,7 @@ mod queue_tests {
         assert!(matches!(later.into, Some(Destination::Title)));
         let scheduler = test_scheduler(lanes);
         assert!(execute(&later.request, later.into.as_ref()).is_ok());
-        land_read(&scheduler, &mut later, false, false, &mut None, |_| unreachable!(), |into| {
+        land_read(&scheduler, &mut later, false, false, &mut None, |_| unreachable!(), None, |into| {
             assert!(matches!(into, Destination::Title));
             mips::landed(into, true);
         });
@@ -3527,7 +3556,7 @@ mod queue_tests {
         assert!(in_flight(&scheduler.lock(), mip as usize, 8));
         assert!(!in_flight(&scheduler.lock(), title.as_ptr() as usize, 8));
         assert!(execute(&first.request, first.into.as_ref()).is_ok());
-        land_read(&scheduler, &mut first, false, false, &mut None, |_| unreachable!(), |into| {
+        land_read(&scheduler, &mut first, false, false, &mut None, |_| unreachable!(), None, |into| {
             assert!(!is_complete(status.array, 0));
             mips::landed(into, true);
         });
@@ -3573,7 +3602,7 @@ mod queue_tests {
             let mut last = 0;
             while let Some(mut job) = jobs.pop() {
                 assert!(execute(&job.request, job.into.as_ref()).is_ok());
-                land_read(&scheduler, &mut job, false, false, &mut None, |_| unreachable!(), |into| {
+                land_read(&scheduler, &mut job, false, false, &mut None, |_| unreachable!(), None, |into| {
                     mips::landed(into, true);
                 });
                 last = poll_clock_us();
@@ -3966,7 +3995,7 @@ mod queue_tests {
             let mut protection = Some(shield::raise());
             let raised = priority();
             assert!(raised >= THREAD_PRIORITY_ABOVE_NORMAL);
-            land_read(&scheduler, &mut job, false, false, &mut protection, |_| panic!(), |into| {
+            land_read(&scheduler, &mut job, false, false, &mut protection, |_| panic!(), None, |into| {
                 assert_eq!(scheduler.lanes.try_lock().unwrap().staged, 0);
                 assert!(!is_complete(status.array, 0));
                 assert_eq!(priority(), raised);
@@ -4018,7 +4047,7 @@ mod queue_tests {
                     assert_eq!(lanes.staged, 0);
                 }
                 calls.borrow_mut().push(if up { "boost" } else { "base" });
-            }, |into| {
+            }, None, |into| {
                 assert_eq!(scheduler.lanes.try_lock().unwrap().staged, 0);
                 assert!(!is_complete(status.array, 0));
                 calls.borrow_mut().push("land");
@@ -4047,7 +4076,7 @@ mod queue_tests {
         land_read(&scheduler, &mut job, true, true, &mut None, |up| {
             assert!(!up);
             restored.set(true);
-        }, |_| assert!(restored.get()));
+        }, None, |_| assert!(restored.get()));
         assert_eq!(job.staging, 8);
         scheduler.lock().finish(&job, Ok(()));
         assert_eq!(scheduler.lock().staged, 0);
