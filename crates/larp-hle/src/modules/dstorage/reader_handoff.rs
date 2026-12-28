@@ -1,6 +1,6 @@
 //! Optional reader-local timing. Keep the worst non-execute gap in each
 //! existing report window. Never trace per request or under the lanes lock.
-use super::{Destination, Duration, Instant, Job};
+use super::{Destination, Duration, Job};
 use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
 
 const THRESHOLD: Duration = Duration::from_millis(50);

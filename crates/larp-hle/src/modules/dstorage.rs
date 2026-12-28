@@ -3078,6 +3078,21 @@ mod queue_tests {
         include!("dstorage/handoff.rs");
     }
 
+    // As in larp-gpu list/thin/trace.rs, keep cycles separate from time.
+    // The WindowsProgramming binding is not enabled for this crate.
+    fn thread_cycles() -> u64 {
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::System::Threading::GetCurrentThread;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn QueryThreadCycleTime(thread: HANDLE, cycles: *mut u64) -> i32;
+        }
+        let mut cycles = 0;
+        // SAFETY: this thread's pseudo-handle and a live, writable counter.
+        assert_ne!(unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) }, 0);
+        cycles
+    }
+
     fn cpu_ticks() -> u64 {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
         let (mut birth, mut exit, mut kernel, mut user) = Default::default();
@@ -5611,6 +5626,93 @@ mod queue_tests {
 
 
     #[test]
+    #[ignore = "isolated synthetic read and inflate replay, run alone"]
+    fn replay_reader_execution() {
+        use std::io::Write;
+        use std::hint::black_box;
+
+        // Sample whole batches for CPU accounting. Individual reads are
+        // usually shorter than a Windows scheduler accounting tick.
+        fn timed(label: &str, count: usize, mut run: impl FnMut()) {
+            let mut wall = Vec::with_capacity(count);
+            let cpu = cpu_ticks();
+            let cycles = thread_cycles();
+            for _ in 0..count {
+                let start = Instant::now();
+                run();
+                wall.push(start.elapsed());
+            }
+            let cycles = thread_cycles() - cycles;
+            let cpu_us = (cpu_ticks() - cpu) / 10;
+            let total = wall.iter().sum::<Duration>();
+            wall.sort_unstable();
+            println!("{label} n={count} wall_us={} cpu_us={cpu_us} cycles={cycles} median_us={} p95_us={} max_us={}",
+                total.as_micros(), wall[count / 2].as_micros(),
+                wall[(count * 95).div_ceil(100) - 1].as_micros(), wall[count - 1].as_micros());
+        }
+
+        assert!(use_libdeflate());
+        let path = std::env::temp_dir().join(format!("stg-read-replay-{}.bin", std::process::id()));
+        for size in [64 * 1024, 1024 * 1024, 4 * 1024 * 1024] {
+            for mixed in [false, true] {
+                let mut seed = 0x7137_51a9u32;
+                let data: Vec<u8> = (0..size).map(|i| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    if mixed && i % 4096 < 2048 { seed as u8 } else { (i / 64) as u8 }
+                }).collect();
+                let mut encoded = vec![0; zlib_rs::compress_bound(data.len())];
+                let (stream, code) = zlib_rs::compress_slice(&mut encoded, &data, Default::default());
+                assert_eq!(code, zlib_rs::ReturnCode::Ok);
+                let mut output = vec![0; size];
+                let mut input = vec![0; stream.len()];
+                let mut write = std::fs::File::create_new(&path).unwrap();
+                write.write_all(stream).unwrap();
+                drop(write);
+                let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE),
+                    File::new(std::fs::File::open(&path).unwrap(), None));
+                let mut request = test_req(stream.len() as u32, ZLIB);
+                request.source = file.cast_const();
+                request.destination = output.as_mut_ptr().cast();
+                request.destination_size = size as u32;
+                read_into(&request, &mut input).unwrap();
+                assert_eq!(input, stream);
+                assert_eq!(inflate(&input, &mut output).unwrap(), size);
+                assert_eq!(output, data);
+                let count = (128 * 1024 * 1024 / size).min(512);
+                println!("decoded={size} compressed={} mixed={mixed}", input.len());
+                STG_PHASES.set(Some([Duration::ZERO; 3]));
+                timed("read", count, || {
+                    read_into(&request, black_box(&mut input)).unwrap();
+                });
+                assert_eq!(input, stream);
+                timed("inflate", count, || {
+                    assert_eq!(inflate(black_box(&input), black_box(&mut output)).unwrap(), size);
+                });
+                assert_eq!(output, data);
+                let [read, inflate_time, unpack] = STG_PHASES.take().unwrap();
+                assert!(read > Duration::ZERO && inflate_time > Duration::ZERO && unpack.is_zero());
+                println!("phase_us read={} inflate={}", read.as_micros(), inflate_time.as_micros());
+                if size == 1024 * 1024 && mixed {
+                    // A calibration only: sleep inside the timed interval,
+                    // without changing the decoder or assuming a live cause.
+                    timed("forced_inflate_interval", 1, || {
+                        profile_phase(Phase::Inflate, || {
+                            std::thread::sleep(Duration::from_millis(160));
+                            assert_eq!(inflate_into(&input, &mut output).unwrap(), size);
+                        });
+                    });
+                    assert_eq!(output, data);
+                }
+                release::<File>(file.cast());
+                std::fs::remove_file(&path).unwrap();
+            }
+        }
+    }
+
+
+    #[test]
     #[ignore = "manual scheduler transfer replay"]
     fn replay_mixed_submit_transfer() {
         use std::hint::black_box;
@@ -5621,6 +5723,8 @@ mod queue_tests {
             for reserved in [false, true] {
                 let mut transfers = Vec::new();
                 let mut control = Vec::new();
+                let mut cpu_totals = [0u64; 2];
+                let mut cycle_totals = [0u64; 2];
                 let mut indexes = Vec::new();
                 let mut growths = 0;
                 for round in 0..64 {
@@ -5670,16 +5774,20 @@ mod queue_tests {
                     let mut begin = Instant::now();
                     let mut elapsed = Duration::ZERO;
                     let mut cpu = 0;
-                    let mut paused_cpu = 0;
+                    let mut elapsed_cpu = 0;
+                    let mut cycles = 0;
+                    let mut elapsed_cycles = 0;
                     let paused = round == 0 && depth == 2700 && !reserved;
                     assert!(lanes.submit_inner(1, |phase| {
                         if phase == 1 {
-                            if paused { cpu = cpu_ticks(); }
+                            cpu = cpu_ticks();
+                            cycles = thread_cycles();
                             begin = Instant::now();
                             if paused { std::thread::sleep(Duration::from_millis(160)); }
                         } else if phase == 2 {
                             elapsed = begin.elapsed();
-                            if paused { paused_cpu = cpu_ticks() - cpu; }
+                            elapsed_cycles = thread_cycles() - cycles;
+                            elapsed_cpu = cpu_ticks() - cpu;
                         }
                     }));
                     let lane = &lanes.lanes[&1];
@@ -5693,9 +5801,11 @@ mod queue_tests {
                         req.destination as usize == address((*seq - lane.reads[0].0) as usize)
                     }));
                     if paused {
-                        println!("forced transfer pause: wall={elapsed:?} thread_cpu_us={}", paused_cpu / 10);
+                        println!("forced transfer pause: wall={elapsed:?} cycles={elapsed_cycles} thread_cpu_us={}", elapsed_cpu / 10);
                         assert!(elapsed >= Duration::from_millis(150));
                     } else {
+                        cpu_totals[usize::from(fallback)] += elapsed_cpu;
+                        cycle_totals[usize::from(fallback)] += elapsed_cycles;
                         if fallback {
                             control.push(elapsed);
                         } else {
@@ -5704,12 +5814,18 @@ mod queue_tests {
                         growths += usize::from(before != after);
                     }
                 }
+                println!("wall depth={depth} reserved={reserved} control_us={} reuse_us={}",
+                    control.iter().sum::<Duration>().as_micros(), transfers.iter().sum::<Duration>().as_micros());
                 let stats = |mut samples: Vec<Duration>| {
                     samples.sort_unstable();
                     let us = |i: usize| samples[i].as_secs_f64() * 1e6;
                     let n = samples.len();
                     [us(n / 2), us((n * 95).div_ceil(100) - 1), us(n - 1)]
                 };
+                println!("mean_cycles depth={depth} reserved={reserved} control={} reuse={}",
+                    cycle_totals[1] / control.len() as u64, cycle_totals[0] / transfers.len() as u64);
+                println!("cpu depth={depth} reserved={reserved} control_us={} reuse_us={} control_n={} reuse_n={}",
+                    cpu_totals[1] / 10, cpu_totals[0] / 10, control.len(), transfers.len());
                 println!("depth={depth} reserved={reserved} growths={growths} control_us={:?} transfer_us={:?} index_us={:?}",
                     stats(control), stats(transfers), stats(indexes));
             }
