@@ -5893,6 +5893,151 @@ mod queue_tests {
         }
     }
 
+    #[test]
+    #[ignore = "isolated scheduler pressure replay"]
+    fn replay_submit_pressure_segments() {
+        use std::hint::black_box;
+        use std::sync::atomic::Ordering::Relaxed;
+        use std::sync::mpsc::sync_channel;
+        use std::thread;
+
+        const COUNT: usize = 512;
+        const LIMIT: Duration = Duration::from_secs(3);
+        for lane_count in [4, 16, 32] {
+            let mut lanes = test_lanes(STAGING);
+            // The trace gives request depth (about 605), not lane count.
+            // Mix active and idle queues and the normal/urgent classes.
+            lanes.lanes.insert(1, Lane::new(0, 8));
+            let addr = 0x10000usize;
+            let mut req = test_req(8, ZLIB);
+            req.destination = addr as *mut c_void;
+            lanes.lanes[&1].unsubmitted.lock().unwrap()
+                .push(Command::Read(QueuedRequest::new(req), None));
+            let status = push_status(&mut lanes, 1);
+            let held = lanes.start().unwrap();
+            let active = lane_count / 2;
+            for id in 2..=lane_count as u64 {
+                lanes.lanes.insert(id, Lane::new(if id % 2 == 0 { 2 } else { 0 }, 610));
+                if id > 1 + active as u64 {
+                    continue;
+                }
+                let mut batch = lanes.lanes[&id].unsubmitted.lock().unwrap();
+                for _ in 0..(600 / active) {
+                    batch.push(Command::Read(QueuedRequest::new(test_req(8, ZLIB)), None));
+                }
+                drop(batch);
+                lanes.submit(id);
+            }
+            let scheduler = test_scheduler(lanes);
+            for with_sampler in [false, true] {
+                let quit = AtomicBool::new(false);
+                thread::scope(|scope| {
+                    let sampler = with_sampler.then(|| {
+                        let quit = &quit;
+                        let (ready, start) = sync_channel(0);
+                        let sampler = scope.spawn(move || {
+                            let mut count = 0u64;
+                            let _ = black_box(larp_gpu::list::dstorage_backlog());
+                            ready.send(()).unwrap();
+                            let deadline = Instant::now() + LIMIT;
+                            while !quit.load(Relaxed) && Instant::now() < deadline {
+                                black_box(larp_gpu::list::dstorage_backlog());
+                                count += 1;
+                                thread::yield_now();
+                            }
+                            count
+                        });
+                        start.recv_timeout(LIMIT).unwrap();
+                        sampler
+                    });
+                    for part in ["fronts", "publication", "submit-pressure"] {
+                        let mut wall = Vec::with_capacity(COUNT);
+                        let mut cycles = 0;
+                        let cpu_start = cpu_ticks();
+                        for _ in 0..COUNT {
+                            let mut lanes = scheduler.lock();
+                            let mut before = thread_cycles();
+                            let mut start = Instant::now();
+                            match part {
+                                "fronts" => { black_box(lanes.queued_pressure()); }
+                                "publication" => { black_box(lanes.publish_pressure()); }
+                                _ => {
+                                    lanes.submit_inner(1, |phase| {
+                                        if phase == 3 {
+                                            before = thread_cycles();
+                                            start = Instant::now();
+                                        }
+                                    });
+                                }
+                            }
+                            // The normal submit callback includes both publication
+                            // and the test-only recompute assertion. Separate
+                            // component timings are not subtractive.
+                            let elapsed = start.elapsed();
+                            cycles += thread_cycles() - before;
+                            wall.push(elapsed);
+                        }
+                        let cpu_us = (cpu_ticks() - cpu_start) / 10;
+                        wall.sort_unstable();
+                        println!("lanes={lane_count} active={active} sampler={with_sampler} part={part} median_ns={} p95_ns={} max_ns={} cycles={} cpu_us={cpu_us}",
+                            wall[COUNT / 2].as_nanos(), wall[(COUNT * 95).div_ceil(100) - 1].as_nanos(),
+                            wall[COUNT - 1].as_nanos(), cycles / COUNT as u64);
+                    }
+                    quit.store(true, Relaxed);
+                    if let Some(sampler) = sampler {
+                        println!("backlog samples={}", sampler.join().unwrap());
+                    }
+                });
+            }
+
+            // Reproduce wall-time attribution without attributing the live
+            // cause. The completion is ready to acquire lanes before the sleep.
+            let (go, wait) = sync_channel(0);
+            let (entered, ready) = sync_channel(0);
+            thread::scope(|scope| {
+                let s = &scheduler;
+                let completion = scope.spawn(move || {
+                    wait.recv_timeout(LIMIT).unwrap();
+                    let at = Instant::now();
+                    entered.send(()).unwrap();
+                    let mut lanes = s.lock();
+                    let elapsed = at.elapsed();
+                    assert!(in_flight(&lanes, addr, 8));
+                    assert_eq!(status_result(lanes.lanes[&1].statuses.front().unwrap().1.array, 0), E_PENDING);
+                    lanes.finish(&held, Ok(()));
+                    assert!(!in_flight(&lanes, addr, 8));
+                    elapsed
+                });
+                let mut lanes = scheduler.lock();
+                let mut start = (Instant::now(), 0, 0);
+                assert!(lanes.submit_inner(1, |phase| {
+                    if phase == 3 {
+                        go.send(()).unwrap();
+                        ready.recv_timeout(LIMIT).unwrap();
+                        start = (Instant::now(), cpu_ticks(), thread_cycles());
+                        thread::sleep(Duration::from_millis(359));
+                    }
+                }));
+                let elapsed = start.0.elapsed();
+                let cpu = (cpu_ticks() - start.1) / 10;
+                let cycles = thread_cycles() - start.2;
+                drop(lanes);
+                let waiter = completion.join().unwrap();
+                assert_eq!(status_result(status.array, 0), S_OK);
+                assert!(elapsed >= Duration::from_millis(359));
+                assert!(waiter >= Duration::from_millis(350));
+                println!("forced lanes={lane_count} pressure_us={} cpu_us={cpu} cycles={cycles} completion_wait_us={}",
+                    elapsed.as_micros(), waiter.as_micros());
+            });
+            for id in 1..=lane_count as u64 {
+                scheduler.close_lane(id);
+            }
+            let lanes = scheduler.lock();
+            assert!(lanes.lanes.is_empty() && !lanes.reads_waiting());
+        }
+    }
+
+
     fn test_scheduler(lanes: Lanes) -> Scheduler {
         Scheduler { lanes: Mutex::new(lanes), work: Condvar::new(), finished: Condvar::new() }
     }

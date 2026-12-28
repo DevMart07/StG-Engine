@@ -1347,6 +1347,11 @@ fn stream_ms(at: std::time::Instant) -> u64 {
     at.saturating_duration_since(*START.get_or_init(|| at)).as_millis() as u64
 }
 
+#[cfg(test)]
+thread_local! {
+    static PRESSURE_RETRIES: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 impl StreamPressure {
     fn publish(&self, waiting: usize, oldest: u64, urgent: bool) {
         let reads = if waiting == 0 { 0 } else {
@@ -1408,7 +1413,13 @@ impl StreamPressure {
             }
             match self.state.compare_exchange_weak(old, new, AcqRel, Acquire) {
                 Ok(_) => return level,
-                Err(actual) => old = actual,
+                Err(actual) => {
+                    #[cfg(test)]
+                    if let Some(retries) = PRESSURE_RETRIES.get() {
+                        PRESSURE_RETRIES.set(Some(retries + 1));
+                    }
+                    old = actual;
+                }
             }
         }
     }
@@ -6188,6 +6199,88 @@ mod scheduler_tests {
         race(500, 1);
         race(550, 0);
     }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "isolated pressure-state contention replay"]
+    fn replay_pressure_state_sampler() {
+        use std::hint::black_box;
+        use std::sync::mpsc::sync_channel;
+        use std::thread;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+
+        fn cpu_ticks() -> u64 {
+            let (mut birth, mut exit, mut kernel, mut user) = Default::default();
+            // SAFETY: this thread's pseudo-handle and four writable FILETIMEs.
+            assert_ne!(unsafe {
+                GetThreadTimes(GetCurrentThread(), &mut birth, &mut exit, &mut kernel, &mut user)
+            }, 0);
+            let ticks = |v: windows_sys::Win32::Foundation::FILETIME|
+                (u64::from(v.dwHighDateTime) << 32) | u64::from(v.dwLowDateTime);
+            ticks(kernel) + ticks(user)
+        }
+
+        const COUNT: usize = 32_768;
+        for (name, concurrent, stress) in [("single", false, false), ("concurrent", true, false), ("forced-transitions", true, true)] {
+            let bus = StreamPressure::default();
+            let done = AtomicBool::new(false);
+            let now = AtomicU64::new(1);
+            let origin = Instant::now();
+            let mut timings = Vec::with_capacity(COUNT);
+            thread::scope(|scope| {
+                let reader = concurrent.then(|| {
+                    let (ready, wait) = sync_channel(0);
+                    let (bus, done, now) = (&bus, &done, &now);
+                    let handle = scope.spawn(move || {
+                        PRESSURE_RETRIES.set(Some(0));
+                        let deadline = Instant::now() + Duration::from_secs(10);
+                        let mut calls = 0;
+                        ready.send(()).unwrap();
+                        while !done.load(Relaxed) && Instant::now() < deadline {
+                            black_box(bus.sample(now.load(Acquire), false, true));
+                            calls += 1;
+                            if !stress { thread::yield_now(); }
+                        }
+                        (calls, PRESSURE_RETRIES.take().unwrap())
+                    });
+                    wait.recv_timeout(Duration::from_secs(2)).unwrap();
+                    handle
+                });
+                PRESSURE_RETRIES.set(Some(0));
+                let cpu = cpu_ticks();
+                let cycles = trace::thread_cycles().unwrap();
+                for i in 0..COUNT {
+                    // Real time for steady replay. Stress accelerates the
+                    // hysteresis clock to cause more boundary races.
+                    let clock = if stress { 1 + i as u64 * 70 } else { 1 + origin.elapsed().as_millis() as u64 };
+                    let busy = if stress { i % 3 == 0 } else { i % 4096 < 3072 };
+                    let waiting = if busy { 605 } else { 0 };
+                    let at = Instant::now();
+                    bus.publish(waiting, clock.saturating_sub(40), busy);
+                    let publish = at.elapsed();
+                    now.store(clock, Release);
+                    let at = Instant::now();
+                    black_box(bus.sample(clock, false, true));
+                    timings.push((publish, at.elapsed()));
+                }
+                let spent_cycles = trace::thread_cycles().unwrap() - cycles;
+                let spent_cpu = (cpu_ticks() - cpu) / 10;
+                done.store(true, Relaxed);
+                let (calls, reader_retries) = reader.map(|r| r.join().unwrap()).unwrap_or_default();
+                let retries = PRESSURE_RETRIES.take().unwrap();
+                let percentile = |index: usize| {
+                    let mut v: Vec<_> = timings.iter().map(|t| if index == 0 { t.0 } else { t.1 }).collect();
+                    v.sort_unstable();
+                    [v[COUNT / 2], v[(COUNT * 95).div_ceil(100) - 1], v[COUNT - 1]].map(|d| d.as_nanos())
+                };
+                println!("mode={name} calls={COUNT}/{calls} publish_ns={:?} sample_ns={:?} writer_retries={retries} sampler_retries={reader_retries} writer_cpu_us={spent_cpu} writer_cycles={spent_cycles}",
+                    percentile(0), percentile(1));
+            });
+            assert!(bus.backlog(now.load(Acquire)).0 <= 16);
+        }
+    }
+
 
     #[test]
     fn racing_pressure_samples_start_recovery_from_the_fresh_clock() {
