@@ -40,17 +40,17 @@ fn manifest_in_tree_parses() {
 // pass the byte comparison while forcing every program onto source keys.
 #[test]
 #[ignore = "requires the regenerated release translation table"]
-fn nvidia_output_matches_v090() {
+fn nvidia_output_matches_reviewed_road_materials() {
     let table = manifest().expect("missing or invalid release table");
     assert_eq!(table.sources, SOURCES_DIGEST, "regenerate the translation table");
     let profile = table.profiles.iter().find(|p| p.name == "nvidia").unwrap();
     assert_eq!(hex(&profile.signature), "8892bdbfcb91ac6f0846f912fd2dc641");
-    // BLAKE3 of the complete v0.9.0 file, including IDs and both pixel forms.
+    // BLAKE3 of the full NVIDIA table, including the 41 additional road materials and both pixel forms.
     let rows = include_str!("../translation/nvidia.digests").replace("\r\n", "\n");
     assert_eq!(rows.lines().count(), 25_904);
     assert_eq!(
         blake3::hash(rows.as_bytes()).to_hex().as_str(),
-        "512dafdf1d1fb7a381fc5a2a43a9e9dbd839472cfe31b635411ff898e6eeaf16"
+        "55239df27ae664939fd6bed09f8f82e218a3b68f4cbcdcc638546c91d5a9fa86"
     );
 }
 
