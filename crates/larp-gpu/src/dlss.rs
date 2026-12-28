@@ -2249,7 +2249,12 @@ fn evaluate_with_history(
 }
 
 fn mv_scale(scale: [f32; 2]) -> [f32; 2] {
-    scale.map(|v| if v == 0.0 { 1.0 } else { v })
+    scale.map(|v| if !v.is_finite() || v == 0.0 { 1.0 } else { v })
+}
+
+// VODKA Continued 1.1.3: avoid feeding invalid temporal inputs to DLSS.
+fn sanitize_jitter(jitter: [f32; 2]) -> [f32; 2] {
+    jitter.map(|value| if value.is_finite() { value } else { 0.0 })
 }
 
 fn view_to_clip(planes: [f32; 2], fov: f32, aspect: f32, depth_inverted: bool) -> Option<[[f32; 4]; 4]> {
@@ -2288,8 +2293,9 @@ fn set_eval_common(
     map.set_resource(c"Depth", depth);
     map.set_resource(c"MotionVectors", vectors);
     map.set_resource(c"ExposureTexture", exposure.unwrap_or(std::ptr::null_mut()));
-    map.set_f32(c"Jitter.Offset.X", jitter[0]);
-    map.set_f32(c"Jitter.Offset.Y", jitter[1]);
+    let [jx, jy] = sanitize_jitter(jitter);
+    map.set_f32(c"Jitter.Offset.X", jx);
+    map.set_f32(c"Jitter.Offset.Y", jy);
     let [sx, sy] = mv_scale(scale);
     map.set_f32(c"MV.Scale.X", sx);
     map.set_f32(c"MV.Scale.Y", sy);
@@ -2604,10 +2610,10 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
     let (color, depth, vectors, exposure, out) =
         (resource(0x18), resource(0x48), resource(0x78), resource(0xA8), resource(0x138));
     let title_mask = resource(MASK_OFFSET);
-    let jitter = signed_jitter(
+    let jitter = sanitize_jitter(signed_jitter(
         [read(desc, 0x168), read(desc, 0x16C)],
         dlss_negates(ctx.fsr.is_some(), ctx.xess.is_some(), NGX.get().map(|ngx| ngx.negate_jitter)),
-    );
+    ));
     let scale: [f32; 2] = [read(desc, 0x170), read(desc, 0x174)];
     let render: [u32; 2] = [read(desc, 0x178), read(desc, 0x17C)];
     let upscale: [u32; 2] = [read(desc, 0x180), read(desc, 0x184)];
@@ -3227,6 +3233,14 @@ mod tests {
     fn motion_scale_preserves_signed_units_and_defaults_zero_to_pixels() {
         assert_eq!(mv_scale([0., -960.]), [1., -960.]);
         assert_eq!(mv_scale([-1920., 0.]), [-1920., 1.]);
+        assert_eq!(mv_scale([f32::NAN, -960.]), [1., -960.]);
+        assert_eq!(mv_scale([1920., f32::INFINITY]), [1920., 1.]);
+    }
+
+    #[test]
+    fn dlss_jitter_keeps_finite_offsets_and_rejects_non_finite() {
+        assert_eq!(super::sanitize_jitter([0.25, -0.5]), [0.25, -0.5]);
+        assert_eq!(super::sanitize_jitter([f32::NAN, f32::NEG_INFINITY]), [0., 0.]);
     }
 
     #[test]
