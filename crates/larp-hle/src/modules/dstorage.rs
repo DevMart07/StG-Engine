@@ -6247,6 +6247,112 @@ mod queue_tests {
     }
 
     #[test]
+    fn replay_empty_reader_wake_and_reacquisition_delays() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+
+        const LIMIT: Duration = Duration::from_secs(5);
+        const PAUSE: Duration = Duration::from_millis(80);
+        // Keep both pauses injected and test-only. Live cv_empty combines
+        // sleeping, becoming runnable, waiting to run and taking lanes.
+        for delay_broadcast in [true, false] {
+            let mut lanes = test_lanes(STAGING);
+            lanes.primary_workers = 4;
+            lanes.burst_threshold = None;
+            lanes.lanes.insert(1, Lane::new(0, 8));
+            let scheduler = test_scheduler(lanes);
+            let source = [0x61u8; 8];
+            let mut title = [0u8; 8];
+            let address = title.as_mut_ptr() as usize;
+
+            std::thread::scope(|scope| {
+                let (ready, waiting) = mpsc::channel();
+                let (done, completed) = mpsc::channel();
+                for _ in 0..4 {
+                    let s = &scheduler;
+                    let ready = ready.clone();
+                    let done = done.clone();
+                    scope.spawn(move || {
+                        let mut tracker = AdmissionWindow::default();
+                        let mut lanes = s.lock();
+                        assert!(tracker.start(true, &mut lanes, false, false, &s.work).is_none());
+                        ready.send(()).unwrap();
+                        let deadline = Instant::now() + LIMIT;
+                        loop {
+                            let left = deadline.saturating_duration_since(Instant::now());
+                            let (guard, timeout) = tracker.wait(|| s.work.wait_timeout(lanes, left).unwrap());
+                            lanes = guard;
+                            if !lanes.lanes.contains_key(&1) {
+                                return;
+                            }
+                            assert!(!timeout.timed_out(), "reader did not wake");
+                            let Some(mut job) = tracker.start(true, &mut lanes, false, false, &s.work) else {
+                                continue;
+                            };
+                            assert!(in_flight(&lanes, address, 8));
+                            drop(lanes);
+
+                            let service = Instant::now();
+                            assert!(execute(&job.request, job.into.as_ref()).is_ok());
+                            land_read(s, &mut job, false, false, &mut None, |_| unreachable!(), None, |into| {
+                                assert!(matches!(into, Destination::Title));
+                                assert!(in_flight(&s.lock(), address, 8));
+                            });
+                            let mut lanes = s.lock();
+                            lanes.finish(&job, Ok(()));
+                            assert!(!in_flight(&lanes, address, 8));
+                            done.send((job.queue_age, tracker.sleep_empty.max, service.elapsed())).unwrap();
+                            return;
+                        }
+                    });
+                }
+                for _ in 0..4 {
+                    waiting.recv_timeout(LIMIT).unwrap();
+                }
+
+                // All workers checked the empty predicate under lanes. Taking
+                // the same mutex ensures the last worker has entered its wait.
+                let mut lanes = scheduler.lock();
+                let mut request = test_req(8, MEMORY_SOURCE);
+                request.source = source.as_ptr().cast();
+                request.destination = address as *mut _;
+                lanes.lanes[&1].unsubmitted.lock().unwrap()
+                    .push(Command::Read(QueuedRequest::new(request), Some(Destination::Title)));
+                let status = push_status(&mut lanes, 1);
+                assert!(lanes.reads_waiting());
+                assert_eq!(status_result(status.array, 0), E_PENDING);
+                assert!(in_flight(&lanes, address, 8));
+
+                if delay_broadcast {
+                    // Same ordering as Submit, with a pause between unlock
+                    // and broadcast. The front is visible without lanes held.
+                    drop(lanes);
+                    std::thread::sleep(PAUSE);
+                    scheduler.work.notify_all();
+                } else {
+                    // The signal was issued, but nobody can reacquire lanes
+                    // until this independent pause has elapsed.
+                    scheduler.work.notify_all();
+                    std::thread::sleep(PAUSE);
+                    drop(lanes);
+                }
+                let (queue, cv, service) = completed.recv_timeout(LIMIT).unwrap();
+                assert!(queue >= PAUSE && cv >= PAUSE);
+                assert_eq!(status_result(status.array, 0), S_OK);
+                assert_eq!(title, source);
+                scheduler.close_lane(1);
+                scheduler.work.notify_all();
+                println!(
+                    "delayed_broadcast={delay_broadcast} queued_us={} cv_empty_us={} service_us={}",
+                    queue.as_micros(), cv.as_micros(), service.as_micros(),
+                );
+            });
+            assert!(scheduler.lock().lanes.is_empty());
+        }
+    }
+
+
+    #[test]
     fn a_sleeping_worker_wakes_for_an_explicit_submit_with_a_read() {
         use std::time::{Duration, Instant};
         const LIMIT: Duration = Duration::from_secs(5);
