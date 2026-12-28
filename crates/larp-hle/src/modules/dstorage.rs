@@ -891,6 +891,18 @@ fn scheduler() -> Option<&'static Scheduler> {
             explicit.is_some(),
             policy.topology_v2,
         );
+        // Trial-only: setting LARP_DSTORAGE_PRIORITY here would also
+        // change automatic priority policy and disable the read shield.
+        let helper_base_probe = std::env::var("STG_DSTORAGE_HELPER_BASE").ok().and_then(|value| {
+            let qualified = inflate_probe::enabled(reader_profile())
+                && (workers, burst) == (2, 2) && parallelism == 12 && guard
+                && policy.shield && policy.land_protect && policy.barrier_prio && !policy.topology_v2;
+            let base = helper_base_trial(&value, qualified);
+            if base.is_none() {
+                tracing::warn!("STG helper base trial refused");
+            }
+            base
+        });
         let mut slot = 0;
         let (started, burst_started) = spawn_workers(workers, burst, |i, helper| {
             let name = if helper { format!("dstorage burst {i}") } else { format!("dstorage {i}") };
@@ -899,7 +911,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 .name(name)
                 .spawn(move || {
                     READER_SLOT.set(reader);
-                    work(scheduler, helper, reader.0, guard && guard_reader(helper, reader.0, workers));
+                    work(scheduler, helper, reader.0, guard && guard_reader(helper, reader.0, workers), helper_base_probe);
                 })
                 .is_ok();
             slot += usize::from(started);
@@ -1400,8 +1412,27 @@ fn land_read(
     }
 }
 
+fn helper_base_trial(value: &str, qualified: bool) -> Option<i32> {
+    if !qualified {
+        return None;
+    }
+    match value {
+        "below" => Some(THREAD_PRIORITY_BELOW_NORMAL),
+        "normal" => Some(THREAD_PRIORITY_NORMAL),
+        _ => None,
+    }
+}
+
+fn reader_base(primary: i32, burst: bool, helper_trial: Option<i32>) -> i32 {
+    if burst {
+        helper_trial.unwrap_or(THREAD_PRIORITY_BELOW_NORMAL)
+    } else {
+        primary
+    }
+}
+
 /// Run the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) {
+fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool, helper_trial: Option<i32>) {
     crate::modules::placement::bind_background_ecores(true);
     static PRIORITY: OnceLock<(i32, bool)> = OnceLock::new();
     let (primary, auto) = *PRIORITY.get_or_init(|| {
@@ -1411,16 +1442,18 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             asked.is_none(),
         )
     });
-    let base = if burst {
-        THREAD_PRIORITY_BELOW_NORMAL
-    } else {
-        primary
-    };
+    let base = reader_base(primary, burst, helper_trial);
     let shield = scheduling().shield;
     let allow_above_normal = crate::modules::placement::effective_frame_threads() > 16;
     let protect_aged = scheduling().land_protect && guard && reader == 0 && auto;
     let mut current = base;
-    let _ = set_worker_priority(base, burst);
+    let applied = set_worker_priority(base, burst);
+    if helper_trial.is_some() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
+        // SAFETY: this queries only the running reader's pseudo-handle.
+        let actual = unsafe { GetThreadPriority(GetCurrentThread()) };
+        tracing::info!(reader, burst, base, actual, applied, guard, protect_aged, shield, "STG helper base trial");
+    }
     let mut window = reader_profile().then(|| {
         STG_PHASES.set(Some([Duration::ZERO; 3]));
         Instant::now()
@@ -4151,6 +4184,59 @@ mod queue_tests {
         assert_eq!(lanes.staged, 0);
         assert_eq!(staging_bytes(&test_req(6 << 20, MEMORY_SOURCE)), 0);
         assert_eq!(staging_bytes(&test_req(6 << 20, MEMORY_SOURCE | ZLIB)), 0);
+    }
+
+    #[test]
+    fn helper_base_trial_preserves_roles_gate_and_protection() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
+
+        assert_eq!(helper_base_trial("normal", false), None);
+        assert_eq!(helper_base_trial("", true), None);
+        let guard = starvation_guard(None, 12, 0, false, false);
+        assert!(guard);
+        let pool = worker_pool(Some(31), 12, 0, None, false);
+        assert_eq!(pool, (2, 2));
+        for (arm, helper) in [("below", THREAD_PRIORITY_BELOW_NORMAL), ("normal", THREAD_PRIORITY_NORMAL)] {
+            let setting = helper_base_trial(arm, true);
+            assert_eq!(setting, Some(helper));
+
+            // Exercise the real Windows setter away from the test harness thread.
+            std::thread::spawn(move || {
+                for reader in 0..4 {
+                    let burst = reader >= pool.0;
+                    let guarded = guard && guard_reader(burst, reader, pool.0);
+                    assert_eq!(guarded, reader == 0 || reader == 2);
+                    let base = reader_base(THREAD_PRIORITY_NORMAL, burst, setting);
+                    assert_eq!(base, if burst { helper } else { THREAD_PRIORITY_NORMAL });
+                    assert!(set_worker_priority(base, burst));
+                    // SAFETY: this thread's valid pseudo-handle.
+                    assert_eq!(unsafe { GetThreadPriority(GetCurrentThread()) }, base);
+                    if burst {
+                        let adaptive = adaptive_priority(true, burst, false, reader);
+                        assert_eq!(active_priority(base, burst, adaptive, ReadBoost::Normal, false, reader), helper);
+                        assert_eq!(active_priority(base, burst, adaptive, ReadBoost::Urgent, false, reader), THREAD_PRIORITY_NORMAL);
+                    }
+                }
+            }).join().unwrap();
+
+            let mut lanes = test_lanes(STAGING);
+            lanes.burst_threshold = burst_threshold(pool.0, pool.1, 12, false);
+            assert_eq!(lanes.burst_threshold, Some(4));
+            lanes.lanes.insert(1, Lane::new(0, 8));
+            for _ in 0..3 {
+                push_read(&mut lanes, 1, 8);
+            }
+            assert!(matches!(lanes.admit(true, guard, &Condvar::new()), Admission::BurstGated));
+            push_read(&mut lanes, 1, 8);
+            let assisted = lanes.start_for(true, guard, &Condvar::new()).unwrap();
+            assert!(assisted.burst);
+            lanes.finish(&assisted, Ok(()));
+            assert_eq!(lanes.staged, 0);
+            let scheduler = test_scheduler(lanes);
+            scheduler.close_lane(1);
+            let lanes = scheduler.lock();
+            assert!(lanes.lanes.is_empty() && !lanes.reads_waiting());
+        }
     }
 
     #[test]
