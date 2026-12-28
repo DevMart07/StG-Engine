@@ -1365,7 +1365,11 @@ fn land_read(
     }
     // Let a queued read start while this one schedules GPU uploads.
     if release {
+        #[cfg(test)]
+        let probe = queue_tests::handoff::before_lock();
         let mut lanes = shield::lock(&scheduler.lanes, protection);
+        #[cfg(test)]
+        queue_tests::handoff::after_lock(probe);
         STAGING_HOLD.measure(reader_profile(), || {
             lanes.release_staging(job);
             scheduler.wake_staging(&mut lanes);
@@ -3020,6 +3024,23 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod queue_tests {
     use super::*;
+
+    pub(super) mod handoff {
+        include!("dstorage/handoff.rs");
+    }
+
+    fn cpu_ticks() -> u64 {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+        let (mut birth, mut exit, mut kernel, mut user) = Default::default();
+        // SAFETY: the current thread pseudo-handle and four writable FILETIMEs.
+        assert_ne!(unsafe {
+            GetThreadTimes(GetCurrentThread(), &mut birth, &mut exit, &mut kernel, &mut user)
+        }, 0);
+        let ticks = |t: windows_sys::Win32::Foundation::FILETIME| {
+            (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
+        };
+        ticks(kernel) + ticks(user)
+    }
 
     #[test]
     fn worker_priority_defaults_to_normal() {
@@ -5503,19 +5524,6 @@ mod queue_tests {
     #[ignore = "manual scheduler transfer replay"]
     fn replay_mixed_submit_transfer() {
         use std::hint::black_box;
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
-
-        fn cpu_ticks() -> u64 {
-            let (mut birth, mut exit, mut kernel, mut user) = Default::default();
-            // SAFETY: the current thread pseudo-handle and four writable FILETIMEs.
-            assert_ne!(unsafe {
-                GetThreadTimes(GetCurrentThread(), &mut birth, &mut exit, &mut kernel, &mut user)
-            }, 0);
-            let ticks = |t: windows_sys::Win32::Foundation::FILETIME| {
-                (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
-            };
-            ticks(kernel) + ticks(user)
-        }
 
         const BASE: usize = 0x100000;
         let address = |i: usize| BASE + i * 4096;
