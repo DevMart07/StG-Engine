@@ -3102,6 +3102,10 @@ mod queue_tests {
         include!("dstorage/handoff.rs");
     }
 
+    mod gate_replay {
+        include!("dstorage/gate_replay.rs");
+    }
+
     // As in larp-gpu list/thin/trace.rs, keep cycles separate from time.
     // The WindowsProgramming binding is not enabled for this crate.
     fn thread_cycles() -> u64 {
