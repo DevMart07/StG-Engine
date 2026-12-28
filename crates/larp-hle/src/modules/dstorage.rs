@@ -4187,6 +4187,97 @@ mod queue_tests {
     }
 
     #[test]
+    fn layout_isolates_low_depth_admission_without_changing_publication() {
+        let auto = worker_pool(Some(32), 12, 0, None, false);
+        let four = worker_pool(Some(32), 12, 0, Some(4), false);
+        assert_eq!((auto, four), ((2, 2), (4, 0)));
+
+        for (pool, threshold, high) in [
+            (auto, burst_threshold(auto.0, auto.1, 12, false), false),
+            (auto, burst_threshold(auto.0, auto.1, 12, false), true),
+            // Counterfactual only: keep helper roles and bypass the depth gate
+            // for a nonempty queue. This is not a launch option.
+            (auto, Some(1), false),
+            (four, burst_threshold(four.0, four.1, 12, false), false),
+        ] {
+            let scheduler = test_scheduler(test_lanes(24));
+            let (first, second, earlier, later, assisted) = {
+                let mut lanes = scheduler.lock();
+                lanes.primary_workers = pool.0;
+                lanes.burst_threshold = threshold;
+                lanes.barrier_prio = true;
+                lanes.lanes.insert(1, Lane::new(i8::from(high), 16));
+
+                for i in 0..4 {
+                    let mut request = test_req(8, ZLIB);
+                    request.destination = (0x10_000 + i * 0x100) as *mut _;
+                    lanes.lanes[&1].unsubmitted.lock().unwrap()
+                        .push(Command::Read(QueuedRequest::new(request), None));
+                }
+                let earlier = push_status(&mut lanes, 1);
+                let later = push_status(&mut lanes, 1);
+                let first = lanes.start_for(false, false, &scheduler.work).unwrap();
+                let second = lanes.start_for(false, false, &scheduler.work).unwrap();
+                assert_eq!((first.seq, second.seq), (0, 1));
+
+                let helper = pool.1 != 0;
+                let admitted = lanes.admit(helper, false, &scheduler.work);
+                let assisted = if threshold == Some(4) && !high {
+                    assert!(matches!(admitted, Admission::BurstGated));
+                    assert_eq!(lanes.staged, 16);
+                    assert!(!lanes.starved);
+                    None
+                } else {
+                    let third = admitted.into_job().expect("third reader can start");
+                    assert_eq!(third.seq, 2);
+                    assert_eq!(third.burst, helper);
+                    assert_eq!(lanes.staged, 24);
+                    assert!(matches!(lanes.admit(helper, false, &scheduler.work), Admission::StagingRefused));
+                    assert_eq!(lanes.lanes[&1].reads.front().unwrap().0, 3);
+                    Some(third)
+                };
+                assert!(in_flight(&lanes, 0x10_000, 8));
+                assert!(in_flight(&lanes, 0x10_300, 8));
+                (first, second, earlier, later, assisted)
+            };
+
+            let mut lanes = scheduler.lock();
+            lanes.finish(&second, Ok(()));
+            assert_eq!(status_result(earlier.array, 0), E_PENDING);
+            if let Some(third) = assisted {
+                scheduler.wake_staging(&mut lanes);
+                let burst = third.burst && threshold != Some(4);
+                if third.burst && !burst {
+                    // With a primary available again, the small urgent queue
+                    // returns to regular readers.
+                    assert!(matches!(lanes.admit(true, false, &scheduler.work), Admission::BurstGated));
+                }
+                let fourth = lanes.start_for(burst, false, &scheduler.work).unwrap();
+                assert_eq!(fourth.seq, 3);
+                lanes.finish(&fourth, Ok(()));
+                lanes.finish(&third, Ok(()));
+            }
+            assert_eq!(status_result(earlier.array, 0), E_PENDING);
+            assert_eq!(status_result(later.array, 0), E_PENDING);
+
+            assert!(in_flight(&lanes, 0x10_000, 8));
+            // Exercise a failed older read after later readers complete.
+            lanes.finish(&first, Err(END_OF_FILE));
+            assert!(!in_flight(&lanes, 0x10_000, 8));
+            while let Some(job) = lanes.start_for(false, false, &scheduler.work) {
+                lanes.finish(&job, Ok(()));
+            }
+            assert_eq!(status_result(earlier.array, 0), END_OF_FILE);
+            assert_eq!(status_result(later.array, 0), S_OK);
+            assert_eq!((lanes.staged, lanes.busy_primaries), (0, 0));
+            drop(lanes);
+            scheduler.close_lane(1);
+            assert!(scheduler.lock().lanes.is_empty());
+        }
+    }
+
+
+    #[test]
     fn helper_base_trial_preserves_roles_gate_and_protection() {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
 
