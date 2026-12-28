@@ -59,7 +59,7 @@ fn p95(mut samples: Vec<u32>) -> u32 {
 // OS priority, CPU contention and device work are outside this model. An
 // identical service time follows each request in both arms, whichever slot
 // admits it. Slots are reconsidered at arrivals/completions, not timed polls.
-fn replay(batches: &[BatchAt], primary_count: usize, threshold: Option<usize>) -> Metrics {
+fn replay(batches: &[BatchAt], primary_count: usize, total_workers: usize, threshold: Option<usize>) -> Metrics {
     let mut lanes = test_lanes(STAGING_MIB * u64::from(MIB));
     lanes.barrier_prio = true;
     lanes.primary_workers = primary_count;
@@ -72,9 +72,9 @@ fn replay(batches: &[BatchAt], primary_count: usize, threshold: Option<usize>) -
         };
         lanes.lanes.entry(batch.lane).or_insert_with(|| Lane::new(priority, 1024));
     }
-    let guard = starvation_guard(None, 12, 0, primary_count == 4, false);
+    let guard = starvation_guard(None, 12, 0, total_workers == primary_count, false);
     let scheduler = test_scheduler(lanes);
-    let mut workers: [Option<Running>; 4] = std::array::from_fn(|_| None);
+    let mut workers: Vec<Option<Running>> = (0..total_workers).map(|_| None).collect();
     let mut arrivals = batches.iter().peekable();
     let mut reads = Vec::new();
     let mut submitted = Vec::new();
@@ -274,9 +274,9 @@ fn gate_only_fixed_workload_replay() {
         ("urgent-behind-early-tail", &urgent[..]),
         ("mixed", &mixed[..]),
     ] {
-        let normal = replay(workload, 2, Some(threshold));
-        let earlier = replay(workload, 2, Some(2));
-        let early = replay(workload, 2, Some(1));
+        let normal = replay(workload, 2, 4, Some(threshold));
+        let earlier = replay(workload, 2, 4, Some(2));
+        let early = replay(workload, 2, 4, Some(1));
         for (gate, m) in [(threshold, &normal), (2, &earlier), (1, &early)] {
             println!(
                 "case={name} gate={gate} p95_queue_us={} p95_status_us={} p95_urgent_us={:?} \
@@ -287,13 +287,13 @@ fn gate_only_fixed_workload_replay() {
                 &m.barriers[..m.barriers.len().min(3)],
             );
         }
-        for primary in [2, 3, 4] {
-            let gate = layout_threshold(primary, 4 - primary, 12, false, primary == 3);
-            let m = replay(workload, primary, gate);
+        for (primary, total) in [(2, 4), (3, 4), (4, 4), (4, 6)] {
+            let gate = layout_threshold(primary, total - primary, 12, false, primary == 3);
+            let m = replay(workload, primary, total, gate);
             println!(
                 "layout={primary}+{} case={name} gate={gate:?} p95_queue_us={} p95_status_us={} \
                  p95_urgent_us={:?} drain_us={} peak_staging_mib={} refusals={} helper_busy_us={} status_us={:?}",
-                4 - primary, m.queued_p95, m.ready_p95, m.urgent_p95, m.drain,
+                total - primary, m.queued_p95, m.ready_p95, m.urgent_p95, m.drain,
                 m.peak_staging_mib, m.refusals, m.helper_busy_us, &m.barriers[..m.barriers.len().min(3)],
             );
         }
