@@ -1849,11 +1849,7 @@ impl Lanes {
         waiting
     }
 
-    fn submit_inner(&mut self, id: u64, phase: impl FnMut(usize)) -> bool {
-        self.submit_with_cutoff::<GROUP_SIZE>(id, phase)
-    }
-
-    fn submit_with_cutoff<const MIN: usize>(&mut self, id: u64, mut phase: impl FnMut(usize)) -> bool {
+    fn submit_inner(&mut self, id: u64, mut phase: impl FnMut(usize)) -> bool {
         let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
             return self.reads_waiting();
         };
@@ -1881,41 +1877,21 @@ impl Lanes {
         let mut batch = lane.unsubmitted.lock().unwrap_or_else(|e| e.into_inner());
         phase(1);
         tracing::trace!(commands = batch.commands.len(), "dstorage: submit");
-        // An empty read queue can take the pending index intact. Its bounds
-        // already cover exactly the new destinations. Only statuses need to
-        // be removed from the logical counts, since they occupy no read slot.
-        // Keep the original path for a backlog or an unindexed batch.
-        let reuse = lane.reads.is_empty() && batch.commands.len() >= MIN
-            && batch.destinations.len == batch.commands.len();
-        if reuse {
-            std::mem::swap(&mut lane.destinations, &mut batch.destinations);
-        }
-        for (i, command) in batch.commands.drain(..).enumerate() {
+        for command in batch.commands.drain(..) {
             let seq = self.next_seq;
             self.next_seq += 1;
             match command {
                 Command::Read(request, into) => {
-                    if !reuse {
-                        lane.destinations.push(request.address_destination());
-                    }
+                    lane.destinations.push(request.address_destination());
                     lane.reads.push_back((seq, request, submitted, into))
                 }
                 Command::Status(mut status) => {
-                    if reuse {
-                        lane.destinations.groups[i / GROUP_SIZE].count -= 1;
-                    }
                     status.submitted = submitted.stamp;
                     status.submitted_at = score::enabled().then_some(submitted.at);
                     status.done_us = std::mem::take(&mut lane.unmarked_done_us);
                     lane.statuses.push_back((seq, status));
                 }
             }
-        }
-        if reuse {
-            let index = &mut lane.destinations;
-            index.groups.retain(|group| group.count != 0);
-            index.len = lane.reads.len();
-            index.tail_room = index.groups.back().map_or(0, |group| GROUP_SIZE - group.count);
         }
         batch.destinations.clear();
         batch.limit = lane.room();
@@ -3077,10 +3053,6 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod queue_tests {
     use super::*;
-
-    mod submit_replay {
-        include!("dstorage/submit_replay.rs");
-    }
 
     pub(super) mod handoff {
         include!("dstorage/handoff.rs");
@@ -4379,7 +4351,7 @@ mod queue_tests {
     }
 
     #[test]
-    fn submitted_groups_drop_status_slots_and_reuse_only_an_empty_read_queue() {
+    fn submitted_groups_exclude_status_slots_with_and_without_backlog() {
         let mut lanes = test_lanes(STAGING);
         lanes.lanes.insert(1, Lane::new(0, 256));
         let pending = lanes.lanes[&1].unsubmitted.clone();
@@ -4399,7 +4371,7 @@ mod queue_tests {
         }
         compare_destination_scans(&lanes);
         lanes.submit(1);
-        assert_eq!(lanes.lanes[&1].destinations.groups.len(), 2);
+        assert_eq!(lanes.lanes[&1].destinations.len, 26);
         compare_destination_scans(&lanes);
         for i in 71..130 {
             pending.lock().unwrap().push(read(i));
@@ -5730,9 +5702,8 @@ mod queue_tests {
         for depth in [32usize, 512, 2700, 8192] {
             for reserved in [false, true] {
                 let mut transfers = Vec::new();
-                let mut control = Vec::new();
-                let mut cpu_totals = [0u64; 2];
-                let mut cycle_totals = [0u64; 2];
+                let mut cpu_total = 0;
+                let mut cycle_total = 0;
                 let mut indexes = Vec::new();
                 let mut growths = 0;
                 for round in 0..64 {
@@ -5771,12 +5742,6 @@ mod queue_tests {
                     }
                     indexes.push(at.elapsed());
                     black_box(&index);
-                    // Both arms build the same pending index. Force the
-                    // original per-read path before timing on alternate rounds.
-                    let fallback = round % 2 == 1;
-                    if fallback {
-                        batch.destinations.clear();
-                    }
                     drop(batch);
                     lanes.lanes.insert(1, lane);
                     let mut begin = Instant::now();
@@ -5812,30 +5777,21 @@ mod queue_tests {
                         println!("forced transfer pause: wall={elapsed:?} cycles={elapsed_cycles} thread_cpu_us={}", elapsed_cpu / 10);
                         assert!(elapsed >= Duration::from_millis(150));
                     } else {
-                        cpu_totals[usize::from(fallback)] += elapsed_cpu;
-                        cycle_totals[usize::from(fallback)] += elapsed_cycles;
-                        if fallback {
-                            control.push(elapsed);
-                        } else {
-                            transfers.push(elapsed);
-                        }
+                        cpu_total += elapsed_cpu;
+                        cycle_total += elapsed_cycles;
+                        transfers.push(elapsed);
                         growths += usize::from(before != after);
                     }
                 }
-                println!("wall depth={depth} reserved={reserved} control_us={} reuse_us={}",
-                    control.iter().sum::<Duration>().as_micros(), transfers.iter().sum::<Duration>().as_micros());
                 let stats = |mut samples: Vec<Duration>| {
                     samples.sort_unstable();
                     let us = |i: usize| samples[i].as_secs_f64() * 1e6;
                     let n = samples.len();
                     [us(n / 2), us((n * 95).div_ceil(100) - 1), us(n - 1)]
                 };
-                println!("mean_cycles depth={depth} reserved={reserved} control={} reuse={}",
-                    cycle_totals[1] / control.len() as u64, cycle_totals[0] / transfers.len() as u64);
-                println!("cpu depth={depth} reserved={reserved} control_us={} reuse_us={} control_n={} reuse_n={}",
-                    cpu_totals[1] / 10, cpu_totals[0] / 10, control.len(), transfers.len());
-                println!("depth={depth} reserved={reserved} growths={growths} control_us={:?} transfer_us={:?} index_us={:?}",
-                    stats(control), stats(transfers), stats(indexes));
+                println!("depth={depth} reserved={reserved} growths={growths} n={} total_cpu_us={} mean_cycles={} transfer_us={:?} index_us={:?}",
+                    transfers.len(), cpu_total / 10, cycle_total / transfers.len() as u64,
+                    stats(transfers), stats(indexes));
             }
         }
     }
