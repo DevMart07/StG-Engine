@@ -11,7 +11,7 @@ pub(super) fn enabled(profile: bool) -> bool {
 }
 
 // FILETIME units are 100 ns. The OS may account CPU in much coarser steps.
-fn cpu_ticks() -> Option<u64> {
+pub(super) fn cpu_ticks() -> Option<u64> {
     let (mut birth, mut exit, mut kernel, mut user) = Default::default();
     // SAFETY: the current thread pseudo-handle and four writable FILETIMEs.
     if unsafe { GetThreadTimes(GetCurrentThread(), &mut birth, &mut exit, &mut kernel, &mut user) } == 0 {
@@ -23,7 +23,7 @@ fn cpu_ticks() -> Option<u64> {
     Some(ticks(kernel) + ticks(user))
 }
 
-fn cpu_us(start: Option<u64>, end: Option<u64>) -> Option<u64> {
+pub(super) fn cpu_us(start: Option<u64>, end: Option<u64>) -> Option<u64> {
     end?.checked_sub(start?).map(|ticks| ticks / 10)
 }
 

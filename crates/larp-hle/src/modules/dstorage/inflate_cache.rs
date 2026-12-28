@@ -208,29 +208,31 @@ fn allocate_output(
     Ok(data)
 }
 
-fn inflate_uninit(source: &[u8], data: &mut Vec<u8>, size: usize) -> Result<(), HRESULT> {
+pub(super) fn inflate_uninit(source: &[u8], data: &mut Vec<u8>, size: usize) -> Result<(), HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: inflate");
-    super::stats::timed(super::Phase::Inflate, || {
-        debug_assert!(data.is_empty());
-        if super::use_libdeflate()
-            && let Some(result) = super::DECOMP.with_borrow_mut(|slot| {
-                let decoder = slot.as_mut()?;
-                Some(decoder.zlib_uninit(source, &mut data.spare_capacity_mut()[..size]))
-            })
-        {
-            let written = result.map_err(|_| super::INVALID_DATA)?;
-            assert!(written <= size);
-            // SAFETY: libdeflate verified the stream and initialized this
-            // prefix of the reserved storage. Never expose the unused tail.
-            unsafe { data.set_len(written) };
-            return Ok(());
-        }
-        // zlib-rs requires initialized storage. Also use it if libdeflate
-        // couldn't allocate a decompressor on this worker.
-        data.resize(size, 0);
-        let result = super::inflate_zlib(source, data);
-        data.truncate(result.unwrap_or(0));
-        result.map(|_| ()).map_err(|_| super::INVALID_DATA)
+    super::inflate_probe::measure(source.len(), size, true, || {
+        super::stats::timed(super::Phase::Inflate, || {
+            debug_assert!(data.is_empty());
+            if super::use_libdeflate()
+                && let Some(result) = super::DECOMP.with_borrow_mut(|slot| {
+                    let decoder = slot.as_mut()?;
+                    Some(decoder.zlib_uninit(source, &mut data.spare_capacity_mut()[..size]))
+                })
+            {
+                let written = result.map_err(|_| super::INVALID_DATA)?;
+                assert!(written <= size);
+                // SAFETY: libdeflate verified the stream and initialized this
+                // prefix of the reserved storage. Never expose the unused tail.
+                unsafe { data.set_len(written) };
+                return Ok(());
+            }
+            // zlib-rs requires initialized storage. Also use it if libdeflate
+            // couldn't allocate a decompressor on this worker.
+            data.resize(size, 0);
+            let result = super::inflate_zlib(source, data);
+            data.truncate(result.unwrap_or(0));
+            result.map(|_| ()).map_err(|_| super::INVALID_DATA)
+        })
     })
 }
 

@@ -37,6 +37,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 mod inflate_cache;
+mod inflate_probe;
 mod notice;
 mod reader_handoff;
 mod scratch;
@@ -1317,6 +1318,7 @@ impl ReaderWindow {
             }
         }
         self.handoff.report(qpc, seq, reader);
+        inflate_probe::report(qpc, seq, reader, burst);
         let [read, inflate, unpack] = STG_PHASES.replace(Some([Duration::ZERO; 3])).unwrap_or_default();
         let us = |d: Duration| d.as_micros() as u64;
         let admission = &self.admission;
@@ -1428,6 +1430,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     let mut seq = 0_u64;
     let profile = window.is_some();
     let handoff_enabled = reader_handoff::enabled(profile);
+    let inflate_enabled = inflate_probe::enabled(profile);
     let lock = || scheduler.lock();
     // Condvar::wait includes the kernel sleep and mutex reacquisition.
     let wait = |lanes| scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
@@ -1492,7 +1495,13 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         });
         let running = current;
         let exec_start = window.map(|_| Instant::now());
+        if inflate_enabled {
+            inflate_probe::begin(&job);
+        }
         let result = execute(&job.request, job.into.as_ref());
+        if inflate_enabled {
+            inflate_probe::end();
+        }
         let exec_time = exec_start.map(|at| at.elapsed());
         let timing = read.map(|r| (r, Instant::now()));
         if let Some(sample) = &mut handoff {
@@ -2681,7 +2690,9 @@ fn unpack(request: &Request, bc: u8, tables: Option<&Tables>, source: &[u8], out
 /// nothing says that is required.
 fn inflate(source: &[u8], out: &mut [u8]) -> Result<usize, HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: inflate");
-    profile_phase(Phase::Inflate, || inflate_into(source, out))
+    profile_phase(Phase::Inflate, || {
+        inflate_probe::measure(source.len(), out.len(), false, || inflate_into(source, out))
+    })
 }
 
 /// Whether `libdeflate` is used for whole-buffer zlib decompression (default ON;
