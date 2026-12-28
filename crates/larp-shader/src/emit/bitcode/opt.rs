@@ -102,9 +102,59 @@ pub const MODULE: u32 =
 /// Every pass.
 pub const ALL: u32 = MODULE | FIRST;
 
-/// The asphalt road's material pixel program, by its own hash
+/// The original asphalt road material used in the test fixtures
 /// ([`Module::road_normal_gradients`]).
+#[cfg(test)]
 const ROAD_MATERIAL: u64 = 0xd4f7_cbbb_f181_e452;
+
+// VODKA Continued 1.1.3 (GPL-3.0-or-later), after @rison1337's VODKA #1566.
+// Restrict the experiment to the original material and the 41 additional
+// pixel programs with changed NVIDIA outputs. The four-read shape check
+// still has to pass. Do not select unrelated shaders by shape alone.
+const ROAD_MATERIALS: [u64; 42] = [
+    0x023e_53b0_8ce0_1357,
+    0x0746_f240_954d_3125,
+    0x1359_95ff_ecbc_861a,
+    0x149e_9a12_03ec_ddb3,
+    0x17f0_5cc0_a2ff_4316,
+    0x1dd9_6b17_7b71_fda2,
+    0x2af2_776a_4074_8f7f,
+    0x3c42_417f_3375_057e,
+    0x419e_bf0b_f457_bb1c,
+    0x4963_85b7_a540_0d0e,
+    0x52c5_4614_953c_faf4,
+    0x54fa_c5d3_e86f_9aa3,
+    0x5a94_c88f_2ee4_0bc8,
+    0x5bfc_2711_d761_4aac,
+    0x64d9_a8c6_5c92_7eaf,
+    0x6687_e330_10d0_4fa8,
+    0x67e0_5575_327a_87af,
+    0x6b6d_b9f1_a526_daeb,
+    0x6c3a_24ab_3406_c760,
+    0x6de7_0414_a201_c811,
+    0x6e9e_6af0_7741_8e4b,
+    0x6fa6_7c6b_b8d4_2ea3,
+    0x70cb_520e_f827_5799,
+    0x71f3_18de_cc12_33b0,
+    0x7302_48aa_a698_7cc1,
+    0x7da1_402a_bc1d_4af4,
+    0x811d_ef3a_36d9_1267,
+    0x89a4_90ad_57e1_8211,
+    0x95d1_4fac_2a5b_5840,
+    0xb6b2_c652_37da_725c,
+    0xb77b_6edd_733f_b420,
+    0xb99b_21da_73f6_267e,
+    0xbb23_eaac_564f_1d86,
+    0xbba9_63a7_3239_297d,
+    0xcbfe_ba8f_ce1d_d1ae,
+    0xce86_cdee_a9f1_b2c7,
+    0xd4f7_cbbb_f181_e452,
+    0xd54b_a0ff_001d_abdd,
+    0xe5b2_121a_02f4_f741,
+    0xec61_eb0b_02eb_d410,
+    0xf583_acad_6877_a928,
+    0xf6f8_ce9d_dc56_4d30,
+];
 
 /// `LARP_ABI_WIDE_LOADS` (default on; `0`, `off` or `false` turns it off):
 /// raw buffer reads are widened across what cannot change a buffer (texture
@@ -2362,13 +2412,13 @@ impl Module {
         }
         // After every pass that moves or merges a value, so that the
         // gradients stay at the join they are made in.
-        if crate::emit::by_hash::current_hash() == ROAD_MATERIAL {
+        if ROAD_MATERIALS.contains(&crate::emit::by_hash::current_hash()) {
             self.road_normal_gradients();
         }
         placed
     }
 
-    /// The road material ([`ROAD_MATERIAL`]) reads the normals of its four
+    /// The road materials ([`ROAD_MATERIALS`]) read the normals of its four
     /// layers each in a branch of its own, all at one of the same two
     /// parallax-corrected coordinate pairs. Neighbouring pixels can leave
     /// out different layers, so the implicit gradient of such a read can
@@ -20067,7 +20117,7 @@ mod road_tests {
     }
 
     #[test]
-    fn only_the_road_program_is_rewritten() {
+    fn only_reviewed_road_programs_are_rewritten() {
         let finish = |hash| {
             let _hash = by_hash::enter_hash(hash);
             road(Shape::Road).s.finish()
@@ -20076,7 +20126,9 @@ mod road_tests {
         validate(plain.clone(), "plain");
         let rewritten = finish(ROAD_MATERIAL);
         assert_ne!(rewritten, plain);
-        assert_eq!(rewritten, finish(ROAD_MATERIAL));
+        for hash in ROAD_MATERIALS {
+            assert_eq!(rewritten, finish(hash), "{hash:016x}");
+        }
         validate(rewritten, "road");
         let near = (0..64).map(|bit| ROAD_MATERIAL ^ 1 << bit);
         for hash in near.chain([ROAD_MATERIAL.swap_bytes(), u64::MAX, 0x922e_1d0e_e1e1_9a85]) {
