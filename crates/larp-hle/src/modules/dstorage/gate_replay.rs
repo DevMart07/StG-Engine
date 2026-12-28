@@ -287,7 +287,7 @@ fn gate_only_fixed_workload_replay() {
                 &m.barriers[..m.barriers.len().min(3)],
             );
         }
-        for (primary, total) in [(2, 4), (3, 4), (4, 4), (4, 6)] {
+        for (primary, total) in [(2, 4), (3, 4), (4, 4), (4, 6), (4, 8)] {
             let gate = layout_threshold(primary, total - primary, 12, false, primary == 3);
             let m = replay(workload, primary, total, gate);
             println!(

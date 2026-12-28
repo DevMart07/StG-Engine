@@ -817,8 +817,8 @@ fn burst_threshold(started: usize, helpers: usize, parallelism: usize, topology_
     })
 }
 
-// An isolated four-reader trial, narrower than topology v2. Retain the
-// automatic guard and the four-read threshold, including the urgent escape.
+// Opt-in layout trials use the automatic guard and existing admission path.
+// The 3+1 comparison alone pins the stock four-read helper threshold.
 fn layout_trial(value: Option<&str>, qualified: bool) -> Option<(usize, usize)> {
     if !qualified {
         return None;
@@ -826,6 +826,7 @@ fn layout_trial(value: Option<&str>, qualified: bool) -> Option<(usize, usize)> 
     match value {
         Some("3+1") => Some((3, 1)),
         Some("4+2") => Some((4, 2)),
+        Some("4+4") => Some((4, 4)),
         _ => None,
     }
 }
@@ -957,6 +958,7 @@ fn scheduler() -> Option<&'static Scheduler> {
         match trial {
             Some((3, 1)) => tracing::info!(started, burst_started, "STG reader layout trial 3+1"),
             Some((4, 2)) => tracing::info!(started, burst_started, "STG reader layout trial 4+2"),
+            Some((4, 4)) => tracing::info!(started, burst_started, "STG reader layout trial 4+4"),
             _ => {}
         }
         tracing::info!(
@@ -3289,12 +3291,18 @@ mod queue_tests {
     }
 
     #[test]
-    fn layout_trial_four_plus_two_preserves_gate_and_reader_protections() {
+    fn layout_trials_with_four_regular_readers_preserve_gate_and_protections() {
+        check_four_regular_layout("4+2", 2);
+        check_four_regular_layout("4+4", 4);
+    }
+
+    fn check_four_regular_layout(tag: &str, expected_helpers: usize) {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
-        assert_eq!(layout_trial(Some("4+2"), false), None);
-        let (regular, helpers) = layout_trial(Some("4+2"), true).unwrap();
-        assert_eq!((regular, helpers), (4, 2));
-        for n in 0..=6 {
+        assert_eq!(layout_trial(Some(tag), false), None);
+        let (regular, helpers) = layout_trial(Some(tag), true).unwrap();
+        assert_eq!((regular, helpers), (4, expected_helpers));
+        assert_eq!(worker_pool(Some(31), 12, 0, Some(8), false), (8, 0));
+        for n in 0..=regular + helpers {
             let actual = spawn_workers(regular, helpers, |i, helper| {
                 assert_eq!(helper, i >= regular && n >= regular);
                 i < n
@@ -3315,10 +3323,13 @@ mod queue_tests {
                 (helper, guard_reader(helper, slot, regular), base)
             }));
             true
-        }), Some((4, 2)));
-        assert_eq!(roles.into_iter().map(|t| t.join().unwrap()).collect::<Vec<_>>(),
-            [(false, true, 0), (false, false, 0), (false, false, 0), (false, false, 0),
-             (true, true, -1), (true, false, -1)]);
+        }), Some((regular, helpers)));
+        let roles = roles.into_iter().map(|thread| thread.join().unwrap()).collect::<Vec<_>>();
+        let mut expected = vec![
+            (false, true, 0), (false, false, 0), (false, false, 0), (false, false, 0), (true, true, -1),
+        ];
+        expected.resize(regular + helpers, (true, false, -1));
+        assert_eq!(roles, expected);
 
         let mut lanes = test_lanes(STAGING);
         lanes.primary_workers = regular;
