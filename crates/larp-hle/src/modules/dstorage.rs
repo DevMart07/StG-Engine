@@ -6246,6 +6246,51 @@ mod queue_tests {
         s.close_lane(1);
     }
 
+    // One isolated empty-to-nonempty episode. Keep the producer and winning
+    // reader timelines separate so no new synchronization occurs on either path.
+    #[derive(Default)]
+    struct WakeTimes {
+        published: Option<Instant>,
+        unlocked: Option<Instant>,
+        notifying: Option<Instant>,
+        notified: Option<Instant>,
+        reacquired: Option<Instant>,
+        admitted: Option<Instant>,
+    }
+
+    impl WakeTimes {
+        #[inline]
+        fn stamp(slot: &mut Option<Instant>, enabled: bool) {
+            if enabled && slot.is_none() {
+                *slot = Some(Instant::now());
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "isolated clock and recording overhead"]
+    fn replay_wake_timestamp_cost() {
+        use std::hint::black_box;
+
+        const COUNT: u64 = 100_000;
+        for enabled in [false, true, true, false] {
+            let enabled = black_box(enabled);
+            let start = Instant::now();
+            let cycles = thread_cycles();
+            for _ in 0..COUNT {
+                let mut t = WakeTimes::default();
+                for slot in [&mut t.published, &mut t.unlocked, &mut t.notifying,
+                    &mut t.notified, &mut t.reacquired, &mut t.admitted] {
+                    WakeTimes::stamp(slot, enabled);
+                }
+                black_box(t);
+            }
+            let cycles = thread_cycles() - cycles;
+            println!("timestamps={enabled} ns_per_episode={} cycles_per_episode={}",
+                start.elapsed().as_nanos() / u128::from(COUNT), cycles / COUNT);
+        }
+    }
+
     #[test]
     fn replay_empty_reader_wake_and_reacquisition_delays() {
         use std::sync::mpsc;
@@ -6255,7 +6300,7 @@ mod queue_tests {
         const PAUSE: Duration = Duration::from_millis(80);
         // Keep both pauses injected and test-only. Live cv_empty combines
         // sleeping, becoming runnable, waiting to run and taking lanes.
-        for delay_broadcast in [true, false] {
+        for mode in ["ordinary", "before_notify", "after_notify", "other_wake"] {
             let mut lanes = test_lanes(STAGING);
             lanes.primary_workers = 4;
             lanes.burst_threshold = None;
@@ -6273,6 +6318,7 @@ mod queue_tests {
                     let ready = ready.clone();
                     let done = done.clone();
                     scope.spawn(move || {
+                        let mut times = WakeTimes::default();
                         let mut tracker = AdmissionWindow::default();
                         let mut lanes = s.lock();
                         assert!(tracker.start(true, &mut lanes, false, false, &s.work).is_none());
@@ -6286,9 +6332,13 @@ mod queue_tests {
                                 return;
                             }
                             assert!(!timeout.timed_out(), "reader did not wake");
+                            if lanes.reads_waiting() {
+                                WakeTimes::stamp(&mut times.reacquired, true);
+                            }
                             let Some(mut job) = tracker.start(true, &mut lanes, false, false, &s.work) else {
                                 continue;
                             };
+                            WakeTimes::stamp(&mut times.admitted, true);
                             assert!(in_flight(&lanes, address, 8));
                             drop(lanes);
 
@@ -6301,7 +6351,7 @@ mod queue_tests {
                             let mut lanes = s.lock();
                             lanes.finish(&job, Ok(()));
                             assert!(!in_flight(&lanes, address, 8));
-                            done.send((job.queue_age, tracker.sleep_empty.max, service.elapsed())).unwrap();
+                            done.send((job.queue_age, tracker.sleep_empty.max, service.elapsed(), times)).unwrap();
                             return;
                         }
                     });
@@ -6318,39 +6368,68 @@ mod queue_tests {
                 request.destination = address as *mut _;
                 lanes.lanes[&1].unsubmitted.lock().unwrap()
                     .push(Command::Read(QueuedRequest::new(request), Some(Destination::Title)));
+                let mut producer = WakeTimes::default();
                 let status = push_status(&mut lanes, 1);
+                WakeTimes::stamp(&mut producer.published, true);
                 assert!(lanes.reads_waiting());
                 assert_eq!(status_result(status.array, 0), E_PENDING);
                 assert!(in_flight(&lanes, address, 8));
 
-                if delay_broadcast {
-                    // Same ordering as Submit, with a pause between unlock
-                    // and broadcast. The front is visible without lanes held.
-                    drop(lanes);
-                    std::thread::sleep(PAUSE);
+                let mut result = None;
+                if mode == "after_notify" {
+                    // Retain the producer lock after signaling to force a delay.
+                    WakeTimes::stamp(&mut producer.notifying, true);
                     scheduler.work.notify_all();
+                    WakeTimes::stamp(&mut producer.notified, true);
+                    std::thread::sleep(PAUSE);
+                    drop(lanes);
+                    WakeTimes::stamp(&mut producer.unlocked, true);
                 } else {
-                    // The signal was issued, but nobody can reacquire lanes
-                    // until this independent pause has elapsed.
-                    scheduler.work.notify_all();
-                    std::thread::sleep(PAUSE);
                     drop(lanes);
+                    WakeTimes::stamp(&mut producer.unlocked, true);
+                    if mode == "before_notify" {
+                        std::thread::sleep(PAUSE);
+                    } else if mode == "other_wake" {
+                        // A different signal wins the race. Never force a
+                        // negative notify-to-admit interval into a duration.
+                        scheduler.work.notify_all();
+                        result = Some(completed.recv_timeout(LIMIT).unwrap());
+                    }
+                    WakeTimes::stamp(&mut producer.notifying, true);
+                    scheduler.work.notify_all();
+                    WakeTimes::stamp(&mut producer.notified, true);
                 }
-                let (queue, cv, service) = completed.recv_timeout(LIMIT).unwrap();
-                assert!(queue >= PAUSE && cv >= PAUSE);
+                let (queue, cv, service, worker) = result.unwrap_or_else(|| completed.recv_timeout(LIMIT).unwrap());
+                let published = producer.published.unwrap();
+                let notifying = producer.notifying.unwrap();
+                let reacquired = worker.reacquired.unwrap();
+                let admitted = worker.admitted.unwrap();
+                assert!(published <= reacquired && reacquired <= admitted);
+                assert!(published <= notifying && notifying <= producer.notified.unwrap());
+                if mode == "before_notify" {
+                    assert!(notifying - published >= PAUSE);
+                }
+                if mode == "after_notify" {
+                    assert!(reacquired - notifying >= PAUSE);
+                }
+                if mode == "other_wake" {
+                    assert!(admitted < notifying);
+                }
+                let after_notify = reacquired.checked_duration_since(notifying).map(|d| d.as_micros());
+                println!(
+                    "mode={mode} queued_us={} cv_empty_us={} service_us={} publish_to_notify_us={} \
+                     notify_to_lock_us={after_notify:?} lock_to_admit_us={}",
+                    queue.as_micros(), cv.as_micros(), service.as_micros(),
+                    (notifying - published).as_micros(), (admitted - reacquired).as_micros(),
+                );
                 assert_eq!(status_result(status.array, 0), S_OK);
                 assert_eq!(title, source);
                 scheduler.close_lane(1);
                 scheduler.work.notify_all();
-                println!(
-                    "delayed_broadcast={delay_broadcast} queued_us={} cv_empty_us={} service_us={}",
-                    queue.as_micros(), cv.as_micros(), service.as_micros(),
-                );
             });
             assert!(scheduler.lock().lanes.is_empty());
         }
     }
-
 
     #[test]
     fn a_sleeping_worker_wakes_for_an_explicit_submit_with_a_read() {
