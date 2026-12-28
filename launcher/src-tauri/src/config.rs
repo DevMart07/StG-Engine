@@ -1000,7 +1000,7 @@ fn migrate_core_for_build(paths: &mut Paths, beside: Option<&Path>, build: &str)
     // present the choice. Local dev builds have no comparable release stamp.
     let replacement = |path: &Path| {
         validate_path("larpExe", path).is_ok()
-            && (build == "dev" || crate::updater::installed_build_id(path).as_deref() == Some(build))
+            && (build == "dev" || crate::updater::local_build_id(path).as_deref() == Some(build))
     };
     if let Some(dir) = beside {
         let bundled = dir.join("stg-engine.exe");

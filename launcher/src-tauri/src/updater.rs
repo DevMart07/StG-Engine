@@ -26,6 +26,15 @@ pub const REPO: &str = "skuza-oss/vodka";
 
 /// Read the release stamp without executing the configured runtime.
 pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
+    read_build_id(path, false)
+}
+
+/// Local runtime diagnostics recognize StG trial stamps without changing release admission.
+pub(crate) fn local_build_id(path: &Path) -> Option<String> {
+    read_build_id(path, true)
+}
+
+fn read_build_id(path: &Path, local: bool) -> Option<String> {
     let file = File::open(path).ok()?;
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_RELEASE_MEMBER {
@@ -36,7 +45,11 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
     if bytes.len() as u64 != meta.len() {
         return None;
     }
-    let stamp = history::build_stamp(&bytes).ok()?;
+    let stamp = if local {
+        history::local_build_stamp(&bytes)
+    } else {
+        history::build_stamp(&bytes)
+    }.ok()?;
     Some(std::str::from_utf8(stamp).ok()?.trim_end_matches(';').to_owned())
 }
 

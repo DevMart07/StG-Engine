@@ -163,19 +163,31 @@ pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
 // The checksum authenticates the ZIP against the release metadata. Check the
 // actual payload as well to catch mislabelled or mixed release artifacts.
 pub(super) fn build_stamp(exe: &[u8]) -> Result<&[u8]> {
-    ensure!(exe.starts_with(b"MZ"), "Not a VODKA executable");
+    find_build_stamp(exe, false)
+}
+
+pub(super) fn local_build_stamp(exe: &[u8]) -> Result<&[u8]> {
+    find_build_stamp(exe, true)
+}
+
+fn find_build_stamp(exe: &[u8], local: bool) -> Result<&[u8]> {
+    const TRIAL: &[u8] = b"phase143-combined-";
+    ensure!(exe.starts_with(b"MZ"), "Not an executable");
     let mut stamp = None;
     for (offset, _) in exe.iter().enumerate().filter(|(_, b)| **b == b'V') {
-        let Some(id) = exe[offset..]
-            .strip_prefix(b"VODKA-BUILD-ID:")
-            .and_then(|tail| tail.get(..28))
-        else {
+        let Some(tail) = exe[offset..].strip_prefix(b"VODKA-BUILD-ID:") else {
             continue;
         };
-        if id[..12].iter().all(u8::is_ascii_hexdigit)
-            && id[12] == b'-'
-            && id[13..27].iter().all(u8::is_ascii_digit)
-            && id[27] == b';'
+        let prefix = if local && tail.starts_with(TRIAL) {
+            TRIAL.len()
+        } else if tail.get(..13).is_some_and(|id| id[12] == b'-' && id[..12].iter().all(u8::is_ascii_hexdigit)) {
+            13
+        } else {
+            continue;
+        };
+        if let Some(id) = tail.get(..prefix + 15)
+            && id[prefix..prefix + 14].iter().all(u8::is_ascii_digit)
+            && id[prefix + 14] == b';'
         {
             ensure!(
                 stamp.is_none_or(|prev| prev == id),
@@ -297,6 +309,17 @@ mod tests {
         let mut dup = fixture(mirror, tag);
         dup.assets.push(fixture(mirror, tag).assets.remove(0));
         assert!(info(mirror, dup, Some(tag)).is_err());
+    }
+
+    #[test]
+    fn local_trial_stamps_keep_release_admission_strict_and_reject_conflicts() {
+        let trial = b"MZ...VODKA-BUILD-ID:phase143-combined-20261228222620;";
+        assert_eq!(local_build_stamp(trial).unwrap(), b"phase143-combined-20261228222620;");
+        assert!(build_stamp(trial).is_err());
+        assert!(local_build_stamp(b"MZ...VODKA-BUILD-ID:phase143-combined-20261228222620x;").is_err());
+        assert!(local_build_stamp(b"MZ...VODKA-BUILD-ID:other-trial-20261228222620;").is_err());
+        assert!(local_build_stamp(&[trial.as_slice(), b"VODKA-BUILD-ID:123456789abc-20261212000000;"].concat()).is_err());
+        assert!(local_build_stamp(&[trial.as_slice(), b"VODKA-BUILD-ID:phase143-combined-20261228222621;"].concat()).is_err());
     }
 
     #[test]

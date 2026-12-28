@@ -148,12 +148,12 @@ pub(crate) fn core_mismatch(selected: &Path) -> Option<CoreMismatch> {
 }
 
 fn compare_cores(selected: &Path, sibling: &Path, launcher_build: &'static str) -> Option<CoreMismatch> {
-    use crate::updater::installed_build_id;
+    use crate::updater::local_build_id;
 
     // An unstamped custom runner isn't evidence of a different release.
     let resolved = selected.canonicalize().ok()?;
     let SelectedRuntime::Unpaired(Some(selected_build)) =
-        SelectedRuntime::of(installed_build_id(&resolved), launcher_build)
+        SelectedRuntime::of(local_build_id(&resolved), launcher_build)
     else {
         return None;
     };
@@ -162,7 +162,7 @@ fn compare_cores(selected: &Path, sibling: &Path, launcher_build: &'static str) 
     let bundled = sibling.canonicalize().ok().filter(|candidate| {
         candidate != &resolved
             && crate::config::validate_path("larpExe", sibling).is_ok()
-            && installed_build_id(candidate).as_deref() == Some(launcher_build)
+            && local_build_id(candidate).as_deref() == Some(launcher_build)
     }).map(|_| sibling.to_owned());
     Some(CoreMismatch { launcher_build, selected_build, selected: selected.to_owned(), bundled })
 }
@@ -227,8 +227,8 @@ impl SidecarRepair {
         match self {
             Self::Nothing | Self::Restored(_) => None,
             Self::OtherRuntime(runtime) => Some(format!(
-                ". Missing declarations were not restored because the selected vodka.exe is {} and this launcher is build {}. \
-                 Select vodka.exe and shader-replace from the same release as this launcher.",
+                ". Missing declarations were not restored because the selected StG Engine core is {} and this launcher is build {}. \
+                 Select the matching stg-engine.exe and shader-replace for this launcher.",
                 runtime.describe(),
                 env!("VODKA_BUILD_ID"),
             )),
@@ -353,14 +353,14 @@ fn shader_pack_issue(
             let (status, detail) = match runtime {
                 SelectedRuntime::Paired => return None,
                 SelectedRuntime::Unpaired(Some(_)) => (Status::Bad, format!(
-                    "{pack} The selected vodka.exe is {}. Mixing tile formats across releases causes horizontal \
-                     shadow striping and broken lighting. Select vodka.exe and shader-replace from the same release.",
+                    "{pack} The selected StG Engine core is {}. Mixing tile formats across releases causes horizontal \
+                     shadow striping and broken lighting. Reselect the matching stg-engine.exe and shader-replace from the same release or qualified trial.",
                     runtime.describe()
                 )),
                 SelectedRuntime::Unpaired(None) => (Status::Warn, format!(
-                    "{pack} The selected vodka.exe has no matching release stamp (custom/dev build). \
+                    "{pack} The selected StG Engine core has no recognized build stamp (custom/dev build). \
                      A core based on v0.8.1 or older causes horizontal shadow striping with this pack. \
-                     If shadows or lighting look wrong, restore the official vodka.exe from this release."
+                     For a trial, close StG and reselect the verified pair through its trial switcher. For daily play, restore the matching StG Engine release through rollback."
                 )),
             };
             return Some(Check::new("shaders", "Shader replacements", status, detail));
@@ -381,7 +381,7 @@ fn bundled_shader_issue(config: &Config, dir: &Path, launcher_build: &str) -> Op
         if crate::platform::WRAPPED || !exe.is_file() {
             return None;
         }
-        Some(SelectedRuntime::of(crate::updater::installed_build_id(exe), launcher_build))
+        Some(SelectedRuntime::of(crate::updater::local_build_id(exe), launcher_build))
     })
 }
 
@@ -390,7 +390,7 @@ fn bundled_shader_issue(config: &Config, dir: &Path, launcher_build: &str) -> Op
 /// and builds without a stamp.
 fn old_custom_shaders(config: &Config, root: &Path, launcher_build: &str) -> Option<Check> {
     let check = shaders::check_old_custom_folder(config, root)?;
-    let runtime = crate::updater::installed_build_id(&config.paths.larp_exe);
+    let runtime = crate::updater::local_build_id(&config.paths.larp_exe);
     (!matches!(SelectedRuntime::of(runtime, launcher_build), SelectedRuntime::Unpaired(Some(_)))).then_some(check)
 }
 
@@ -1267,10 +1267,27 @@ mod shared_tests {
             let issue = check(Some(runtime)).unwrap();
             assert_eq!(issue.status, Status::Warn);
             assert!(issue.fix.is_none());
-            for term in [launcher, "custom/dev", "v0.8.1 or older", "horizontal shadow striping", "official vodka.exe"] {
+            for term in [launcher, "custom/dev", "v0.8.1 or older", "horizontal shadow striping", "verified pair"] {
                 assert!(issue.detail.contains(term), "{}", issue.detail);
             }
         }
+    }
+
+    #[test]
+    #[ignore = "read-only check of the actual staged or installed game folder"]
+    fn installed_combined_trial_uses_verified_wide_tile_pack() {
+        let root = std::env::var_os("STG_SHADER_PAIR_TEST_ROOT").unwrap();
+        let root = Path::new(&root);
+        let config = Config::read_saved(root).unwrap().unwrap();
+        let build = "phase143-combined-20261228222620";
+        assert_eq!(config.paths.larp_exe, root.join("stg-engine.exe"));
+        let pack = root.join("shader-replace");
+        assert_eq!(config.paths.shader_replace, pack);
+        assert!(crate::updater::installed_build_id(&config.paths.larp_exe).is_none());
+        assert_eq!(crate::updater::local_build_id(&config.paths.larp_exe).as_deref(), Some(build));
+        assert_eq!(bundled_fingerprint(&pack).unwrap(), SHADER_PACK_SHA256);
+        assert!(shader_pack_warning(&config, root, build).is_none());
+        assert_eq!(bundled_shader_issue(&config, &pack, "123456789abc-20261212000000").unwrap().status, Status::Bad);
     }
 
     #[test]
