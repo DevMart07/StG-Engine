@@ -302,6 +302,8 @@ export default {
   "Highest FPS for 8 GB GPUs. Softer image.": "8 GB ekran kartlarında en yüksek FPS. Görüntü daha yumuşaktır.",
   "Smooth FPS with clean visuals.": "Akıcı oyun ve net görüntü.",
   "Best mix of sharpness and FPS.": "Netlik ve FPS arasında en iyi denge.",
+  "Max Quality": "En yüksek kalite",
+  "Full resolution and more distant detail. For high-end cards.": "Tam çözünürlük ve uzakta daha fazla ayrıntı. Üst düzey kartlar için.",
   "Full draw distance, crowds, and sharp upscaling.": "Tam çizim mesafesi, yoğun kalabalıklar ve net çözünürlük yükseltme.",
   "PS5 Pro": "PS5 Pro",
   "Auto caps at 60 FPS. Try 40 + 2x Frame Gen on older CPUs; 120 adds CPU load.": "Otomatik sınır 60 FPS’dir. Eski işlemcilerde 40 + 2x kare oluşturmayı deneyin. 120 işlemci yükünü artırır.",

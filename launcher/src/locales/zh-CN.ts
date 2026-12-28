@@ -303,6 +303,8 @@ export default {
   "Highest FPS for 8 GB GPUs. Softer image.": "让 8 GB 显卡获得最高 FPS，画面稍显柔和。",
   "Smooth FPS with clean visuals.": "画面流畅清晰。",
   "Best mix of sharpness and FPS.": "兼顾清晰度与 FPS，平衡效果最佳。",
+  "Max Quality": "最高画质",
+  "Full resolution and more distant detail. For high-end cards.": "完整分辨率，远处细节更多。适合高端显卡。",
   "Full draw distance, crowds, and sharp upscaling.": "拉满绘制距离和人群密度，超分辨率画面清晰。",
   "PS5 Pro": "PS5 Pro",
   "Auto caps at 60 FPS. Try 40 + 2x Frame Gen on older CPUs; 120 adds CPU load.": "自动模式上限为 60 FPS。旧款 CPU 可尝试 40 + 2 倍帧生成。120 会增加 CPU 负载。",

@@ -303,6 +303,8 @@ export default {
   "Highest FPS for 8 GB GPUs. Softer image.": "8 GB の GPU で FPS を最優先。鮮明さはやや下がります。",
   "Smooth FPS with clean visuals.": "滑らかな動きとクリアな映像。",
   "Best mix of sharpness and FPS.": "鮮明さと FPS のバランスが最適です。",
+  "Max Quality": "最高品質",
+  "Full resolution and more distant detail. For high-end cards.": "フル解像度で遠くまで細かく表示します。ハイエンド GPU 向けです。",
   "Full draw distance, crowds, and sharp upscaling.": "描画距離と群衆密度を最大にし、鮮明にアップスケールします。",
   "PS5 Pro": "PS5 Pro",
   "Auto caps at 60 FPS. Try 40 + 2x Frame Gen on older CPUs; 120 adds CPU load.": "「自動」は上限 60 FPS。旧型 CPU では 40 + 2 倍フレーム生成をお試しください。120 は CPU 負荷が増えます。",

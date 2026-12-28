@@ -22,7 +22,7 @@ const profiles = [
     hint: 'Full draw distance, crowds, and sharp upscaling.' },
   // Adapted from VODKA Continued 1.1.3 (GPL-3.0-or-later).
   { id: 'max-quality', label: 'Max Quality', mode: 'native', draw: '125%', density: '100%',
-    hint: 'Native resolution and 125% draw distance. Higher GPU and memory demand.' },
+    hint: 'Full resolution and more distant detail. For high-end cards.' },
 ]
 
 // Detail overrides adapted on 2026-12-17 from recompdev/tequila v0.3.0

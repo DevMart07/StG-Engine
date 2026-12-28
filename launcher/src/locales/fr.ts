@@ -304,6 +304,8 @@ export default {
   "Highest FPS for 8 GB GPUs. Softer image.": "FPS maximaux sur les cartes de 8 Go. Image moins nette.",
   "Smooth FPS with clean visuals.": "Jeu fluide et image nette.",
   "Best mix of sharpness and FPS.": "Meilleur compromis entre netteté et FPS.",
+  "Max Quality": "Qualité max.",
+  "Full resolution and more distant detail. For high-end cards.": "Pleine résolution et plus de détails au loin. Pour les cartes haut de gamme.",
   "Full draw distance, crowds, and sharp upscaling.": "Distance d’affichage et foule au maximum, mise à l’échelle nette.",
   "PS5 Pro": "PS5 Pro",
   "Auto caps at 60 FPS. Try 40 + 2x Frame Gen on older CPUs; 120 adds CPU load.": "Automatique limite à 60 FPS. Sur les anciens CPU, essayez 40 + génération d’images 2x. 120 sollicite davantage le CPU.",

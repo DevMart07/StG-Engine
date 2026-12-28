@@ -303,6 +303,8 @@ export default {
   "Highest FPS for 8 GB GPUs. Softer image.": "8GB GPU에서 FPS를 최대로 높입니다. 선명도는 다소 낮아집니다.",
   "Smooth FPS with clean visuals.": "부드러운 움직임과 깨끗한 화면을 제공합니다.",
   "Best mix of sharpness and FPS.": "선명도와 FPS의 균형이 가장 좋습니다.",
+  "Max Quality": "최고 품질",
+  "Full resolution and more distant detail. For high-end cards.": "전체 해상도와 더 자세한 원거리 표현. 고성능 그래픽 카드용입니다.",
   "Full draw distance, crowds, and sharp upscaling.": "표시 거리와 군중 밀도를 최대로 설정하고 선명하게 업스케일링합니다.",
   "PS5 Pro": "PS5 Pro",
   "Auto caps at 60 FPS. Try 40 + 2x Frame Gen on older CPUs; 120 adds CPU load.": "자동은 60 FPS로 제한합니다. 구형 CPU에서는 40 + 2배 프레임 생성을 권장합니다. 120은 CPU 부하가 커집니다.",
