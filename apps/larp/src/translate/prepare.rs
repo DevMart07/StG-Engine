@@ -1772,6 +1772,14 @@ mod tests {
         assert_eq!(indexed_scan(&paths, &output), (Default::default(), 0));
         assert_eq!(indexed_scan(&paths, &output), (Default::default(), 1));
 
+        // A bad sidecar must never authorize a skip, even with an unchanged file.
+        let sidecar = output.join("stg-shader-negative-v1.bin");
+        let mut invalid = std::fs::read(&sidecar)?;
+        invalid[32] ^= 1;
+        std::fs::write(&sidecar, invalid)?;
+        assert_eq!(indexed_scan(&paths, &output), (Default::default(), 0));
+        assert_eq!(indexed_scan(&paths, &output), (Default::default(), 1));
+
         let mut container = [0u8; 32];
         container[..4].copy_from_slice(b"DXBC");
         container[24] = 32;
@@ -1782,6 +1790,12 @@ mod tests {
         }
         assert_eq!(std::fs::metadata(&file)?.modified()?, original);
         let expected = [*blake3::hash(&container).as_bytes()].into_iter().collect();
+        assert_eq!(indexed_scan(&paths, &output), (expected, 0));
+        // A newly added file is still discovered when the older archive is unchanged.
+        let mut extra = container;
+        extra[4] = 1;
+        std::fs::write(paths[0].join("new.dll"), extra)?;
+        let expected = [container, extra].map(|bytes| *blake3::hash(&bytes).as_bytes()).into_iter().collect();
         assert_eq!(indexed_scan(&paths, &output), (expected, 0));
         Ok(())
     }
