@@ -148,7 +148,7 @@ impl Tracker {
 impl Store {
     // Only the capacity loop calls this. Remove the alternate directly so
     // the surviving entry retains its original age and map key.
-    pub(super) fn capacity_drop(&mut self, frame: u64) -> Option<u64> {
+    pub(super) fn capacity_drop(&mut self, frame: u64) -> Option<(u64, std::sync::Arc<super::Hosted>)> {
         if self.limit == 0 || self.retention.0.is_none() {
             return self.drop_oldest(frame);
         }
@@ -180,14 +180,14 @@ impl Store {
             ms: tracker.ms(),
         };
         self.kept.remove(&age);
-        let bytes = self.drop_named(frame, name)?;
+        let removed = self.drop_named(frame, name)?;
         if let Some(t) = self.retention.0.as_mut() {
             t.record(e);
             if let Some(at) = start {
                 t.counts.eviction_ns += at.elapsed().as_nanos() as u64
             }
         }
-        Some(bytes)
+        Some(removed)
     }
 }
 
@@ -284,7 +284,7 @@ mod tests {
             cold.since = 5;
             s.kept.remove(&3);
             s.kept.insert(5, n(2));
-            s.trim_to_limit(2);
+            s.trim_to_limit(2, &mut drop);
             assert_eq!(s.by_name.contains_key(&n(0)), policy);
             assert_eq!(s.kept_bytes, 64);
             assert_eq!(s.kept.len(), 1);
@@ -304,7 +304,7 @@ mod tests {
                 3 => s.retention = Mode(None),
                 _ => (),
             }
-            s.trim_to_limit(1);
+            s.trim_to_limit(1, &mut drop);
             assert!(!s.by_name.contains_key(&n(0)));
             assert_eq!(s.kept_bytes, s.limit);
             assert_eq!(s.by_name.len(), s.kept.len());

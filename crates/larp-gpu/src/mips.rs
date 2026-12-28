@@ -3161,7 +3161,7 @@ impl Store {
         self.kept.insert(self.tick, name);
         self.kept_bytes += bytes;
         add(KEPT_ENTERED, 1);
-        self.trim();
+        self.trim(drop);
     }
 
     /// Drops kept textures, least recently kept first, until the host
@@ -3171,11 +3171,11 @@ impl Store {
     /// is kept. The limit holds until the frame or the shared card sample
     /// changes. It is enforced at every keep because a frame can release
     /// tens of textures.
-    fn trim(&mut self) {
+    fn trim(&mut self, retire: impl FnMut(Arc<Hosted>)) {
         if self.kept.is_empty() {
             return;
         }
-        self.trim_at(crate::frame::current(), crate::cardmem::sample_id(), crate::cardmem::sampled_figures);
+        self.trim_at(crate::frame::current(), crate::cardmem::sample_id(), retire, crate::cardmem::sampled_figures);
     }
 
     /// [`Store::trim`] at `frame`, with `sample` the shared look's id now.
@@ -3185,10 +3185,11 @@ impl Store {
         &mut self,
         frame: u64,
         sample: u64,
+        mut retire: impl FnMut(Arc<Hosted>),
         read: impl FnOnce() -> (u64, Option<crate::cardmem::Figures>),
     ) {
         if self.looked == Some((frame, sample)) {
-            self.trim_to_limit(frame);
+            self.trim_to_limit(frame, &mut retire);
             return;
         }
         let (sample, figures) = read();
@@ -3198,12 +3199,12 @@ impl Store {
         let Some((limit, asked)) = kept_budget(figures, kept_cap()) else {
             premise(KEPT_NO_BUDGET, || "the system reports no budget for the card's memory: nothing is kept".into());
             self.limit = 0;
-            self.trim_to_limit(frame);
+            self.trim_to_limit(frame, &mut retire);
             return;
         };
         self.under_pressure = asked > 0;
         self.limit = limit;
-        self.trim_to_limit(frame);
+        self.trim_to_limit(frame, &mut retire);
         let going: u64 = self.going.iter().map(|g| g.2).sum();
         if going >= asked || self.kept.is_empty() {
             return;
@@ -3219,16 +3220,16 @@ impl Store {
         };
         let mut short = kept_deficit(asked, going, holes);
         while short > 0 {
-            let Some(bytes) = self.drop_oldest(frame) else { break };
+            let Some((bytes, hosted)) = self.drop_oldest(frame) else { break };
+            retire(hosted);
             short = short.saturating_sub(bytes);
         }
     }
 
-    fn trim_to_limit(&mut self, frame: u64) {
+    fn trim_to_limit(&mut self, frame: u64, retire: &mut impl FnMut(Arc<Hosted>)) {
         while self.limit == 0 || self.kept_bytes > self.limit {
-            if self.capacity_drop(frame).is_none() {
-                break;
-            }
+            let Some((_, hosted)) = self.capacity_drop(frame) else { break };
+            retire(hosted);
         }
     }
 
@@ -3254,7 +3255,7 @@ impl Store {
         dropped
     }
 
-    fn drop_oldest(&mut self, frame: u64) -> Option<u64> {
+    fn drop_oldest(&mut self, frame: u64) -> Option<(u64, Arc<Hosted>)> {
         let (_, name) = self.kept.pop_first()?;
         self.drop_named(frame, name)
     }
@@ -3262,7 +3263,7 @@ impl Store {
     /// Kept texture `name`, out of [`Store::kept`] already, leaves the store
     /// (counted): its bytes.
     /// (LarpCity PR #5691: heap compaction.)
-    fn drop_named(&mut self, frame: u64, name: Name) -> Option<u64> {
+    fn drop_named(&mut self, frame: u64, name: Name) -> Option<(u64, Arc<Hosted>)> {
         let s = self.by_name.remove(&name)?;
         self.kept_bytes = self.kept_bytes.saturating_sub(s.bytes);
         self.note_drop(crate::host::started(), frame, s.bytes);
@@ -3270,7 +3271,7 @@ impl Store {
         add(DROPPED_BYTES, s.bytes);
         crate::cardmem::add(crate::cardmem::KEPT_DROPPED, 1);
         crate::cardmem::add(crate::cardmem::KEPT_DROPPED_BYTES, s.bytes);
-        Some(s.bytes)
+        Some((s.bytes, s.hosted))
     }
 }
 
@@ -3350,7 +3351,7 @@ fn try_trim(mips: &RwLock<Option<Mips>>, last: &AtomicU64, frame: u64) -> bool {
     if last.load(Relaxed) == frame {
         return false;
     }
-    let mut guard = match mips.try_write() {
+    let guard = match mips.try_write() {
         Ok(guard) => guard,
         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
         Err(std::sync::TryLockError::WouldBlock) => return false,
@@ -3358,13 +3359,23 @@ fn try_trim(mips: &RwLock<Option<Mips>>, last: &AtomicU64, frame: u64) -> bool {
     if last.swap(frame, Relaxed) == frame {
         return false;
     }
+    trim_locked(mips, guard);
+    true
+}
+
+// Adapted from VODKA Continued 1.1.3, after @Ibn_batutta #39 (GPL-3.0-or-later).
+// A final Hosted reference can enter driver retirement. Finish accounting
+// under the handles lock, then retire before compaction, outside that lock.
+fn trim_locked(mips: &RwLock<Option<Mips>>, mut guard: std::sync::RwLockWriteGuard<'_, Option<Mips>>) {
+    let mut removed = Vec::new();
     if let Some(m) = guard.as_mut() {
-        m.store.trim();
+        m.store.trim(|hosted| removed.push(hosted));
         if std::ptr::eq(mips, &MIPS) {
             sync_kept_bytes(m);
         }
     }
-    true
+    drop(guard);
+    drop(removed);
 }
 
 // ---------------------------------------------------------------------------
@@ -5655,14 +5666,27 @@ mod kept_limit_tests {
         let bytes = 1 << 20;
         keep(&mut store, 1, bytes);
         store.limit = 2 * bytes;
-        store.trim_at(10, 1, || (1, Some(Figures { budget: 0, system: 0, used: 4 << 30 })));
+        store.trim_at(10, 1, drop, || (1, Some(Figures { budget: 0, system: 0, used: 4 << 30 })));
         assert_eq!(store.limit, 0);
         assert!(store.kept.is_empty() && store.by_name.is_empty());
         keep(&mut store, 2, bytes);
-        store.trim_at(10, 1, || panic!("must reuse this sample's zero limit"));
+        store.trim_at(10, 1, drop, || panic!("must reuse this sample's zero limit"));
         assert!(store.kept.is_empty() && store.by_name.is_empty());
         assert_eq!(store.kept_bytes, 0);
         assert_eq!(store.going.iter().map(|g| g.2).sum::<u64>(), 2 * bytes);
+    }
+
+    #[test]
+    fn maintenance_detaches_hosted_references_before_retirement() {
+        let mut store = super::Store::default();
+        keep(&mut store, 1, 128);
+        keep(&mut store, 2, 256);
+        let mut retired = Vec::new();
+        store.trim_at(10, 1, |hosted| retired.push(hosted), || (1, None));
+        assert_eq!(store.kept_bytes, 0);
+        assert!(store.kept.is_empty() && store.by_name.is_empty());
+        assert_eq!(retired.len(), 2);
+        assert_eq!(store.going.iter().map(|g| g.2).sum::<u64>(), 384);
     }
 
     #[test]
@@ -5672,20 +5696,20 @@ mod kept_limit_tests {
         let limit = |budget| kept_limit(card(budget).base_target(), kept_cap());
 
         // Reading the card can itself refresh the sample.
-        store.trim_at(10, 1, || (2, Some(card(16 << 30))));
+        store.trim_at(10, 1, drop, || (2, Some(card(16 << 30))));
         assert_eq!(store.looked, Some((10, 2)));
         assert_eq!(store.limit, limit(16 << 30));
-        store.trim_at(10, 2, || panic!("the same sample should reuse the limit"));
-        store.trim_at(10, 3, || (3, Some(card(3 << 30))));
+        store.trim_at(10, 2, drop, || panic!("the same sample should reuse the limit"));
+        store.trim_at(10, 3, drop, || (3, Some(card(3 << 30))));
         assert_eq!(store.looked, Some((10, 3)));
         assert_eq!(store.limit, limit(3 << 30));
         // A zero budget and a recovery, still in the same frame.
-        store.trim_at(10, 4, || (4, Some(card(0))));
+        store.trim_at(10, 4, drop, || (4, Some(card(0))));
         assert_eq!(store.limit, 0);
-        store.trim_at(10, 5, || (5, Some(card(16 << 30))));
+        store.trim_at(10, 5, drop, || (5, Some(card(16 << 30))));
         assert_eq!(store.limit, limit(16 << 30));
         // A new frame looks again even with the sample unchanged.
-        store.trim_at(11, 5, || (6, Some(card(3 << 30))));
+        store.trim_at(11, 5, drop, || (6, Some(card(3 << 30))));
         assert_eq!(store.looked, Some((11, 6)));
         assert_eq!(store.limit, limit(3 << 30));
     }
@@ -5698,9 +5722,9 @@ mod kept_limit_tests {
             keep(&mut store, 1, bytes);
             store.looked = Some((10, 1));
             store.limit = 2 * bytes;
-            store.trim_at(10, 1, || panic!("sample unchanged"));
+            store.trim_at(10, 1, drop, || panic!("sample unchanged"));
             assert_eq!(store.kept_bytes, bytes);
-            store.trim_at(10, 2, || (2, lost));
+            store.trim_at(10, 2, drop, || (2, lost));
             assert_eq!(store.limit, 0);
             assert!(store.kept.is_empty() && store.by_name.is_empty());
             assert_eq!(store.kept_bytes, 0);
