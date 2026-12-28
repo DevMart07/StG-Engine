@@ -640,6 +640,17 @@ fn scan_with_interval(
     paths: &[PathBuf],
     cache: Option<&Path>,
     report_interval: Duration,
+    submit: impl FnMut(Vec<u8>, blake3::Hash, &mut dyn FnMut()) -> Result<()>,
+    report: impl FnMut(usize, usize),
+) -> Result<(usize, Duration)> {
+    scan_inputs(paths, cache, report_interval, None, submit, report)
+}
+
+fn scan_inputs(
+    paths: &[PathBuf],
+    cache: Option<&Path>,
+    report_interval: Duration,
+    mut index: Option<&mut super::negative_scan::NegativeIndex>,
     mut submit: impl FnMut(Vec<u8>, blake3::Hash, &mut dyn FnMut()) -> Result<()>,
     mut report: impl FnMut(usize, usize),
 ) -> Result<(usize, Duration)> {
@@ -656,8 +667,17 @@ fn scan_with_interval(
         };
         // Keep skipping unreadable files. A stopped worker queue, however,
         // must interrupt this file and propagate its original error.
+        let stamped = index.as_ref().and_then(|_| super::negative_scan::stamped_file(entry.path()));
+        if let Some((_, stamp)) = &stamped
+            && index.as_mut().is_some_and(|index| index.skip(*stamp))
+        {
+            tick(seen.len());
+            continue;
+        }
         let mut submitted = Ok(());
-        let read = super::discovery::visit(entry.path(), |bytes| {
+        let mut found = false;
+        let emit = |bytes: std::borrow::Cow<'_, [u8]>| {
+            found = true;
             let before = Instant::now();
             let hash = blake3::hash(&bytes);
             let fresh = seen.insert(hash);
@@ -672,7 +692,16 @@ fn scan_with_interval(
             }
             tick(unique);
             true
-        });
+        };
+        let read = if let Some((file, stamp)) = stamped {
+            let result = super::discovery::visit_file(file, emit);
+            if result.is_ok() && !found && let Some(index) = &mut index {
+                index.record(stamp);
+            }
+            result
+        } else {
+            super::discovery::visit(entry.path(), emit)
+        };
         submitted?;
         check_read(entry.path(), read)?;
         tick(seen.len());
@@ -890,9 +919,13 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
             }
         })?;
         let mut reporter = ScanReporter::new(print_status);
-        let counts = scan(
+        let mut index = (cfg!(windows) && std::env::var("STG_SHADER_SCAN_INDEX").as_deref() == Ok("1"))
+            .then(|| super::negative_scan::NegativeIndex::open(&cache_dir));
+        let counts = scan_inputs(
             &paths,
             Some(&cfg.cache_dir),
+            SCAN_REPORT_INTERVAL,
+            index.as_mut(),
             |bytes, hash, on_wait| {
                 let before = Instant::now();
                 queue.push(bytes, hash, || byte_budget(slots().0), on_wait)?;
@@ -901,6 +934,12 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
             },
             |files, unique| reporter.report(files, unique, lock(&stats).done),
         )?;
+        if let Some(index) = index {
+            println!("containers   {} unchanged shaderless files skipped", index.skipped);
+            if let Err(error) = index.save() {
+                tracing::warn!(%error, "could not save StG shader scan index");
+            }
+        }
         let mut s = lock(&stats);
         s.total = Some(counts.0);
         s.report(print_status);
@@ -1700,6 +1739,87 @@ mod tests {
         }
         Ok(())
     }
+
+    #[cfg(windows)]
+    fn indexed_scan(paths: &[PathBuf], output: &Path) -> (std::collections::BTreeSet<[u8; 32]>, usize) {
+        let mut index = super::super::negative_scan::NegativeIndex::open(output);
+        let mut found = std::collections::BTreeSet::new();
+        scan_inputs(paths, Some(output), SCAN_REPORT_INTERVAL, Some(&mut index), |_, hash, _| {
+            found.insert(*hash.as_bytes());
+            Ok(())
+        }, |_, _| {}).unwrap();
+        index.save().unwrap();
+        (found, index.skipped)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn negative_scan_index_rescans_rewritten_archive_even_with_original_mtime() -> std::io::Result<()> {
+        use std::fs::{File, FileTimes, OpenOptions};
+        use std::io::Write;
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("stg-negative-scan-{}-{nonce}", std::process::id()));
+        let input = root.join("input");
+        let output = root.join("output");
+        std::fs::create_dir_all(&input)?;
+        std::fs::create_dir_all(&output)?;
+        let file = input.join("archive.rpf");
+        File::create_new(&file)?.set_len(4 << 20)?;
+        let original = std::fs::metadata(&file)?.modified()?;
+        let paths = [input];
+        assert_eq!(indexed_scan(&paths, &output), (Default::default(), 0));
+        assert_eq!(indexed_scan(&paths, &output), (Default::default(), 1));
+
+        let mut container = [0u8; 32];
+        container[..4].copy_from_slice(b"DXBC");
+        container[24] = 32;
+        {
+            let mut handle = OpenOptions::new().write(true).open(&file)?;
+            handle.write_all(&container)?;
+            handle.set_times(FileTimes::new().set_modified(original))?;
+        }
+        assert_eq!(std::fs::metadata(&file)?.modified()?, original);
+        let expected = [*blake3::hash(&container).as_bytes()].into_iter().collect();
+        assert_eq!(indexed_scan(&paths, &output), (expected, 0));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "read-only parity check on an explicitly named local game folder"]
+    fn negative_scan_index_game_parity() {
+        let root = PathBuf::from(std::env::var_os("STG_SHADER_SCAN_TEST_GAME").unwrap());
+        let output = PathBuf::from(std::env::var_os("STG_SHADER_SCAN_TEST_OUTPUT").unwrap());
+        assert!(!output.canonicalize().unwrap().starts_with(root.canonicalize().unwrap()));
+        assert!(!output.join("stg-shader-negative-v1.bin").exists());
+        let paths = [root.clone()];
+        let start = Instant::now();
+        let (full, cold_skips) = indexed_scan(&paths, &output);
+        let cold = start.elapsed();
+        let start = Instant::now();
+        let (repeat, warm_skips) = indexed_scan(&paths, &output);
+        let warm = start.elapsed();
+        assert_eq!(full, repeat);
+        assert!(full.len() > 25_000);
+        assert_eq!(cold_skips, 0);
+        assert!(warm_skips > 0);
+
+        let mut subset = vec![root.join("game_scarlett_master.exe"), root.join("shaders.rpf")];
+        subset.extend(std::fs::read_dir(&root).unwrap().filter_map(|entry| {
+            let file = entry.ok()?.path();
+            file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll")).then_some(file)
+        }));
+        let start = Instant::now();
+        let mut subset_hashes = std::collections::BTreeSet::new();
+        scan(&subset, Some(&output), |_, hash, _| {
+            subset_hashes.insert(*hash.as_bytes());
+            Ok(())
+        }, |_, _| {}).unwrap();
+        let narrow = start.elapsed();
+        println!("scan parity: {} hashes; exhaustive {cold:?}, indexed {warm:?} ({warm_skips} skips), upstream subset {narrow:?} ({} hashes); equal subset: {}",
+            full.len(), subset_hashes.len(), full == subset_hashes);
+    }
+
 
     #[test]
     fn scan_submits_each_distinct_container_once() -> std::io::Result<()> {

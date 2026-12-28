@@ -1001,6 +1001,7 @@ fn save_fingerprint_set<'a>(
 }
 
 mod discovery;
+mod negative_scan;
 mod journal;
 pub(crate) mod digests;
 mod prepare;

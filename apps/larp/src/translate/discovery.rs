@@ -58,8 +58,11 @@ fn visit_slice(data: &[u8], packed: bool, emit: &mut impl FnMut(Cow<'_, [u8]>) -
 }
 
 /// Stop reading candidates as soon as the downstream queue declines a record.
-pub(super) fn visit(path: &Path, mut emit: impl FnMut(Cow<'_, [u8]>) -> bool) -> io::Result<()> {
-    let mut file = File::open(path)?;
+pub(super) fn visit(path: &Path, emit: impl FnMut(Cow<'_, [u8]>) -> bool) -> io::Result<()> {
+    visit_file(File::open(path)?, emit)
+}
+
+pub(super) fn visit_file(mut file: File, mut emit: impl FnMut(Cow<'_, [u8]>) -> bool) -> io::Result<()> {
     let len = file.metadata()?.len();
     if len > MAX_FILE {
         return Ok(());
