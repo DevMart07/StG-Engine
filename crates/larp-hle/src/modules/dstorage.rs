@@ -1849,7 +1849,11 @@ impl Lanes {
         waiting
     }
 
-    fn submit_inner(&mut self, id: u64, mut phase: impl FnMut(usize)) -> bool {
+    fn submit_inner(&mut self, id: u64, phase: impl FnMut(usize)) -> bool {
+        self.submit_with_cutoff::<GROUP_SIZE>(id, phase)
+    }
+
+    fn submit_with_cutoff<const MIN: usize>(&mut self, id: u64, mut phase: impl FnMut(usize)) -> bool {
         let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
             return self.reads_waiting();
         };
@@ -1881,7 +1885,7 @@ impl Lanes {
         // already cover exactly the new destinations. Only statuses need to
         // be removed from the logical counts, since they occupy no read slot.
         // Keep the original path for a backlog or an unindexed batch.
-        let reuse = lane.reads.is_empty() && batch.commands.len() >= GROUP_SIZE
+        let reuse = lane.reads.is_empty() && batch.commands.len() >= MIN
             && batch.destinations.len == batch.commands.len();
         if reuse {
             std::mem::swap(&mut lane.destinations, &mut batch.destinations);
@@ -3073,6 +3077,10 @@ pub(crate) fn module() -> HleModule {
 #[cfg(test)]
 mod queue_tests {
     use super::*;
+
+    mod submit_replay {
+        include!("dstorage/submit_replay.rs");
+    }
 
     pub(super) mod handoff {
         include!("dstorage/handoff.rs");
