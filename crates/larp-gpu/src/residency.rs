@@ -109,6 +109,23 @@ pub(crate) fn heap_priority(device: &ID3D12Device, heap: &ID3D12Heap, active: bo
     priority(device, heap, name, heap_class(active), first);
 }
 
+// Adapted from VODKA Continued 1.1.3, after Baphomet's Darner PR #1180
+// (GPL-3.0-or-later). Retain the normal priority unless explicitly opted in.
+// Apply to the backing heap, never to the placed resource.
+pub(crate) fn fed_heap(device: &ID3D12Device, heap: &ID3D12Heap) {
+    static FIRST: std::sync::Once = std::sync::Once::new();
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    if *ENABLED.get_or_init(|| {
+        priority_enabled() && fed_heap_requested(std::env::var("LARP_RESIDENCY_TITLE_HEAP").ok().as_deref())
+    }) {
+        priority(device, heap, "TitleHeap", Some(D3D12_RESIDENCY_PRIORITY_HIGH), &FIRST);
+    }
+}
+
+fn fed_heap_requested(request: Option<&str>) -> bool {
+    request == Some("1")
+}
+
 fn prioritize_committed(budget: Option<u64>, sharing: impl FnOnce() -> bool) -> bool {
     budget.is_some_and(|b| b != 0) && !sharing()
 }
@@ -357,6 +374,14 @@ pub(crate) fn timing_counts() -> [u64; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fed_heap_priority_requires_explicit_opt_in() {
+        for value in [None, Some("0"), Some("off"), Some("true"), Some("2")] {
+            assert!(!fed_heap_requested(value));
+        }
+        assert!(fed_heap_requested(Some("1")));
+    }
 
     #[test]
     fn nvidia_wine_keeps_high_priority_on_the_shared_heap_only() {
