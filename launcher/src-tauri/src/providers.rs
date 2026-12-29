@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 use tauri::{Manager, ipc::Channel};
-mod managed;
+mod achievements;
 pub(crate) mod vise;
 const K: &str = "ACDevkit/Kerosene";
 const V: &str = "letilav0/VISE";
@@ -327,21 +327,27 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
     // The official VISE bundle owns this layout. A standalone Kerosene
     // transaction would conflict with the already-installed root ViceHook.
     if mods::check_dir(&root.join("plugins")).unwrap_or(false)
-        && mods::matches_pin(&root.join("ViceHook.dll"),
-            "56ADBC3049CD710E0D89271B681FF76AC324AB35DB83F56A9BA964A218690F17")
+        && ["56ADBC3049CD710E0D89271B681FF76AC324AB35DB83F56A9BA964A218690F17",
+            "269EAD21C13AC73069191A5B5827A78FFABC15B787DAB1CEC468DAF1E809DC54"]
+            .iter().any(|pin| mods::matches_pin(&root.join("ViceHook.dll"), pin))
         && mods::metadata(&root.join("mods/ViceHook.dll")).is_ok_and(|entry| entry.is_none())
         && mods::metadata(&root.join("mods/Kerosene.asi")).is_ok_and(|entry| entry.is_none())
     {
-        const BUNDLED: &str = "B494E73BE65BECAD41958E3625811750ADDAA68816007E312DCA3C85BFA19B99";
+        const BUNDLED: [(&str, &str); 2] = [
+            ("B494E73BE65BECAD41958E3625811750ADDAA68816007E312DCA3C85BFA19B99", "0.14.5-alpha"),
+            ("6DAA7D6BBDC27DEFFC791898D262D6F075C9F659A11D296479FCC9CB03754D95", "0.15.0-alpha"),
+        ];
         let active = root.join("plugins/Kerosene.asi");
         let parked = root.join("plugins/Kerosene.asi.disabled");
         let state = match (mods::metadata(&active), mods::metadata(&parked)) {
-            (Ok(Some(_)), Ok(None)) if mods::matches_pin(&active, BUNDLED) => Some("Enabled"),
-            (Ok(None), Ok(Some(_))) if mods::matches_pin(&parked, BUNDLED) => Some("Disabled"),
+            (Ok(Some(_)), Ok(None)) => Some((&active, "Enabled")),
+            (Ok(None), Ok(Some(_))) => Some((&parked, "Disabled")),
             _ => None,
         };
-        if let Some(state) = state {
-            r.installed = "0.14.5-alpha".into();
+        if let Some((file, state)) = state
+            && let Some((_, version)) = BUNDLED.iter().find(|(hash, _)| mods::matches_pin(file, hash))
+        {
+            r.installed = (*version).into();
             r.manual = true;
             r.status = format!("{state} · provided by VISE. Standalone Kerosene updates require a different hook layout.");
             return r;
@@ -396,7 +402,11 @@ fn advise_vise(
 #[tauri::command]
 pub(crate) async fn provider_check(online: bool) -> Reply<Vec<Row>> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::reply(root().map(|root| vec![row(&root, K, online), row(&root, V, online)]))
+        crate::reply(root().map(|root| vec![
+            row(&root, K, online),
+            row(&root, V, online),
+            achievements::inventory(&root, online),
+        ]))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -455,6 +465,9 @@ fn apply(
     CANCEL.store(false, Ordering::Release);
     let root = root()?;
     let state = app.state::<Launcher>();
+    if id == "achievements" {
+        return achievements::apply(&root, &state, &action, &version, &progress);
+    }
     if id == "vise" {
         ensure!(matches!(action.as_str(), "update" | "auto_update" | "repair" | "install"), "Unsupported VISE action");
         let repair = action == "repair";
