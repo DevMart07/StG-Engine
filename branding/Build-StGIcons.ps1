@@ -20,9 +20,7 @@ try {
   $bitmap.Save($buf,[Drawing.Imaging.ImageFormat]::Png)
   $data=$buf.ToArray()
   if($size -eq 256){[io.file]::WriteAllBytes("$dest\icon.png",$data)}
-  if($size -eq 128){
-    [io.file]::WriteAllBytes("$PSScriptRoot\..\launcher\public\stg-small.png",$data)
-  }
+
   $bitmap.Dispose();$buf.Dispose()
   $writer.Write([byte]($size%256));$writer.Write([byte]($size%256));$writer.Write([uint16]0)
   $writer.Write([uint16]1);$writer.Write([uint16]32)
@@ -30,4 +28,22 @@ try {
   $pos=$stream.Position;$stream.Position=$offset;$writer.Write($data);$offset+=$data.Length;$stream.Position=$pos
  }
  [io.file]::WriteAllBytes("$dest\icon.ico",$stream.ToArray())
+ # Tight crops make the same lettering legible in the launcher and on the installer header.
+ $art=[Drawing.Rectangle]::new(0,200,1254,854)
+ $mark=[Drawing.Bitmap]::new(171,116)
+ $g=[Drawing.Graphics]::FromImage($mark)
+ try {
+   $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+   $g.DrawImage($img,[Drawing.Rectangle]::new(0,0,$mark.Width,$mark.Height),$art,[Drawing.GraphicsUnit]::Pixel)
+   $mark.Save("$PSScriptRoot\..\launcher\public\stg-small.png",[Drawing.Imaging.ImageFormat]::Png)
+ } finally {$g.Dispose();$mark.Dispose()}
+
+ $header=[Drawing.Bitmap]::new(150,57,[Drawing.Imaging.PixelFormat]::Format24bppRgb)
+ $g=[Drawing.Graphics]::FromImage($header)
+ try {
+   $g.Clear([Drawing.Color]::FromArgb(245,248,255))
+   $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+   $g.DrawImage($img,[Drawing.Rectangle]::new(71,3,75,51),$art,[Drawing.GraphicsUnit]::Pixel)
+   $header.Save("$PSScriptRoot\StG-Setup-Header.bmp",[Drawing.Imaging.ImageFormat]::Bmp)
+ } finally {$g.Dispose();$header.Dispose()}
 } finally {$img.Dispose();$writer.Dispose();$stream.Dispose()}

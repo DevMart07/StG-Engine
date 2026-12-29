@@ -17,7 +17,7 @@
   color: var(--fg);
 }
 .app-frame .workspace-brand .brand-mark {
-  width: 51px;
+  width: 57px;
   height: 38px;
   object-fit: contain;
   transform: none;
@@ -350,12 +350,13 @@
 .app-frame .looks button.look.custom { align-items: center; }
 .app-frame .looks button.look span { font: 700 14px/1.2 var(--font-sans); transform: none; }
 .app-frame .looks button.look canvas {
-  inset: 14px 0 auto;
-  width: 100%;
-  height: 52px;
-  object-fit: contain;
+  inset: 4px 4px auto;
+  width: calc(100% - 8px);
+  height: 65px;
+  border-radius: 8px;
+  object-fit: cover;
   transform: none;
-  opacity: .8;
+  opacity: 1;
 }
 .app-frame .looks .recommended-badge {
   position: absolute;

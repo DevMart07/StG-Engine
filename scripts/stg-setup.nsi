@@ -26,6 +26,9 @@ SetCompressor /SOLID lzma
 !define MUI_ICON "..\launcher\src-tauri\icons\icon.ico"
 !define MUI_UNICON "${MUI_ICON}"
 !define MUI_ABORTWARNING
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "..\branding\StG-Setup-Header.bmp"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Choose a writable StG folder beside your existing game folder. Setup adds the launcher and runtime. Game files, saves and personal mods are separate. Register the existing game in Game Library after installation."
 !insertmacro MUI_PAGE_DIRECTORY
