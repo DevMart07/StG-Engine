@@ -8,6 +8,7 @@ import {
   fovSlider,
   hdrSliderFields,
   percentageKeys,
+  percentageChoices,
   percentageSlider,
   friendlyDescriptions,
   icons,
@@ -454,7 +455,8 @@ function formatSliderReadout(
 ): { text: string; isDefault: boolean; index: number; min: number; max: number; pct: number } {
   if (percentageKeys.has(key)) {
     const def = state.definitions.get(key)
-    return percentageSlider(def?.choices ?? [], val, def?.defaultDetail ?? '100%')
+    const choices = percentageChoices(key, def?.choices ?? [], val)
+    return percentageSlider(choices, val, def?.defaultDetail ?? '100%')
   }
   if (key === 'first_person_fov') {
     return fovSlider(state.definitions.get(key)?.choices ?? [], val, t('Default'))

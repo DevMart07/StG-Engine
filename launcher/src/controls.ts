@@ -1216,6 +1216,13 @@ export const percentageKeys = new Set([
   'draw_scale', 'crowd_density', 'traffic_density', 'panel_scale', 'left_stick_sensitivity', 'right_stick_sensitivity', 'color_filter',
 ])
 
+// The engine still accepts older percentages. Only the current one gets a
+// temporary position between the two adjacent 10-point steps.
+export function percentageChoices(key: string, choices: string[], current: string) {
+  if (key !== 'crowd_density' && key !== 'traffic_density') return choices
+  return choices.filter(choice => choice === current || choice.endsWith('0%'))
+}
+
 export function percentageSlider(choices: string[], value: string, fallback = '100%') {
   const isDefault = value === 'default'
   const index = Math.max(0, choices.indexOf(isDefault ? fallback : value))

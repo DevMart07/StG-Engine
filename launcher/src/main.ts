@@ -1,7 +1,7 @@
 import { editRunner, resolvePendingImport, runRunnerAction } from './runner-actions'
 import type { DiagnosticLogLine, DiagnosticStatus } from './api/diagnostics'
 import { listenForProcessStatus } from './api/launcherShell'
-import { fovSetting, hdrSliderFields, percentageKeys, titleSwitchOff } from './controls'
+import { fovSetting, hdrSliderFields, percentageChoices, percentageKeys, titleSwitchOff } from './controls'
 import { refreshDisplays } from './displays'
 import { dropdownTarget, installDropdowns } from './dropdown'
 import { setNotice } from './feedback'
@@ -60,7 +60,7 @@ import { changePath, pickPath, refreshReady, resolveCoreMismatch } from './paths
 import { applyConsoleProfile, applyPreset, smartFrameGeneration } from './graphics-presets'
 import { clearTrimUndo } from './vram-fit'
 import { refreshSettings, saveConfig, saveTitleSetting } from './persistence'
-import { el, formatTimestamp, shaderFolderIssue } from './render'
+import { el, formatTimestamp, settingValue, shaderFolderIssue } from './render'
 import { beginPreparation, finishPreparation } from './preparation'
 import { applyUiScale, writeUiScale } from './scale'
 import {
@@ -358,7 +358,8 @@ function wireEvents(): void {
         saveTitleSetting(key, fovSetting(state.definitions.get(key)?.choices ?? [], idx), undefined, 180)
         syncSliderInPlace(key)
       } else if (percentageKeys.has(key)) {
-        const choice = state.definitions.get(key)?.choices[idx]
+        const choices = percentageChoices(key, state.definitions.get(key)?.choices ?? [], settingValue(key))
+        const choice = choices[idx]
         if (choice) saveTitleSetting(key, choice, undefined, 180)
         syncSliderInPlace(key)
       } else if (key === 'gamma') {

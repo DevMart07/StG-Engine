@@ -38,6 +38,7 @@ function syncSliderInPlace(key: string): void {
   // filters, restoring the range by its stable ID through replaceContent.
   slider.onchange = refreshSettingsViewPreservingFocus
   const sl = formatSliderReadout(key, current)
+  slider.max = String(sl.max)
   slider.value = String(sl.index)
   slider.setAttribute('aria-valuetext', sl.text)
   slider.style.setProperty('--fill', `${sl.pct}%`)

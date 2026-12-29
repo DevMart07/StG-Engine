@@ -3841,6 +3841,14 @@ pub fn population(blake3_hex: &str, base: usize) {
     }
     larp_hle::population::mark_hooked(crowd_ok, traffic_ok);
     larp_hle::population::set_hook_targets(&HOOK_CROWD_CAP, &HOOK_CROWD, &HOOK_TRAFFIC);
+    if crowd_ok && traffic_ok {
+        tracing::info!(
+            "population hooks active: crowd={:.2} cap={:.2} traffic={:.2}",
+            larp_hle::population::crowd(),
+            larp_hle::population::crowd_cap(),
+            larp_hle::population::traffic()
+        );
+    }
 }
 
 #[cfg(test)]

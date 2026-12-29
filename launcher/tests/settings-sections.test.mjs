@@ -9,7 +9,7 @@ import * as controls from '../src/controls.ts'
 import { launcherScript, statements } from './launcher-source.mjs'
 import {
   allRemapFields, autoPadLayoutControl, controllerGroups, dualsenseFields, edgeFields, flyingNote, friendlyDescriptions,
-  launchFields, padActionOf, padActions, padKey, pathFields, percentageKeys, percentageSlider, remapFieldsOf,
+  launchFields, padActionOf, padActions, padKey, pathFields, percentageChoices, percentageKeys, percentageSlider, remapFieldsOf,
   segmentedTitleControls, sprintModeOptions, swimmingNote, titleSwitchOff,
   gasRampChoices, nearestGasRamp,
 } from '../src/controls.ts'
@@ -963,4 +963,25 @@ test('only zero keyboard gas rise displays Off', () => {
   for (const ms of [1, 100, 150, 300, 400]) assert.equal(nearestGasRamp(ms), '300')
   assert.equal(nearestGasRamp(401), '500')
   assert.equal(nearestGasRamp(5000), '1500')
+})
+
+test('density sliders retain legacy values until the first adjustment', () => {
+  const grid = Array.from({ length: 16 }, (_, i) => i * 10 + '%')
+  const legacy = [25, 65, 75, 85, 125]
+  const choices = [...grid, ...legacy.map(v => v + '%')].sort((a, b) => parseInt(a) - parseInt(b))
+  for (const key of ['crowd_density', 'traffic_density']) {
+    for (const value of grid) {
+      assert.deepEqual(percentageChoices(key, choices, value), grid)
+    }
+    for (const v of legacy) {
+      const current = v + '%'
+      const steps = percentageChoices(key, choices, current)
+      const slider = percentageSlider(steps, current)
+      assert.equal(slider.text, current)
+      assert.equal(steps[slider.index - 1], v - 5 + '%')
+      assert.equal(steps[slider.index + 1], v + 5 + '%')
+    }
+    assert.equal(percentageSlider(percentageChoices(key, choices, 'default'), 'default').text, '100%')
+  }
+  assert.equal(percentageChoices('draw_scale', choices, '70%'), choices)
 })

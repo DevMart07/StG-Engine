@@ -62,6 +62,25 @@ fn menu_with_options() -> State {
 }
 
 #[test]
+fn density_steps_keep_only_the_selected_legacy_value() {
+    let mut s = menu_with_options();
+    for key in ["crowd_density", "traffic_density"] {
+        let i = s.opts.iter().position(|o| o.def.key == key).unwrap();
+        let def = s.opts[i].def;
+        for value in ["25%", "65%", "75%", "85%", "125%", "60%", "100%"] {
+            s.opts[i].wanted = def.choice_index(value);
+            let steps = change::Steps::option(&s, &s.opts[i]);
+            let at = steps.at.unwrap();
+            assert_eq!(def.choices[steps.order[at]].text, value);
+            let n = value.trim_end_matches('%').parse::<u32>().unwrap();
+            let delta = if n % 10 == 0 { 10 } else { 5 };
+            assert_eq!(def.choices[steps.order[at - 1]].text, format!("{}%", n - delta));
+            assert_eq!(def.choices[steps.order[at + 1]].text, format!("{}%", n + delta));
+        }
+    }
+}
+
+#[test]
 fn close_returns_gameplay_at_the_deadline_and_tracks_only_the_original_press() {
     for (action, keys) in [(TOGGLE, &[0x79][..]), (BACK, &[0x1b][..]), (PAD_BACK, &[][..])] {
         let mut s = open_menu();

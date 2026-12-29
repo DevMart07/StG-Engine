@@ -1972,6 +1972,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn density_settings_reach_the_population_multipliers() {
+        let file = file::File::parse("[picture]\ncrowd_density = 60%\ntraffic_density = 60%\n");
+        let opts = options(std::path::Path::new("settings.ini"), &file);
+        for key in ["crowd_density", "traffic_density"] {
+            let opt = opts.iter().find(|o| o.def.key == key).unwrap();
+            assert_eq!(opt.written(), Some(0.6));
+            ours(opt.def, opt.written());
+            for invalid in ["55%", "160%", "-10%", "NaN"] {
+                assert!(parse(opt.def, invalid).is_none());
+            }
+        }
+        assert_eq!(crate::population::crowd(), 0.6);
+        assert_eq!(crate::population::crowd_cap(), 0.6);
+        assert_eq!(crate::population::traffic(), 0.6);
+        crate::population::set_crowd(None);
+        crate::population::set_traffic(None);
+    }
+
+    #[test]
     fn taa_off_survives_boot_and_live_upscaler_switches() {
         let file = file::File::parse("taa = 0\n");
         let mut opts = options(Path::new("settings.ini"), &file);

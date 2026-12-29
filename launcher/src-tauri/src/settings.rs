@@ -608,6 +608,23 @@ mod tests {
     }
 
     #[test]
+    fn density_choices_round_trip_legacy_and_decile_values() {
+        for key in ["traffic_density", "crowd_density"] {
+            let def = definitions().into_iter().find(|d| d.key == key).unwrap();
+            for percent in (0..=150).step_by(10).chain([25, 65, 75, 85, 125]) {
+                let value = format!("{percent}%");
+                assert!(def.choices.contains(&value.as_str()));
+                let changes = Values::from([(key.into(), value)]);
+                assert_eq!(parse(&rewrite("", &changes).unwrap()), changes);
+            }
+            for invalid in ["-10%", "55%", "160%", "NaN", "60"] {
+                assert!(rewrite("", &Values::from([(key.into(), invalid.into())])).is_err());
+            }
+            assert_eq!(parse(&format!("[picture]\n{key} = 0.60"))[key], "60%");
+        }
+    }
+
+    #[test]
     fn frame_warp_and_neural_scale_round_trip_in_picture_settings() {
         let warp = "frame_warp";
         let scale = "neural_rendering_scale";

@@ -106,6 +106,14 @@ impl Steps {
     pub fn option(s: &State, opt: &Opt) -> Self {
         let def = opt.def;
         let mut order = catalog::order(def);
+        // Keep a saved legacy value visible, but only offer 10% steps when editing.
+        if matches!(def.target, Target::CrowdDensity | Target::TrafficDensity) {
+            let current = effective(s, opt);
+            order.retain(|&i| {
+                let value = def.choices[i].value;
+                Some(value) == current || (value * 10.0).fract() == 0.0
+            });
+        }
         order.retain(|&i| !hidden(def, i)
             && (!shortcut_conflict(def, Some(def.choices[i].value))
                 || effective(s, opt) == Some(def.choices[i].value)));
