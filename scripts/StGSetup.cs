@@ -316,7 +316,13 @@ static class StGSetup {
                         Dev14Vise.TryGetValue(name, out previous) && current == previous;
                     bool reviewedRecorderUpgrade = installed == "StG Engine 0.1.0-dev.14.2"
                         && previousRecorder.TryGetValue(name, out previous) && current == previous;
-                    if (groups.ContainsKey(name) && !remove && current != files[name] && !reviewedMigration && !reviewedRecorderUpgrade)
+                    // The dev.14.2 setup receipt has the same VISE foundation without Luau.
+                    // Package members are verified individually before replacing them.
+                    bool reviewedViseReceipt = upgrade && installed == "StG Engine 0.1.0-dev.14.2"
+                        && name == ".stg-vise-managed.json"
+                        && current == "F1CB1A928738E27CA13962D192AD4B39C9FC64B39E0695C1CD61990889955BF6";
+                    if (groups.ContainsKey(name) && !remove && current != files[name] &&
+                        !reviewedMigration && !reviewedRecorderUpgrade && !reviewedViseReceipt)
                         throw new IOException("A different optional component already owns " + name + ". Keep it with Custom setup, or use the launcher component manager to reconcile it.");
                     if (remove && current != files[name]) continue;
                 }

@@ -429,3 +429,9 @@
 .app-frame .stg-project-credits { margin: 0; }
 .app-frame .stg-project-credits > div { display: grid; grid-template-columns: minmax(110px, 185px) 1fr; gap: 12px; padding: 5px 0; }
 .app-frame .stg-project-credits dd { margin: 0; }
+/* Gradient-filled controls stay dark in the Light theme. */
+:root[data-theme=light] :is(#row-console .seg-btn[aria-checked=true],
+  .looks button.look[aria-checked=true], .stg-workers button[aria-pressed=true],
+  .btn.primary):enabled {
+  color: #fff;
+}

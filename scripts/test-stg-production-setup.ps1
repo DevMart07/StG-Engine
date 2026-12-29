@@ -65,6 +65,17 @@ if ($PreviousRecommended) {
     $sentinelPath=Join-Path $previousFull 'vise.ini'
     [IO.File]::WriteAllText($sentinelPath,"[vise]"+[Environment]::NewLine+"log_level = info")
     $sentinelPin=(Get-FileHash -LiteralPath $sentinelPath).Hash
+    $receipt=Join-Path $previousFull '.stg-vise-managed.json'
+    $originalReceipt=[IO.File]::ReadAllBytes($receipt)
+    [IO.File]::AppendAllText($receipt,[Environment]::NewLine)
+    $alteredReceipt=(Get-FileHash -LiteralPath $receipt).Hash
+    $priorLauncher=(Get-FileHash -LiteralPath (Join-Path $previousFull 'stg-launcher.exe')).Hash
+    Run-Setup $app $previousFull -Fails
+    if ((Get-FileHash -LiteralPath $receipt).Hash -ne $alteredReceipt -or
+        (Get-FileHash -LiteralPath (Join-Path $previousFull 'stg-launcher.exe')).Hash -ne $priorLauncher) {
+        throw 'Rejected upgrade did not retain the old launcher and receipt'
+    }
+    [IO.File]::WriteAllBytes($receipt,$originalReceipt)
     Run-Setup $app $previousFull
     Verify-Payload $previousFull
     if ((Get-FileHash -LiteralPath $sentinelPath).Hash -ne $sentinelPin){throw 'Recommended upgrade changed VISE settings'}
