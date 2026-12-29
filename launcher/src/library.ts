@@ -11,7 +11,7 @@ function render() {
   const folder = state.config.paths.gameDir
   const label = state.process?.active ? 'Running' : !folder ? 'Game not registered'
     : state.pathStates.gameDir.state === 'error' ? 'Installation problem'
-      : state.ready ? 'Ready to play' : 'Existing game located'
+      : 'Existing game located'
   return '<section class="library-page"><article class="library-game hub-card">' +
     '<div class="library-image" style="background-image:url(' + scene + ')"></div>' +
     '<div class="library-info"><h2>Registered installation</h2><strong id="library-status" role="status">' + label + '</strong>' +

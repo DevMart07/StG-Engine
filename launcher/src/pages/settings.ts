@@ -145,6 +145,8 @@ function renderSettings(): string {
       <div popover id="settings-profile-bar">${renderProfileControls()}</div>
     </div>
     <div class="settings-scroll" id="settings-scroll">
+    <header class="workspace-heading hub-heading settings-intro"><h1>Settings</h1>
+      <p>Choose a profile, then tune the game for this PC.</p></header>
     <div id="breadcrumb"></div>
     <div id="topbar-meta" class="settings-note"></div>
     <div id="graphics-top" hidden></div>

@@ -1,5 +1,5 @@
 const city = new URL('../../artwork/boulevard.png', import.meta.url).href
-const mark = new URL('../../../../branding/StG-Engine-14.4.png', import.meta.url).href
+const mark = new URL('../../../../branding/StG Logo NOBG.png', import.meta.url).href
 
 const tiers = {
   'max-fps': { width: 40, levels: 4, saturation: 43, vignette: false, logo: false },
@@ -48,8 +48,8 @@ function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HT
     draw.shadowBlur = 12
     // Crop only the transparent padding outside the original letter artwork.
     const logoHeight = height - 23
-    const logoWidth = logoHeight * 1254 / 854
-    draw.drawImage(logo, 0, 200, 1254, 854,
+    const logoWidth = logoHeight * 1144 / 750
+    draw.drawImage(logo, 55, 255, 1144, 750,
       (width - logoWidth) / 2, (height - logoHeight) / 2, logoWidth, logoHeight)
   } else {
     draw.font = '900 76px Arial, sans-serif'

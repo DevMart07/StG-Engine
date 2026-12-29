@@ -551,14 +551,14 @@ function renderPane(): void {
 
   const { page } = pages[state.tab]
   const intro: Partial<Record<Tab, string>> = {
-    Settings: 'Choose a profile, then tune the game for this PC.',
+
     Saves: 'Manage your saves and backups.',
     Mods: 'Manage installed mods and available updates.',
     Tools: 'Record gameplay or open files and logs.',
     System: 'Check this PC, required runtimes and diagnostics.',
   }
   const description = intro[state.tab]
-  const html = (state.tab === 'Play' || state.tab === 'Logs' ? ''
+  const html = (['Play', 'Logs', 'Settings'].includes(state.tab) ? ''
     : `<header class="workspace-heading hub-heading"><h1>${tx(pages[state.tab].label)}</h1>${description ? `<p>${description}</p>` : ''}</header>`) + page.render()
   if (page.restoreFocus) replaceContent(pane, html)
   else pane.innerHTML = html
