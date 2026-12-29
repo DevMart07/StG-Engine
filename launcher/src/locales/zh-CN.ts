@@ -1,5 +1,8 @@
 // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
 export default {
+  "Game Library": "游戏库",
+  "Achievements": "成就",
+  "Credits": "制作人员",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "午夜蓝、紫罗兰和霓虹粉",
   "Tools": "工具",

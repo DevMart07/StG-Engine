@@ -793,11 +793,21 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
 #[cfg(windows)]
 pub(crate) const REC: &str = "Vise_Performance_Diagnostics.asi";
 #[cfg(windows)]
+pub(crate) fn legacy_rolling_root(root: &Path) -> Option<&Path> {
+    let releases = root.parent()?;
+    (root.file_name().is_some_and(|s| s == "StG-Engine-0.1.0-dev.3")
+        && releases.ends_with("releases")
+        && !root.join(".stg-owner").exists()).then(|| releases.parent()).flatten()
+}
+
+#[cfg(windows)]
 pub(crate) fn diag_root(root: &Path) -> PathBuf {
-    if root.file_name().is_some_and(|s| s=="StG-Engine-0.1.0-dev.3")
-        && root.parent().is_some_and(|p| p.ends_with("releases"))
-        && !root.join(".stg-owner").exists() {
-        return root.parent().unwrap().parent().unwrap().join("diagnostics-dev3")
+    // Migrations create the marker only after staging the recorder. Presence
+    // selects the packaged path; readiness still requires all embedded pins.
+    if let Some(rolling) = legacy_rolling_root(root)
+        && !root.join(".stg-recorder-portable").exists()
+    {
+        return rolling.join("diagnostics-dev3");
     }
     root.join("diagnostics")
 }

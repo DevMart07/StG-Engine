@@ -1,6 +1,9 @@
 // Traditional Chinese launcher translations.
 // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
 export default {
+  "Game Library": "遊戲庫",
+  "Achievements": "成就",
+  "Credits": "製作人員",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "午夜藍、紫羅蘭和霓虹粉",
   "Tools": "工具",

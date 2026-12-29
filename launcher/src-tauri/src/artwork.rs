@@ -9,8 +9,8 @@ use std::{
 
 fn folder(base: &Path) -> PathBuf {
     #[cfg(windows)]
-    if mods::diag_root(base) != base.join("diagnostics") {
-        return base.ancestors().nth(2).unwrap().join("Artwork").join("Banners");
+    if let Some(rolling) = mods::legacy_rolling_root(base) {
+        return rolling.join("Artwork").join("Banners");
     }
     base.join("Artwork").join("Banners")
 }

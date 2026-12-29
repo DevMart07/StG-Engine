@@ -1,4 +1,7 @@
 export default {
+  "Game Library": "مكتبة الألعاب",
+  "Achievements": "الإنجازات",
+  "Credits": "الشكر والتقدير",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "أزرق ليلي وبنفسجي ووردي نيون",
   "Tools": "الأدوات",

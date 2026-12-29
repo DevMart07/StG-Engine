@@ -1,4 +1,7 @@
 export default {
+  "Game Library": "Spielebibliothek",
+  "Achievements": "Erfolge",
+  "Credits": "Mitwirkende",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "Mitternachtsblau, Violett und Neonpink",
   "Tools": "Werkzeuge",

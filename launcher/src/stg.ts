@@ -1,4 +1,5 @@
 import './artwork'
+import { homeAchievements } from './achievements'
 import { bannerVersion } from './release'
 import { invoke } from '@tauri-apps/api/core'
 import { icons } from './controls'
@@ -20,11 +21,11 @@ function workers() {
   const names: Record<string, string> = { auto: 'By console', A: 'Steady', B: 'Adaptive', C: 'Inherited' }
   const descriptions: Record<string, string> = {
     A: 'Four regular loading workers with no burst helpers.',
-    B: 'On this PC, two regular workers and up to two helpers when reads back up.',
-    C: 'Keeps inherited LARP variables, including overrides set in Windows.',
+    B: 'The engine chooses workers for this PC and adds helpers when reads back up.',
+    C: 'Uses settings supplied by Windows or a test launcher. The 4+2 Direct trial uses this mode.',
   }
   const effective = worker()
-  return `<div class="stg-workers" role="group" aria-label="DirectStorage workers">
+  return `<div class="stg-workers" role="group" aria-label="Game loading profile">
     ${workerProfiles.map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}"><b>${p === 'auto' ? 'Auto' : p}</b><span>${names[p]}</span></button>`).join('')}
   </div><small>${session.profile === 'auto' ? (effective === 'A' ? 'Auto selects A for Series X.' : 'Auto selects B for adaptive loading on this console.') : 'Profile ' + effective + '.'} ${descriptions[effective]}</small>`
 }
@@ -39,16 +40,15 @@ export function home() {
       <div class="stg-version">${bannerVersion}</div>
       <div class="stg-hardware" id="stg-hardware"></div>
     </div>
+    <div class="home-overview">
+      ${homeAchievements()}
     <div class="stg-panels" aria-label="Game setup">
       <section><h2>${icons.setup}Console</h2><div id="stg-console"></div><small id="stg-display"></small></section>
       <section class="loading-panel"><h2>${icons.settings}Game loading</h2><div id="stg-worker">${workers()}</div></section>
-      <section><h2>${icons.console}Rendering</h2><div id="stg-render"></div>
+      <section><h2>${icons.console}Rendering</h2><div id="stg-render"></div><small id="stg-active-profile"></small>
         <button class="stg-link" data-jump-settings="graphics">Graphics settings ${icons.chevron}</button>
-        <button class="stg-link" data-stg-tool="Achievements">Achievements ${icons.chevron}</button></section>
-      <dialog class="achievement-view" aria-label="Achievements">
-        <header><h2>Achievements</h2><button class="btn" type="button" data-stg-tool="CloseAchievements">Close</button></header>
-        <div role="status" id="achievement-progress"></div>
-      </dialog>
+      </section>
+    </div>
     </div>
   </section>`
 }
@@ -66,6 +66,7 @@ export function refreshHome([, mode, size]: string[]) {
   sync('stg-hardware', esc([compactGpuName(hw?.gpu), hw?.vramBytes && formatBytes(hw.vramBytes) + ' dedicated VRAM', hw?.logicalCores && hw.logicalCores + ' threads'].filter(Boolean).join('  ·  ')))
   sync('stg-console', renderConsoleProfileControl())
   sync('stg-worker', workers())
+  sync('stg-active-profile', 'Profile · ' + esc(state.config.activeProfile))
   sync('stg-display', esc(size))
   sync('stg-render', state.settingsLoaded ? esc(mode) + '<br>Frame generation · ' + esc(settingValue('frame_generation')) : 'Reading graphics settings…')
 }
@@ -167,48 +168,9 @@ export function syncSession() {
   const label = el('stg-feedback')
   if (label && label.textContent !== feedback) label.textContent = feedback
 }
-interface AchievementProgress {
-  source: string
-  entries: { name: string; description: string; percent: number; points: number | null }[]
-  total: number | null
-  unlocked: number
-  earned: number | null
-  available: number | null
-}
-
-async function showAchievements() {
-  const panel = document.querySelector<HTMLDialogElement>('.achievement-view')
-  const content = el('achievement-progress')
-  if (!panel || !content) return
-  panel.showModal()
-  content.textContent = 'Reading achievement progress…'
-  try {
-    const data = await invoke<AchievementProgress | null>('stg_achievements', { config: state.config })
-    if (!data) {
-      content.textContent = 'No compatible achievement progress was found. Your existing mod can still track achievements in the game.'
-      return
-    }
-    const progress = data.total
-      ? `<strong>${data.unlocked} of ${data.total} unlocked · ${Math.round(100 * data.unlocked / data.total)}%</strong>
-        <progress value="${data.unlocked}" max="${data.total}" aria-label="Achievements unlocked"></progress>`
-      : `<strong>${data.unlocked} unlocked in the available records</strong><p>A matching catalog is unavailable. Total completion and points are unknown.</p>`
-    const points = data.available === null ? '' : `<p>${data.earned} of ${data.available} points</p>`
-    content.innerHTML = `<small>${esc(data.source)}</small>${progress}${points}
-      <ul>${data.entries.map(item => `<li><div><strong>${esc(item.name)}</strong><p>${esc(item.description)}</p></div>
-        <span>${item.percent === 100 ? 'Unlocked' : item.percent ? item.percent + '%' : 'Locked'}${item.points === null ? '' : ' · ' + item.points + ' pts'}</span></li>`).join('')}</ul>`
-  } catch (error) {
-    content.textContent = String(error)
-  }
-}
-
 export async function sessionClick(button: HTMLButtonElement, redraw: () => void) {
   const { worker: choice, stgSwitch: key, stgRoute: action } = button.dataset
   const tool = button.dataset.stgTool
-  if (tool === 'Achievements') return showAchievements()
-  if (tool === 'CloseAchievements') {
-    button.closest('dialog')?.close()
-    return
-  }
   if (tool && !pending) {
     pending = true
     syncSession()

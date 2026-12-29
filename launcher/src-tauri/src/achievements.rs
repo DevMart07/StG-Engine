@@ -19,7 +19,7 @@ struct Entry {
 #[derive(Serialize)]
 struct Achievement {
     id: u32,
-    name: String,
+    name: Option<String>,
     description: String,
     points: Option<u32>,
     percent: u8,
@@ -60,7 +60,11 @@ fn parse_text(text: &str) -> Result<BTreeMap<u32, u8>> {
 fn summarize(source: &'static str, mut progress: BTreeMap<u32, u8>, catalog: Option<&str>) -> Result<Progress> {
     ensure!(progress.iter().all(|(&id, &p)| id > 0 && p <= 100), "Invalid achievement progress");
     let mut entries = BTreeMap::new();
-    if let Some(text) = catalog {
+    // TSV metadata is optional and user-supplied. Legacy unlabelled catalogs
+    // are not enough to assert that the IDs belong to this title and build.
+    if let Some(text) = catalog.filter(|text| text.trim_start_matches('\u{feff}').lines().next()
+        .is_some_and(|header| header == "# title=7952987A build=1.0.2.1"))
+    {
         for line in text.trim_start_matches('\u{feff}').lines() {
             if line.trim().is_empty() || line.starts_with('#') || line.starts_with("id\t") { continue; }
             let mut fields = line.split('\t');
@@ -69,12 +73,12 @@ fn summarize(source: &'static str, mut progress: BTreeMap<u32, u8>, catalog: Opt
             let description = fields.next().context("Missing description")?.trim().to_owned();
             let points = fields.next().filter(|s| !s.is_empty()).map(str::parse::<u32>).transpose()?;
             ensure!(id > 0 && !name.is_empty() && !entries.contains_key(&id), "Invalid achievement catalog");
-            entries.insert(id, Achievement { id, name, description, points, percent: progress.remove(&id).unwrap_or(0) });
+            entries.insert(id, Achievement { id, name: Some(name), description, points, percent: progress.remove(&id).unwrap_or(0) });
         }
     }
     let total = (!entries.is_empty() && progress.is_empty()).then_some(entries.len());
     for (id, percent) in progress {
-        entries.insert(id, Achievement { id, name: format!("Achievement {id}"), description: String::new(), points: None, percent });
+        entries.insert(id, Achievement { id, name: None, description: String::new(), points: None, percent });
     }
     let entries: Vec<_> = entries.into_values().collect();
     let unlocked = entries.iter().filter(|a| a.percent == 100).count();
@@ -115,11 +119,16 @@ mod tests {
     #[test]
     fn totals_require_a_matching_catalog() -> Result<()> {
         let data = "# id percent unlocked_unix\n1 100 123\n2 30 0";
-        let catalog = "id\tname\tdescription\tpoints\n1\tA\tFirst\t10\n2\tB\tNext\t20";
+        let catalog = "# title=7952987A build=1.0.2.1\nid\tname\tdescription\tpoints\n1\tA\tFirst\t10\n2\tB\tNext\t20";
         let summary = summarize("fixture", parse_text(data)?, Some(catalog))?;
         assert_eq!((summary.total, summary.unlocked, summary.earned, summary.available), (Some(2), 1, Some(10), Some(30)));
         let partial = summarize("fixture", parse_text(data)?, None)?;
         assert_eq!((partial.total, partial.earned), (None, None));
+        assert!(partial.entries.iter().all(|entry| entry.name.is_none()));
+        let wrong_title = catalog.replace("7952987A", "2053159A");
+        assert_eq!(summarize("fixture", parse_text(data)?, Some(&wrong_title))?.total, None);
+        let empty = summarize("fixture", BTreeMap::new(), None)?;
+        assert_eq!((empty.unlocked, empty.total), (0, None));
         assert!(parse_text("1 101").is_err());
         assert!(parse_text("1 40\n1 50").is_err());
         assert_eq!(summarize("fixture", parse_text("3 100")?, Some(catalog))?.total, None);

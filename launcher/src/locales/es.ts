@@ -1,4 +1,7 @@
 export default {
+  "Game Library": "Biblioteca de juegos",
+  "Achievements": "Logros",
+  "Credits": "Créditos",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "Azul noche, violeta y rosa neón",
   "Tools": "Herramientas",

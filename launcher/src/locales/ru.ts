@@ -1,5 +1,8 @@
 // English keys are also the fallback strings used by the launcher.
 export default {
+  "Game Library": "Библиотека игр",
+  "Achievements": "Достижения",
+  "Credits": "Авторы",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "Тёмно-синий, фиолетовый и неоново-розовый",
   "Tools": "Инструменты",

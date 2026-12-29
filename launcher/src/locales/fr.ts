@@ -1,6 +1,9 @@
 // Traduction française du lanceur VODKA.
 // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
 export default {
+  "Game Library": "Bibliothèque de jeux",
+  "Achievements": "Succès",
+  "Credits": "Crédits",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "Bleu nuit, violet et rose néon",
   "Tools": "Outils",

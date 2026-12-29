@@ -1,6 +1,9 @@
 // Full Korean (ko) launcher translations for VODKA.
 // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
 export default {
+  "Game Library": "게임 라이브러리",
+  "Achievements": "업적",
+  "Credits": "크레딧",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "미드나이트 블루, 보라색, 네온 핑크",
   "Tools": "도구",

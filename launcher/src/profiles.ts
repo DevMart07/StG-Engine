@@ -181,7 +181,7 @@ function renderProfileControls(): string {
   return `<fieldset class="profile-controls" id="profile-controls" aria-label="${tx('Settings profile')}">
         <p class="profile-note">
           <label for="settings-profile">${tx('Settings profile')}</label><br>
-          ${tx('Changes save automatically to the selected profile.')}
+          ${state.config.activeProfile === 'Default' ? 'Default uses the launcher and game defaults. Editing it creates a custom profile.' : tx('Changes save automatically to the selected profile.')}
         </p>
         <form class="profile-editor" id="new-profile" hidden>
           <input class="input" id="profile-name" maxlength="40" required autocomplete="off" dir="auto"
@@ -189,6 +189,7 @@ function renderProfileControls(): string {
           <button type="submit" class="btn sm icon-only primary" aria-label="${tx('Save profile')}" title="${tx('Save profile')}">${icons.check}</button>
         </form>
         ${renderProfileSelect('settings-profile')}
+        <button type="button" class="btn sm" data-action="profile-create">New profile</button>
         <button type="button" class="btn sm icon-only" data-action="profile-import"
           aria-label="${tx('Import profile')}" title="${tx('Import profile')}">${icons.download}</button>
         <button type="button" class="btn sm icon-only" data-action="profile-export"
@@ -222,6 +223,9 @@ async function runProfileAction(name: string): Promise<void> {
         if (path && selected === state.config.activeProfile) await editProfile({ kind: 'export', path })
         break
       }
+      case 'profile-create':
+        showProfileEditor('create')
+        break
       case 'profile-rename':
         showProfileEditor('rename')
         break

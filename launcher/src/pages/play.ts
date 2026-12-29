@@ -1,3 +1,4 @@
+import { mountAchievements } from '../achievements'
 import { home, refreshHome, logo } from '../stg'
 import { backendText } from '../backend-text'
 import { defaultUpscalerMode, icons, outputSize } from '../controls'
@@ -238,6 +239,7 @@ export function launchNotices(): string {
 
 const playPage: Page = {
   render: () => state.firstRunPending ? renderFirstRunSetup() : home(), restoreFocus: true,
+  mounted: mountAchievements,
   update: () => state.firstRunPending ? updateFirstRunActions() : refreshHome(graphicsParts()),
 }
 

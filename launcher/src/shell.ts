@@ -1,4 +1,7 @@
 import { initializeMotion, reducedMotion } from './motion'
+import { libraryPage } from './library'
+import { renderCredits } from './credits'
+import { achievementPage } from './achievements'
 import { stgVersion } from './release'
 import { session, tools, syncSession } from './stg'
 import { parents } from './pages/settings/sections'
@@ -74,7 +77,10 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 const pages: Record<Tab, { label: string; icon: string; page: Page }> = {
-  Play: { label: 'Play', icon: icons.play, page: playPage },
+  Play: { label: 'Home', icon: icons.play, page: playPage },
+  Library: { label: 'Game Library', icon: icons.folder, page: libraryPage },
+  Achievements: { label: 'Achievements', icon: icons.check, page: achievementPage },
+  Credits: { label: 'Credits', icon: icons.info, page: { render: renderCredits } },
   Settings: { label: 'Settings', icon: icons.settings, page: settingsPage },
   Saves: { label: 'Saves', icon: icons.folder, page: savesPage },
   Mods: { label: 'Mods', icon: icons.mods, page: modsPage },
@@ -147,6 +153,9 @@ function getTopbarSubtitle(): string {
   switch (state.tab) {
     case 'Play':
       return playHeading()[1]
+    case 'Library':
+    case 'Credits':
+    case 'Achievements':
     case 'Tools':
     case 'System':
       return ''
@@ -193,7 +202,7 @@ function updateSystemBadge(): void {
   const checks = state.setupChecks.filter(check => check.status === 'bad' || check.status === 'warn').length
   const runtimes = state.runtimesChecked ? selectedRuntimes().pending.length : 0
   badge.hidden = checks + runtimes === 0
-  badge.textContent = String(checks + runtimes)
+  badge.textContent = checks + runtimes > 99 ? '99+' : String(checks + runtimes)
   if (badge.hidden) {
     tab.title = t('System')
     tab.removeAttribute('aria-description')
@@ -415,6 +424,7 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
 }
 
 const primary: Tab[] = ['Play', 'Settings', 'Saves', 'Mods', 'Tools', 'System']
+const destinations: Tab[] = ['Play', 'Library', 'Achievements', 'Settings', 'Saves', 'Mods', 'Tools', 'System', 'Credits']
 const subTabs: Partial<Record<Tab, string[]>> = {
   System: ['Health', 'Runtimes', 'Logs'],
 }
@@ -540,9 +550,16 @@ function renderPane(): void {
   pane.setAttribute('aria-labelledby', 'tab-' + primaryTab())
 
   const { page } = pages[state.tab]
-  const intro = state.tab === 'Mods' ? 'Manage installed mods and available updates.'
-    : state.tab === 'Tools' ? 'Record a test route or find files and logs.' : ''
-  const html = (intro ? `<header class="workspace-heading"><h1>${getPageTitleHtml()}</h1><p>${intro}</p></header>` : '') + page.render()
+  const intro: Partial<Record<Tab, string>> = {
+    Settings: 'Choose a profile, then tune the game for this PC.',
+    Saves: 'Manage your saves and backups.',
+    Mods: 'Manage installed mods and available updates.',
+    Tools: 'Record gameplay or open files and logs.',
+    System: 'Check this PC, required runtimes and diagnostics.',
+  }
+  const description = intro[state.tab]
+  const html = (state.tab === 'Play' || state.tab === 'Logs' ? ''
+    : `<header class="workspace-heading hub-heading"><h1>${tx(pages[state.tab].label)}</h1>${description ? `<p>${description}</p>` : ''}</header>`) + page.render()
   if (page.restoreFocus) replaceContent(pane, html)
   else pane.innerHTML = html
   page.mounted?.()
@@ -626,6 +643,9 @@ function normalizeTab(value: string): Tab {
     case 'Setup':
     case 'Runtimes': return 'System'
     case 'Console': return 'Logs'
+    case 'Library':
+    case 'Credits':
+    case 'Achievements':
     case 'Play':
     case 'Settings':
     case 'Saves':
@@ -987,27 +1007,7 @@ async function syncWindowMaxState(): Promise<void> {
 
 let shellObserver: ResizeObserver | undefined
 
-function fitTopBar(): void {
-  const top = app.querySelector<HTMLElement>('.top')
-  const nav = top?.querySelector<HTMLElement>('.nav')
-  if (!top || !nav) return
-  // Measure only tab boxes. The animated slab and badge can extend beyond them.
-  const tabs = nav.querySelectorAll<HTMLElement>('.nv')
-  const overflows = () => {
-    const first = tabs[0].getBoundingClientRect()
-    const last = tabs[tabs.length - 1].getBoundingClientRect()
-    const span = Math.max(first.right, last.right) - Math.min(first.left, last.left)
-    const padding = parseFloat(getComputedStyle(nav).paddingInlineStart)
-    return span + 2 * padding > nav.getBoundingClientRect().width + 0.5
-  }
-  top.classList.remove('compact-links', 'icon-links')
-  if (!overflows()) return
-  top.classList.add('compact-links')
-  if (overflows()) top.classList.add('icon-links')
-}
-
 function fitShell(): void {
-  fitTopBar()
   positionMarks()
   positionUpdateMenu()
 }
@@ -1042,10 +1042,7 @@ function mountShell(): void {
     <div class="app-frame" id="app-frame">
       <div class="titlebar" data-tauri-drag-region>
         <div class="brand workspace-brand" data-tauri-drag-region title="StG Engine ${stgVersion}">${brandMark}<b data-tauri-drag-region>Engine</b></div>
-        <div class="stg-shortcuts">
-          <button type="button" data-library>Game Library</button>
-          <button type="button" data-jump-settings="version">About &amp; Credits</button>
-        </div>
+
         <div class="win-controls" role="group" aria-label="${tx('Window controls')}">
           <button type="button" class="win-btn" data-action="win-min" title="${tx('Minimize')}" aria-label="${tx('Minimize window')}">${icons.winMin}</button>
           <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="${tx('Maximize')}" aria-label="${tx('Maximize window')}">${icons.winMax}</button>
@@ -1053,15 +1050,15 @@ function mountShell(): void {
         </div>
       </div>
 
-      <header class="top" data-tauri-drag-region>
-        <nav class="nav" role="tablist" aria-label="${tx('Primary views')}">
-          <span class="slab"></span>
-          ${primary.map(id => `<button class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="pane"
-            aria-selected="${id === primaryTab()}">${pages[id].icon}${id === 'Play' ? 'Home' : tx(id)}
+      <aside class="top hub-sidebar">
+        <nav class="nav" role="tablist" aria-orientation="vertical" aria-label="${tx('Primary views')}">
+          ${destinations.map(id => `<button class="nv" id="tab-${id}" role="tab" data-tab="${id}" aria-controls="pane"
+            title="${tx(pages[id].label)}" aria-label="${tx(pages[id].label)}" aria-selected="${id === primaryTab()}">
+            ${pages[id].icon}<span class="hub-nav-label">${tx(pages[id].label)}</span>
             ${id === 'System' ? '<span class="badge" id="nav-badge-system" aria-hidden="true" hidden></span>' : ''}
           </button>`).join('')}
         </nav>
-      </header>
+      </aside>
       <div id="section-tabs" class="tabs" hidden></div>
       <main class="canvas" id="canvas">
         <div class="canvas-inner">
@@ -1124,6 +1121,15 @@ function mountShell(): void {
     }
   }
   app.onkeydown = event => {
+    const target = (event.target as Element).closest<HTMLElement>('.hub-sidebar [role=tab]')
+    if (target && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      const current = destinations.indexOf(target.dataset.tab as Tab)
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? destinations.length - 1
+        : (current + (event.key === 'ArrowDown' ? 1 : -1) + destinations.length) % destinations.length
+      event.preventDefault()
+      selectTab(destinations[next], true)
+      return
+    }
     if ((event.target as Element).closest('#update-menu, #rail-update-btn, #update-banner, [data-action="previous-versions"]')) guardRepeat(event)
   }
 }

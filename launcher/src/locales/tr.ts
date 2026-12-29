@@ -1,4 +1,7 @@
 export default {
+  "Game Library": "Oyun kitaplığı",
+  "Achievements": "Başarımlar",
+  "Credits": "Katkıda bulunanlar",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "Gece mavisi, mor ve neon pembe",
   "Tools": "Araçlar",

@@ -112,6 +112,7 @@ import './redesign.css'
 import './stg.css'
 import './dropdown.css'
 import './stg-workspace.css'
+import './hub.css'
 import { sessionClick } from './stg'
 import { showRow, stepRow } from './pages/settings/selector'
 
@@ -145,7 +146,7 @@ function wireEvents(): void {
         document.querySelector<HTMLElement>('#update-menu:popover-open')?.hidePopover()
         return (await import('./downloads')).downloads(button.dataset.downloads==='mods')
       }
-      if (button.dataset.library !== undefined) return (await import('./library')).showLibrary()
+      if (button.dataset.library !== undefined) return selectTab('Library', true)
       if (button.dataset.worker || button.dataset.stgSwitch || button.dataset.stgRoute || button.dataset.stgTool) return await sessionClick(button, renderPane)
       if (button.dataset.rowReset !== undefined) document.querySelector<HTMLButtonElement>('.focused .revert-btn, .focused [data-clear-path]')?.click()
       else if (button.dataset.sub) selectSub(button.dataset.sub)

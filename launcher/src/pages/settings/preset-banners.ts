@@ -5,7 +5,7 @@ const tiers = {
   'max-fps': { width: 40, levels: 4, saturation: 43, vignette: false, logo: false },
   performance: { width: 64, levels: 8, saturation: 68, vignette: false, logo: false },
   balanced: { width: 112, levels: 16, saturation: 83, vignette: true, logo: false },
-  quality: { width: 224, levels: 0, saturation: 100, vignette: true, logo: false },
+  quality: { width: 224, levels: 12, saturation: 92, vignette: true, logo: true },
   'max-quality': { width: 320, levels: 0, saturation: 115, vignette: true, logo: true },
 } as const
 
@@ -46,7 +46,11 @@ function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HT
   if (tier.logo) {
     draw.shadowColor = '#040b20'
     draw.shadowBlur = 12
-    draw.drawImage(logo, width / 2 - 84, -20, 168, 168)
+    // Crop only the transparent padding outside the original letter artwork.
+    const logoHeight = height - 23
+    const logoWidth = logoHeight * 1254 / 854
+    draw.drawImage(logo, 0, 200, 1254, 854,
+      (width - logoWidth) / 2, (height - logoHeight) / 2, logoWidth, logoHeight)
   } else {
     draw.font = '900 76px Arial, sans-serif'
     draw.textAlign = 'center'

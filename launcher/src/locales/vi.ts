@@ -1,5 +1,8 @@
 // Bản dịch tiếng Việt của @anlegame cho trình khởi chạy VODKA.
 export default {
+  "Game Library": "Thư viện trò chơi",
+  "Achievements": "Thành tựu",
+  "Credits": "Ghi công",
   "StG Engine": "StG Engine",
   "Midnight blue, violet and neon pink": "Xanh đêm, tím và hồng neon",
   "Default (K)": "Mặc định (K)",

@@ -44,7 +44,7 @@ function fixture() {
   const state = {
     esc: String, tx: String, document: { querySelector: () => ({ focus: () => calls.push('focus row') }) },
     tab: 'Play', icons: {}, canvas, pane, calls,
-    playPage: page('play'), settingsPage: page('settings'), savesPage: page('saves'),
+    libraryPage: page('library'), achievementPage: page('achievements'), renderCredits: () => 'credits', playPage: page('play'), settingsPage: page('settings'), savesPage: page('saves'),
     modsPage: page('mods'), systemPage: page('system'), logsPage: page('logs'),
     pathStates: { dataDir: { state: 'ok' } },
     el(id) {
@@ -65,7 +65,7 @@ function fixture() {
   state.badge = {}
   state.tabSystem = { ...original('tab-System'), setAttribute(k, v) { this[k] = v }, removeAttribute(k) { delete this[k] } }
   state.el = id => id === 'nav-badge-system' ? state.badge : id === 'tab-System' ? state.tabSystem : original(id)
-  assert.deepEqual([...ids], ['Play', 'Settings', 'Saves', 'Mods', 'System', 'Tools', 'Logs'])
+  assert.deepEqual([...ids], ['Play', 'Library', 'Achievements', 'Credits', 'Settings', 'Saves', 'Mods', 'System', 'Tools', 'Logs'])
   for (const id of ids) assert.equal(state.normalizeTab(id), id)
   return state
 }
@@ -73,7 +73,7 @@ function fixture() {
 test('legacy links focus the new tab and reveal the right System section', () => {
   const s = fixture()
   s.selectTab('Runtimes', true)
-  assert.equal(s.pane.innerHTML, 'system')
+  assert.match(s.pane.innerHTML, /<\/header>system$/)
   assert.equal(s.pane['aria-labelledby'], 'tab-System')
   assert.deepEqual(s.calls.splice(0), ['checks', 'runtimes', 'focus tab-System', 'scroll runtime-section'])
   s.canvas.scrollTop = 600
@@ -132,7 +132,7 @@ test('import shortcut opens Saves without running PC or runtime checks', async (
   const s = fixture()
   s.tab = 'Settings'
   await s.runAction('show-saves')
-  assert.equal(s.pane.innerHTML, 'saves')
+  assert.match(s.pane.innerHTML, /<\/header>saves$/)
   assert.deepEqual(s.calls, ['saves', 'focus saves-heading', 'scroll saves-heading'])
 })
 
@@ -149,7 +149,7 @@ test('finishing a PC fix unlocks imports if the player switched to Saves', async
   fix.resolve('done')
   assert.equal(await done, true)
   assert.equal(s.setupBusy, null)
-  assert.equal(s.pane.innerHTML, 'saves')
+  assert.match(s.pane.innerHTML, /<\/header>saves$/)
 })
 
 test('Manage profiles opens Settings, focuses the selector and removes the bar when leaving', async () => {
@@ -162,5 +162,14 @@ test('Manage profiles opens Settings, focuses the selector and removes the bar w
   assert.equal(bar.open, true)
   assert.deepEqual(s.calls, ['focus settings-profile'])
   s.selectTab('Saves')
-  assert.equal(s.pane.innerHTML, 'saves')
+  assert.match(s.pane.innerHTML, /<\/header>saves$/)
+})
+
+test('Library, Achievements and Credits mount as primary destinations', () => {
+  const ui = fixture()
+  for (const [tab, panel] of [['Library', 'library'], ['Achievements', 'achievements'], ['Credits', 'credits']]) {
+    ui.selectTab(tab, true)
+    assert.equal(ui.pane['aria-labelledby'], 'tab-' + tab)
+    assert.match(ui.pane.innerHTML, new RegExp('</header>' + panel + '$'))
+  }
 })

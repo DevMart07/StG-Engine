@@ -375,6 +375,25 @@ impl Config {
     pub fn initial(base: &Path) -> Self {
         let mut config = crate::platform::initial(base);
         config.migrate_profiles();
+        #[cfg(windows)]
+        config.profiles.entry("Mart's Settings".into()).or_insert_with(|| {
+            // Reviewed portable snapshot of the owner's full-quality settings.
+            // Device-specific memory limits, paths, DLC and recording are local.
+            let mut profile = SettingsProfile {
+                launch: LaunchOptions {
+                    console: "series-x".into(),
+                    resolution: "1920x1080".into(),
+                    skip_intro: false,
+                    no_letterbox: true,
+                    weather_fix: true,
+                    use_mfg_unlocker: false,
+                    ..LaunchOptions::default()
+                },
+                settings: settings::parse(include_str!("stg/mart-settings.ini")),
+            };
+            profile.store_defaults();
+            profile
+        });
         config
     }
 
@@ -1603,5 +1622,28 @@ mod tests {
         let loaded = Config::load(dir.path()).unwrap();
         assert_eq!(loaded.launch.card_budget, None);
         assert_eq!(loaded.launch.stream_budget, None);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod stg_profile_tests {
+    use super::*;
+
+    #[test]
+    fn new_configs_offer_marts_profile_without_changing_default_or_existing_profiles() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let initial = Config::initial(root.path());
+        assert_eq!(initial.active_profile, "Default");
+        assert_eq!(initial.launch.portable(), LaunchOptions::default().portable());
+        let snapshot = &initial.profiles["Mart's Settings"];
+        assert_eq!(snapshot.launch.console, "series-x");
+        assert_eq!(snapshot.settings.get("traffic_density").map(String::as_str), Some("100%"));
+        assert!(!snapshot.launch.performance_recording);
+        let mut existing = initial;
+        let edited = existing.profiles.get_mut("Mart's Settings").unwrap();
+        edited.launch.console = "series-s".into();
+        existing.save(root.path())?;
+        assert_eq!(Config::load(root.path())?.profiles["Mart's Settings"].launch.console, "series-s");
+        Ok(())
     }
 }
