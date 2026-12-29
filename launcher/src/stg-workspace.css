@@ -17,8 +17,8 @@
   color: var(--fg);
 }
 .app-frame .workspace-brand .brand-mark {
-  width: 35px;
-  height: 32px;
+  width: 51px;
+  height: 38px;
   object-fit: contain;
   transform: none;
   pointer-events: none;
@@ -177,12 +177,12 @@
 .stg-hero .art-strip button[aria-pressed=true] { flex-grow: 3 }
 .stg-hero .art-strip button[data-scene]::before,
 .stg-hero .art-strip b { position: absolute; inset: 0 2px; width: auto; height: 4px; margin-block: auto }
-.stg-hero .art-strip button[aria-pressed=true]::before { background: #327ba7; height: 7px }
+.stg-hero .art-strip button[aria-pressed=true]::before { background: color-mix(in srgb, var(--accent) 56%, #162237); height: 7px }
 .stg-hero .art-strip b {
   z-index: 1;
   height: 7px;
-  background: linear-gradient(90deg, #31d9ff, #8761ff 50%, #ff35a1);
-  box-shadow: 0 0 7px #914dff99;
+  background: var(--beam);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .art-location { overflow-wrap: anywhere; color: var(--fg-muted); font-size: 12px }
 .art-location:empty { display: none }
@@ -246,7 +246,7 @@
 }
 .app-frame .stg-home {grid-template:auto auto / minmax(0,1fr)}
 .app-frame .stg-hero {height:clamp(285px,min(53vh,32vw),555px);min-height:0}
-.app-frame .stg-hero img {inset:-13% 0 auto;height:111%}
+.app-frame .stg-hero img {inset:-6.9% 0 auto;height:99%}
 .app-frame .stg-hero .stg-hardware {bottom:13px}
 .app-frame .stg-panels {
   grid-template: auto / minmax(0,1fr) minmax(0,1.52fr) minmax(0,.92fr);
@@ -303,3 +303,129 @@
 .stg-project-credits {display:grid;gap:8px;margin-block:12px 20px}
 .stg-project-credits dt {color:var(--fg-muted)}
 .stg-project-credits dd {margin:0;font-weight:650}
+
+/* The same theme tokens drive the three states, even on a light palette. */
+.stg-hero .art-strip { background: color-mix(in srgb, var(--bg-elevated) 92%, transparent); }
+.stg-hero .art-strip button { color: var(--fg); }
+.stg-hero .art-strip button[data-scene]::before { background: color-mix(in srgb, var(--accent) 25%, var(--border-strong)); }
+.stg-hero .art-strip button[data-scene].past::before { background: var(--accent); }
+.stg-hero .art-strip button[data-scene][aria-pressed=true]::before { background: color-mix(in srgb, var(--accent) 52%, var(--surface)); }
+.stg-hero .art-strip button[data-scene]:hover::before { background: var(--fg); }
+.app-frame .progress-track { background: color-mix(in srgb, var(--accent) 15%, var(--surface)); }
+.app-frame .progress-track .progress-fill { background: var(--beam); }
+.app-frame progress { accent-color: var(--accent); }
+.app-frame progress::-webkit-progress-value { background: var(--beam); }
+:root[data-motion=allow] .stg-scene > i { transition: opacity .65s ease; }
+:root[data-motion=allow] .stg-hero .art-strip button[data-scene] { transition: flex-grow .32s ease; }
+:root[data-motion=reduce] .stg-hero .art-strip b { display: none; }
+
+:root[data-signature=true] .app-frame .canvas {
+  background: linear-gradient(155deg, #101b2c, #0d1421 70%);
+}
+.app-frame .settings-shell .settings-navigation { padding-block: 8px; }
+.app-frame .settings-shell .settings-scroll { padding-block-start: 16px; }
+.app-frame .settings-shell #graphics-top .verdict { align-items: center; gap: 12px; }
+.app-frame .settings-shell #graphics-top .verdict h1 { font-size: clamp(17px, 1.8vw, 23px); }
+.app-frame .settings-shell #graphics-top .verdict small { line-height: 1.45; }
+.app-frame .settings-shell .looks {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  padding: 0;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.app-frame .looks button.look, .app-frame .looks button.look.custom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  min-height: 102px;
+  padding: 10px 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  transform: none;
+  background: linear-gradient(165deg, var(--surface-hover), var(--surface));
+  box-shadow: none;
+}
+.app-frame .looks button.look.custom { align-items: center; }
+.app-frame .looks button.look span { font: 700 14px/1.2 var(--font-sans); transform: none; }
+.app-frame .looks button.look canvas {
+  inset: 14px 0 auto;
+  width: 100%;
+  height: 52px;
+  object-fit: contain;
+  transform: none;
+  opacity: .8;
+}
+.app-frame .looks .recommended-badge {
+  position: absolute;
+  inset: 5px 5px auto auto;
+  max-width: calc(100% - 10px);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 650 10px/1.4 var(--font-sans);
+  padding: 1px 5px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.app-frame .looks button.look:hover:enabled { border-color: var(--accent); }
+.app-frame .looks button.look[aria-checked=true]:enabled {
+  background: var(--control-fill) padding-box,var(--control-edge) border-box;
+  border-color: transparent;
+  color: var(--fg);
+}
+.app-frame .settings-shell .adv-section {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  padding: 12px 16px;
+  margin-block: 0 12px;
+  background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+}
+.app-frame .settings-shell .adv-section-title {
+  color: var(--fg);
+  font: 750 15px/1.35 var(--font-sans);
+  margin: 0 0 6px;
+  padding: 0 0 0 10px;
+  border-inline-start: 3px solid var(--accent);
+}
+.app-frame .settings-shell .setting-row { border-radius: 8px; }
+.app-frame .settings-shell .setting-row:hover, .app-frame .settings-shell .setting-row.focused {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.app-frame .settings-shell .setting-row .setting-desc { line-height: 1.45; }
+.app-frame .stg-credits > span { flex-basis: 100%; color: var(--fg-muted); }
+.app-frame .stg-credits .btn { border-color: var(--border); }
+@media (max-width: 800px) {
+  .app-frame .settings-shell .looks { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+:root[data-motion=allow] .app-frame :is(.looks button.look,.settings-shell .setting-row,.dropdown,.action-menu) {
+  transition: background-color .22s ease, border-color .22s ease, box-shadow .22s ease;
+}
+.achievement-view {
+  width: min(620px, 90vw);
+  max-height: 80vh;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 22px;
+  color: var(--fg);
+  overflow: auto;
+}
+.achievement-view::backdrop { background: #05111dc9; }
+.achievement-view header, .achievement-view li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.achievement-view header { position: sticky; top: -22px; background: var(--bg-elevated); padding: 12px 0; }
+.achievement-view header h2 { margin: 0; }
+.achievement-view small { display: block; color: var(--fg-muted); margin-bottom: 8px; }
+.achievement-view progress { width: 100%; margin-top: 12px; }
+.achievement-view ul { padding: 0; }
+.achievement-view li { padding: 12px 0; border-top: 1px solid var(--border); }
+.achievement-view li p { margin: 4px 0 0; color: var(--fg-muted); }
+.achievement-view li span { white-space: nowrap; color: var(--accent); }
+.app-frame .version-view { display: block; max-width: 760px; }
+.app-frame .version-view h3 { margin: 20px 0 8px; }
+.app-frame .stg-project-credits { margin: 0; }
+.app-frame .stg-project-credits > div { display: grid; grid-template-columns: minmax(110px, 185px) 1fr; gap: 12px; padding: 5px 0; }
+.app-frame .stg-project-credits dd { margin: 0; }

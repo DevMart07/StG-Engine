@@ -78,12 +78,14 @@ export function presetControls(compact: boolean) {
   const restore = !pending && current && customPreset()
   const recommended = recommendedTier()
   const buttons = presets.map(item => {
-    const tag = item.id === recommended ? ' · ' + tx('Recommended') : ''
+    const tag = item.id === recommended
+      ? compact ? ' · ' + tx('Recommended') : `<small class="recommended-badge">${tx('Recommended')}</small>`
+      : ''
     const hint = item.unavailable ? 'Native resolution is unavailable with this console, output or pinned upscaler.' : item.hint
-    const art = compact ? '' : `<canvas width="264" height="264" data-art="${item.id}" aria-hidden="true"></canvas>`
+    const art = compact ? '' : `<canvas width="320" height="96" data-art="${item.id}" aria-hidden="true"></canvas>`
     return `<button type="button" class="${compact ? 'seg-btn' : 'look'}" role="radio" id="graphics-${item.id}"
       data-action="graphics-preset" data-profile="${item.id}" title="${tx(hint)}" aria-checked="${item === current}"
-      tabindex="${item === entry ? 0 : -1}"${pending || item.unavailable ? ' disabled' : ''}>${art}<span>${tx(item.label)}${tag}</span></button>`
+      tabindex="${item === entry ? 0 : -1}"${pending || item.unavailable ? ' disabled' : ''}>${art}<span>${tx(item.label)}${compact ? tag : ""}</span>${compact ? "" : tag}</button>`
   }).join('')
   const custom = `<button type="button" class="${compact ? 'seg-btn' : 'look'} custom" role="radio" id="graphics-custom"
     data-action="graphics-preset" data-profile="custom" aria-checked="${!current && !pending}" tabindex="-1"

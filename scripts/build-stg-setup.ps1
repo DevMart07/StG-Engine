@@ -2,11 +2,13 @@ param(
     [Parameter(Mandatory)][string]$Build,
     [Parameter(Mandatory)][string]$Out,
     [Parameter(Mandatory)][string]$Compiler,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{12}-[0-9]{14}$')][string]$BuildId,
+    [Parameter(Mandatory)][ValidatePattern('^(?:[0-9a-f]{12}|phase143-combined)-[0-9]{14}$')][string]$BuildId,
     [string]$ShaderDirectory,
+    [string]$VerifiedLauncher,
     [string]$VerifiedEngine,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$VerifiedEngineSha256,
     [string]$ViseArchive,
+    [string]$RecorderDirectory,
     [string]$PresentMon,
     [string]$PresentMonNotice,
     [string]$Rpc,
@@ -17,7 +19,7 @@ $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
-StG Engine 0.1.0-dev.14.2 • private development build $BuildId
+StG Engine 0.1.0-dev.14.4 • private development build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
 Includes selected VODKA 0.9.0 changes by SKUZA and contributors (e71f45ab581e2a6e4562e3dd4413ee72a29add5b), with VODKA 0.9.1 and 0.9.2 changes and replacement shaders by SKUZA and contributors (330ec3044bb28214297d22537148ecd81efd78fd).
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
@@ -27,7 +29,7 @@ Do not redistribute this preview without matching source and a complete rights r
 "@
 $files=[ordered]@{
     'stg-engine.exe'=if ($VerifiedEngine) { $VerifiedEngine } else { "$runtime\vodka.exe" }
-    'stg-launcher.exe'="$Build\launcher\release\larp-launcher.exe"
+    'stg-launcher.exe'=if ($VerifiedLauncher) { $VerifiedLauncher } else { "$Build\launcher\release\larp-launcher.exe" }
     'LICENSE'="$root\LICENSE"
     'licenses\libdeflate-COPYING.txt'="$root\third-party\libdeflate-1.27\COPYING"
     'licenses\opus-COPYING.txt'="$root\third-party\opus-1.5.2\COPYING"

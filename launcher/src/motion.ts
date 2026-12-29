@@ -5,7 +5,7 @@ const system = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
 export function motionPreference(): MotionPreference {
   try {
     const saved = localStorage.getItem(key)
-    if (saved === 'enabled' || saved === 'reduced') return saved
+    if (saved === 'system' || saved === 'enabled' || saved === 'reduced') return saved
   } catch { /* The system setting works without storage. */ }
   return 'system'
 }
@@ -31,7 +31,7 @@ export function setMotionPreference(value: string) {
 export function applyFreshMotionDefault(firstRun: boolean) {
   if (!firstRun) return
   try {
-    if (localStorage.getItem(key) === null) setMotionPreference('enabled')
+    if (localStorage.getItem(key) === null) setMotionPreference('system')
   } catch { /* Leave the system setting in effect without storage. */ }
 }
 

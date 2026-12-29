@@ -105,7 +105,9 @@ if ($PresentMon -or $PresentMonNotice) {
         throw 'Expected the original PresentMon v2.5.1 license text.'
     }
     Add-SetupComponentFile recording 'licenses\PresentMon.txt' $PresentMonNotice
-    $recorder = Join-Path ([IO.Path]::GetDirectoryName($Build)) 'portable-recorder-stg-names\package\diagnostics'
+    $recorder = if ($RecorderDirectory) { (Resolve-Path -LiteralPath $RecorderDirectory).ProviderPath } else {
+        Join-Path ([IO.Path]::GetDirectoryName($Build)) 'portable-recorder-stg-names\package\diagnostics'
+    }
     $recorderFiles = 'Start-SessionCapture.ps1','Finish-Route.ps1','Session-Status.ps1','Analyze-Session.ps1',
         'Analyze-FinalDiagnostics.ps1','SessionAnalysis.cs','Mark-Route.ps1','ViseCaptureController.exe','Vise_Performance_Diagnostics.asi'
     foreach ($name in $recorderFiles) {

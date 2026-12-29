@@ -3,6 +3,6 @@ export const stgVersion = version
 export const bannerVersion = version.replace('-', ' / ').toUpperCase()
 
 export const stgCredits = {
-  creator: null as string | null,
+  creator: 'Mart',
   maintenance: 'StG Engine / StG Community',
 } as const

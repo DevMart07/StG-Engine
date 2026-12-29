@@ -124,14 +124,14 @@ static class StGSetup {
         Safe(legacyPortable);
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.14.2";
+        const string owner = "StG Engine 0.1.0-dev.14.4";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
 
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1" || installed == "StG Engine 0.1.0-dev.14.2") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
@@ -165,6 +165,19 @@ static class StGSetup {
         const string parkedRecorder = @"plugins\Vise_Performance_Diagnostics.asi.stg-off";
         string activeRecorder = Path.Combine(root, @"plugins\Vise_Performance_Diagnostics.asi");
         Safe(activeRecorder);
+        var previousRecorder = new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
+            {@"diagnostics\tools\PresentMon-2.5.1-x64.exe", "9BEC3083069F58F911E6A512F4806DB51A27BD096103087BC1D05EF54C80A191"},
+            {@"diagnostics\Start-SessionCapture.ps1", "6ACC1D31AF364867719B4D7AAD559FAECB1CB23C220F9BC83892DC7C8E4DD67D"},
+            {@"diagnostics\Finish-Route.ps1", "165A1748B14F933C311BD0C844800F0A73380483D861CF415766DF59ACC0162A"},
+            {@"diagnostics\Session-Status.ps1", "09084D593FFA9DD9EA910C51FF8B13951F520295CD48FE84514BC227A8763D0D"},
+            {@"diagnostics\Analyze-Session.ps1", "83F0601106C1EEAB3914D1CA49DFE1CBEFF68CA26F28FC864BB1ACAA4D90EFDE"},
+            {@"diagnostics\Analyze-FinalDiagnostics.ps1", "4BC14EC82A72CA801842E7592D2987318C802D9CB81A2A47C594E2F79FEC05EB"},
+            {@"diagnostics\SessionAnalysis.cs", "D0C4ECCA9DB9BCE56A9C995DC1B21AC9CE16FFF49400087F6F8CB7824CBE2D52"},
+            {@"diagnostics\Mark-Route.ps1", "FBBA20656E5067DD5F432754B34C319841D8C2ECC904BE1FFBF065B94E6253A2"},
+            {@"diagnostics\ViseCaptureController.exe", "C5CA8172A927F5D940A2D095BDB375FA794C2C1119C248EC8EE6252941B54D41"},
+            {@"diagnostics\Vise_Performance_Diagnostics.asi", "35C7BAD761EC9782E952C2F465A1EE9E3BA43AA1A8AD180A527C912C14F67026"},
+            {@"plugins\Vise_Performance_Diagnostics.asi.stg-off", "35C7BAD761EC9782E952C2F465A1EE9E3BA43AA1A8AD180A527C912C14F67026"},
+        };
         bool hasActiveRecorder = File.Exists(activeRecorder);
         if (!remove && chosen.Contains("recording", StringComparer.Ordinal) && hasActiveRecorder &&
             (!files.ContainsKey(parkedRecorder) || Hash(activeRecorder) != files[parkedRecorder] ||
@@ -301,7 +314,9 @@ static class StGSetup {
                     string previous;
                     bool reviewedMigration = migrateDev14Vise &&
                         Dev14Vise.TryGetValue(name, out previous) && current == previous;
-                    if (groups.ContainsKey(name) && !remove && current != files[name] && !reviewedMigration)
+                    bool reviewedRecorderUpgrade = installed == "StG Engine 0.1.0-dev.14.2"
+                        && previousRecorder.TryGetValue(name, out previous) && current == previous;
+                    if (groups.ContainsKey(name) && !remove && current != files[name] && !reviewedMigration && !reviewedRecorderUpgrade)
                         throw new IOException("A different optional component already owns " + name + ". Keep it with Custom setup, or use the launcher component manager to reconcile it.");
                     if (remove && current != files[name]) continue;
                 }

@@ -584,7 +584,7 @@ impl Runner {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let launch_time = SystemTime::now();
+
         let spawn_start = Instant::now();
         #[cfg(target_os = "linux")]
         let core = proton_core(&command);
@@ -603,7 +603,7 @@ impl Runner {
         };
         if output.status.kind == Kind::Play {
             output.note(format!("Game process {pid} spawned in {} ms.", spawn_start.elapsed().as_millis()));
-            crate::stg::note_play(pid, launch_time);
+
         }
         let stdout = running.child.stdout.take().unwrap();
         let stderr = running.child.stderr.take().unwrap();
@@ -638,6 +638,10 @@ impl Runner {
         let mut exited_at = None;
         #[cfg(windows)]
         let mut markers = _recording.then(|| crate::stg::markers::Tracker::new(&running.child)).flatten();
+        #[cfg(windows)]
+        if output.status.kind == Kind::Play {
+            crate::stg::note_play(markers.as_ref().map(crate::stg::markers::Tracker::identity));
+        }
         let mut timeout = Duration::from_millis(60);
         while exit.is_none() || !disconnected {
             let mut lines = Vec::new();

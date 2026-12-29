@@ -109,12 +109,32 @@ static LAST_PLAY: Mutex<Option<(u32, u64)>> = Mutex::new(None);
 #[cfg(windows)]
 pub(crate) mod markers;
 
-pub(crate) fn note_play(pid: u32, at: std::time::SystemTime) {
-    let ticks = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() / 100;
-    *LAST_PLAY.lock().unwrap_or_else(|e| e.into_inner()) = Some((pid, ticks as u64 + 116444736000000000));
+#[cfg(windows)]
+pub(crate) fn note_play(process: Option<(u32, u64)>) {
+    *LAST_PLAY.lock().unwrap_or_else(|e| e.into_inner()) = process;
 }
 
-fn recording_status(root: &Path, pid: u32, since: u64) -> Result<String, String> {
+fn verified_recording(m: &serde_json::Value) -> bool {
+    let Some(count) = m["StagedSamples"].as_u64().filter(|n| *n > 0) else { return false };
+    let stopped = m["CaptureStoppedQpc"].as_u64().or_else(|| m["GameExitedObservedQpc"].as_u64());
+    let route = match m["Status"].as_str() {
+        Some("route-only") => m["WriterStopReason"] == "route end" && matches!(
+            (m["ControllerStartedQpc"].as_u64(), m["RouteEndRequestQpc"].as_u64(), stopped),
+            (Some(start), Some(end), Some(stop)) if start > 0 && start <= end && end <= stop),
+        Some("captured") => m["WriterStopReason"] == "host shutdown" && m["RouteEndRequestQpc"].is_null()
+            && m["GameExitedObservedQpc"].as_u64().is_some_and(|q| q > 0),
+        _ => false,
+    };
+    route && m["AnalysisCompletedUtc"].is_string() && m["InvalidRouteMarker"].is_null()
+        && ["PresentMonDataVerified", "ViseFlushConfirmed", "CpuStopConfirmed", "StagingRecoveryVerified",
+            "WrittenTelemetryFlushed", "WrittenTelemetrySequenceVerified"].iter().all(|key| m[*key] == true)
+        && ["PresentMonExitCode", "PresentMonLostEvents", "RecoveryExitCode", "WriterDroppedSamples",
+            "WriterDroppedEvents"].iter().all(|key| m[*key] == 0)
+        && ["LastVerifiedSample", "WriterLastSample", "LiveWrittenRows", "RecoveredSamples"]
+            .iter().all(|key| m[*key] == count)
+}
+
+fn recording_status(root: &Path, pid: u32, created: u64) -> Result<String, String> {
     let mut found = None;
     for entry in std::fs::read_dir(root).map_err(|_| "No recording folder yet.")? {
         let entry = entry.map_err(|_| "Could not read recording folder.")?;
@@ -125,15 +145,23 @@ fn recording_status(root: &Path, pid: u32, since: u64) -> Result<String, String>
         let Ok(raw) = std::fs::read_to_string(path.join("session-manifest.json")) else { continue };
         let Ok(m) = serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}')) else { continue };
         if m["GamePid"] != pid || m["SessionId"].as_str() != Some(name.as_ref())
-            || m["ProcessCreationFileTime"].as_u64().unwrap_or_default() < since { continue; }
+            || m["ProcessCreationFileTime"].as_u64() != Some(created) { continue; }
         if found.is_some() { return Err("Multiple sessions matched. Review recorded results.".into()); }
-        let has_data = |file: &str| path.join(file).metadata().is_ok_and(|f| f.len() > 4096);
+        let has_data = |file: &str| path.join(file).metadata().is_ok_and(|f| f.is_file() && f.len() > 0);
+        let verified = verified_recording(&m) && has_data("analysis-report.md")
+            && has_data("presentmon.csv") && has_data("vise-telemetry-final.csv");
         found = Some(match m["Status"].as_str() {
             Some("recording") if path.join("route-end.json").exists() => "End requested. Check the flush message and close normally for verification.",
-            Some("recording") if has_data("presentmon.csv") && has_data("vise-telemetry.csv") => "Recording session open. Frame and hardware files contain data.",
+            Some("recording") if has_data("presentmon.csv.pending") && has_data("vise-telemetry.csv") => "Recording session open. Frame and hardware files contain data.",
             Some("recording") => "Session open. Waiting for frame and hardware data.",
-            Some("route-only") if m["ViseFlushConfirmed"] == true && m["PresentMonExitCode"] == 0 => "Test route saved. Only the marked route was verified.",
-            Some("captured") if m["ViseFlushConfirmed"] == true && m["PresentMonExitCode"] == 0 => "Recording complete. Open recorded results.",
+            Some("route-only") if verified => "Test route saved. Only the marked route was verified.",
+            Some("captured") if verified => "Recording complete. Open recorded results.",
+            Some("finalizing" | "checking-analysis") => "Finalizing recording. Wait for verification.",
+            Some("partial" | "recovered-unconfirmed-shutdown" | "failed-or-incomplete") => {
+                return Err(format!("Recording incomplete. {} ETW events lost: {}. See {}.",
+                    m["Error"].as_str().unwrap_or("Check the session report."),
+                    m["PresentMonLostEvents"], path.display()));
+            }
             _ => "Completion unconfirmed. Open recorded results and check the report.",
         });
     }
@@ -158,6 +186,8 @@ fn diagnostics(action: &str) -> Result<String, String> {
     #[cfg(windows)]
     if let Some(level) = action.strip_prefix("Cue:") { return markers::volume(level); }
     #[cfg(windows)]
+    if let Some(value) = action.strip_prefix("Pad:") { return markers::controller(value); }
+    #[cfg(windows)]
     if let Some(keys) = action.strip_prefix("Keys:") {
         return markers::configure(keys);
     }
@@ -172,9 +202,9 @@ fn diagnostics(action: &str) -> Result<String, String> {
     let diag=root.join("diagnostics");
     let script = match action {
         "Status" => {
-            let (pid, since) = (*LAST_PLAY.lock().unwrap_or_else(|e| e.into_inner()))
+            let (pid, created) = (*LAST_PLAY.lock().unwrap_or_else(|e| e.into_inner()))
                 .ok_or("Launch the game from this window first.")?;
-            return recording_status(&diag.join("telemetry"), pid, since);
+            return recording_status(&diag.join("telemetry"), pid, created);
         }
         "Open" => {
             let folder = diag.join("telemetry");
@@ -228,11 +258,26 @@ mod tests {
                 "Status":status,"ViseFlushConfirmed":flush,"PresentMonExitCode":0}).to_string()).unwrap();
         write("partial", false);
         assert!(recording_status(dir.path(),77,121).unwrap().starts_with("No confirmed"));
-        assert!(recording_status(dir.path(),77,100).unwrap().contains("unconfirmed"));
+        assert!(recording_status(dir.path(),77,120).unwrap_err().contains("incomplete"));
         write("captured", false);
-        assert!(recording_status(dir.path(),77,100).unwrap().contains("unconfirmed"));
+        assert!(recording_status(dir.path(),77,120).unwrap().contains("unconfirmed"));
         write("captured", true);
-        assert!(recording_status(dir.path(),77,100).unwrap().contains("Recording complete"));
+        assert!(recording_status(dir.path(),77,120).unwrap().contains("unconfirmed"));
+        let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("session-manifest.json")).unwrap()).unwrap();
+        m.as_object_mut().unwrap().extend(serde_json::json!({
+            "PresentMonDataVerified":true,"CpuStopConfirmed":true,"StagingRecoveryVerified":true,
+            "WrittenTelemetryFlushed":true,"WrittenTelemetrySequenceVerified":true,
+            "WriterDroppedSamples":0,"WriterDroppedEvents":0,"PresentMonLostEvents":0,"RecoveryExitCode":0,
+            "WriterStopReason":"host shutdown","GameExitedObservedQpc":1000,"AnalysisCompletedUtc":"now",
+            "LastVerifiedSample":2,"WriterLastSample":2,"StagedSamples":2,"LiveWrittenRows":2,"RecoveredSamples":2
+        }).as_object().unwrap().clone());
+        for name in ["analysis-report.md","presentmon.csv","vise-telemetry-final.csv"] {
+            std::fs::write(folder.join(name), "fixture").unwrap();
+        }
+        std::fs::write(folder.join("session-manifest.json"), m.to_string()).unwrap();
+        assert!(recording_status(dir.path(),77,120).unwrap().contains("Recording complete"));
+        m["PresentMonLostEvents"] = 1.into();
+        assert!(!verified_recording(&m));
     }
 
     #[test]

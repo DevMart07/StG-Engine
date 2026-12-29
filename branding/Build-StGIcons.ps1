@@ -1,7 +1,7 @@
 # Windows resource packaging. The original, transparent master remains untouched.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
-$img=[Drawing.Bitmap]::new("$PSScriptRoot\StG-Glow.png")
+$img=[Drawing.Bitmap]::new("$PSScriptRoot\StG-Engine-14.4.png")
 $dest="$PSScriptRoot\..\launcher\src-tauri\icons"
 $sizes=16,24,32,48,64,128,256
 $stream=[IO.MemoryStream]::new()
@@ -22,9 +22,6 @@ try {
   if($size -eq 256){[io.file]::WriteAllBytes("$dest\icon.png",$data)}
   if($size -eq 128){
     [io.file]::WriteAllBytes("$PSScriptRoot\..\launcher\public\stg-small.png",$data)
-    $raw=[io.memorystream]::new()
-    foreach($y in 0..127){foreach($x in 0..127){$c=$bitmap.GetPixel($x,$y);$raw.WriteByte($c.R);$raw.WriteByte($c.G);$raw.WriteByte($c.B);$raw.WriteByte($c.A)}}
-    [io.file]::WriteAllBytes("$PSScriptRoot\..\crates\larp-overlay\assets\stg.rgba",$raw.ToArray());$raw.Dispose()
   }
   $bitmap.Dispose();$buf.Dispose()
   $writer.Write([byte]($size%256));$writer.Write([byte]($size%256));$writer.Write([uint16]0)

@@ -31,13 +31,14 @@ unsafe extern "system" {
 }
 
 static MODE: AtomicU8 = AtomicU8::new(0x10);
-const EVENTS: [&str; 6] = [
+const EVENTS: [&str; 7] = [
     "RouteStart",
     "RouteEnd",
     "Stutter",
     "Texture",
     "VisualGlitch",
     "General",
+    "Pedestrian",
 ];
 
 pub(super) fn configure(mode: &str) -> Result<String, String> {
@@ -49,6 +50,44 @@ pub(super) fn configure(mode: &str) -> Result<String, String> {
     };
     MODE.store(key, Ordering::Relaxed);
     Ok("Marker shortcut updated for this launcher session.".into())
+}
+
+static PAD: AtomicU8 = AtomicU8::new(0);
+
+pub(super) fn controller(value: &str) -> Result<String, String> {
+    let enabled = match value {
+        "On" => 1,
+        "Off" => 0,
+        _ => return Err("Unknown controller shortcut.".into()),
+    };
+    PAD.store(enabled, Ordering::Relaxed);
+    Ok(format!("Controller markers {value} for this launcher session."))
+}
+
+// Read the OS controller state only during an opted-in, foreground recording.
+// No input is consumed. Back + left/right bumper marks pedestrians/textures.
+#[link(name = "xinput9_1_0")]
+unsafe extern "system" {
+    fn XInputGetState(slot: u32, state: *mut [u32; 4]) -> u32;
+}
+
+fn pad_mask(buttons: u16) -> u8 {
+    match buttons {
+        0x0120 => 1 << 6,
+        0x0220 => 1 << 3,
+        _ => 0,
+    }
+}
+
+fn controller_mask() -> u8 {
+    let mut mask = 0;
+    for slot in 0..4 {
+        let mut state = [0; 4];
+        if unsafe { XInputGetState(slot, &mut state) } == 0 {
+            mask |= pad_mask(state[1] as u16);
+        }
+    }
+    mask
 }
 
 static VOLUME: AtomicU8 = AtomicU8::new(1);
@@ -145,12 +184,12 @@ pub(crate) struct Tracker {
 // follow the legacy path (wait for analysis, or time out without relaunch).
 fn capture_released(m: &serde_json::Value) -> bool {
     if m["PresentMonExitCode"] != 0 || m["RecoveryExitCode"] != 0
-        || !m["GameExitedObservedQpc"].as_u64().is_some_and(|q| q > 0)
+        || !m["GameExitedObservedQpc"].as_u64().or_else(|| m["CaptureStoppedQpc"].as_u64()).is_some_and(|q| q > 0)
     {
         return false;
     }
     if m["AnalysisCompletedUtc"].is_string() {
-        return true;
+        return super::verified_recording(m);
     }
     let Some(count) = m["StagedSamples"].as_u64().filter(|n| *n > 0) else {
         return false;
@@ -169,7 +208,7 @@ fn capture_released(m: &serde_json::Value) -> bool {
             Some("route end") => matches!(
                 (m["ControllerStartedQpc"].as_u64(), m["RouteEndRequestQpc"].as_u64()),
                 (Some(start), Some(end)) if start > 0 && start <= end
-                    && end <= m["GameExitedObservedQpc"].as_u64().unwrap_or_default()
+                    && end <= m["GameExitedObservedQpc"].as_u64().or_else(|| m["CaptureStoppedQpc"].as_u64()).unwrap_or_default()
             ),
             _ => false,
         }
@@ -254,6 +293,10 @@ fn find_session(
 }
 
 impl Tracker {
+    pub(crate) fn identity(&self) -> (u32, u64) {
+        (self.pid, self.created)
+    }
+
     pub(crate) fn release_check(&self) -> Result<()> {
         find_session(&self.root, self.pid, self.created, self.frequency, true).map(|_| ())
     }
@@ -294,7 +337,8 @@ impl Tracker {
 
     pub(crate) fn poll(&mut self, log: impl FnOnce(String)) -> Duration {
         let mode = MODE.load(Ordering::Relaxed);
-        if mode == 0 {
+        let pad = PAD.load(Ordering::Relaxed) != 0;
+        if mode == 0 && !pad {
             return Duration::from_millis(60);
         }
         let interval = Duration::from_millis(32);
@@ -305,16 +349,19 @@ impl Tracker {
             unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
             let down = |k| unsafe { GetAsyncKeyState(k) < 0 };
             let mut mask = 0;
-            if pid == self.pid
+            if pid == self.pid && mode != 0
                 && down(0x11)
                 && down(mode as i32)
                 && !down(if mode == 0x10 { 0x12 } else { 0x10 })
             {
-                for i in 0..6 {
+                for i in 0..7 {
                     if down(0x31 + i) {
                         mask |= 1 << i;
                     }
                 }
+            }
+            if pid == self.pid && pad {
+                mask |= controller_mask();
             }
             if let Some(event) = key_event(&mut self.mask, mask) {
                 self.write(event, log);
@@ -389,6 +436,13 @@ mod tests {
         assert_eq!(key_event(&mut mask, 4), None);
         assert_eq!(key_event(&mut mask, 0), None);
         assert_eq!(key_event(&mut mask, 3), None);
+        assert_eq!(key_event(&mut mask, 0), None);
+        assert_eq!(key_event(&mut mask, 64), Some("Pedestrian"));
+        assert_eq!(key_event(&mut mask, 64), None);
+        assert_eq!(pad_mask(0x120), 64);
+        assert_eq!(pad_mask(0x220), 8);
+        assert_eq!(pad_mask(0x320), 0);
+        assert_eq!(pad_mask(0x100), 0);
         let mut e = Evidence::default();
         for i in 1..=4 {
             assert_eq!(
@@ -482,7 +536,10 @@ mod tests {
             invalid[key] = bad.into();
             assert!(!capture_released(&invalid), "{key}");
         }
+        final_state = ready;
         final_state["AnalysisCompletedUtc"] = "now".into();
+        final_state["PresentMonDataVerified"] = true.into();
+        final_state["PresentMonLostEvents"] = 0.into();
         final_state["Status"] = "route-only".into();
         fs::write(dir.join("session-manifest.json"), final_state.to_string())?;
         assert!(t.released());

@@ -26,7 +26,7 @@ function verdict(fit: ConfigFit, preset?: string): string {
 export function renderGraphicsTop(fit: ConfigFit): string {
   const { current, group, undo } = presetControls(false)
   const label = fit.budget_gb ? `<div class="preset-label">${tx('Quality preset')}</div>` : ''
-  return `<div class="verdict"><h1>${esc(verdict(fit, current && t(current.label)))}</h1>${renderFitHint(fit)}${undo}<small>Estimated demand against the local memory budget. Dedicated capacity, live allocations and shared RAM are separate.</small></div>
+  return `<div class="verdict"><h1>${esc(verdict(fit, current && t(current.label)))}</h1>${renderFitHint(fit)}${undo}<small>The recommendation considers your graphics memory and CPU. Choose a preset, then adjust the settings below to make it your own.</small></div>
     ${label}${group}`
 }
 
@@ -51,59 +51,39 @@ export function showPreset(id?: string): void {
     <dl class="costs">${facts.map(([key, text]) => `<div><dt>${tx(settingCopy[key].label)}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>`
 }
 
-// The logo, coarser or finer like the picture each preset gives.
-const letter = 'M622 644Q615 621 636 621H690Q708 621 715 640L766 780L825 655Q852 585 916 612Q929 619 922 632Q858 618 835 671Q882 637 907 666Q868 655 814 716Q865 681 893 696Q853 696 798 766Q830 734 875 732L818 841Q807 861 790 861H749Q721 861 708 831Z'
-
+// Pixelated lettering gradually resolves into the full StG wordmark.
 function drawArt(): void {
-  const path = new Path2D(letter)
+  const scale: Record<string, number> = { 'max-fps': 8, performance: 4, balanced: 2, quality: 1, 'max-quality': 1 }
   for (const canvas of document.querySelectorAll<HTMLCanvasElement>('.look canvas')) {
     const context = canvas.getContext('2d')
     const id = canvas.dataset.art!
-    const size = canvas.width
-    const grid = id === 'max-fps' ? 11 : id === 'performance' ? 20 : size
+    const pixel = scale[id] ?? 1
     const source = document.createElement('canvas')
-    source.width = source.height = grid
-    const draw = source.getContext('2d', { willReadFrequently: grid < size })
+    source.width = canvas.width / pixel
+    source.height = canvas.height / pixel
+    const draw = source.getContext('2d')
     if (!context || !draw) continue
-    const look = canvas.closest<HTMLElement>('.look')!
-    const color = getComputedStyle(look).color
-    const alpha = look.getAttribute('aria-checked') === 'true' ? 0.24 : 0.15
-    draw.scale(grid / 330, grid / 330)
-    draw.translate(-604, -575)
-    draw.fillStyle = draw.strokeStyle = color
-    draw.fill(path)
-    if (id === 'quality') {
-      draw.save()
-      draw.clip(path)
-      draw.globalCompositeOperation = 'destination-out'
-      draw.lineWidth = 5
-      draw.beginPath()
-      for (let x = -40; x < 60; x++) {
-        draw.moveTo(560 + x * 15, 900)
-        draw.lineTo(640 + x * 15, 560)
-      }
-      draw.stroke()
-      draw.restore()
-      draw.lineWidth = 7
-      draw.stroke(path)
+    const style = getComputedStyle(canvas)
+    const edge = style.getPropertyValue('--beam-end').trim() || '#ff087c'
+    const accent = style.getPropertyValue('--accent').trim() || '#00bfff'
+    draw.scale(1 / pixel, 1 / pixel)
+    const gradient = draw.createLinearGradient(64, 0, canvas.width - 64, 80)
+    gradient.addColorStop(0, accent)
+    gradient.addColorStop(1, edge)
+    draw.fillStyle = gradient
+    draw.textAlign = 'center'
+    draw.font = '900 84px Arial, sans-serif'
+    if (id === 'max-quality') {
+      draw.shadowColor = accent
+      draw.shadowBlur = 12
+      draw.lineWidth = 2
+      draw.strokeStyle = style.color
+      draw.strokeText('StG', 160, 76)
     }
-    context.clearRect(0, 0, size, size)
-    context.globalAlpha = alpha
-    if (grid === size) {
-      context.drawImage(source, 0, 0)
-      continue
-    }
-    const pixels = draw.getImageData(0, 0, grid, grid).data
-    const step = size / grid
-    context.fillStyle = color
-    for (let x = 0; x < grid; x++) {
-      for (let y = 0; y < grid; y++) {
-        const cover = pixels[(y * grid + x) * 4 + 3] / 255
-        if (cover <= 0.12) continue
-        context.globalAlpha = alpha * cover
-        context.fillRect(x * step + 0.5, y * step + 0.5, step - 1.5, step - 1.5)
-      }
-    }
+    draw.fillText('StG', 160, 76)
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.imageSmoothingEnabled = false
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
   }
 }
 

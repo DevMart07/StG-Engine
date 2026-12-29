@@ -158,12 +158,13 @@ export function renderSection(section: Section, filtering: boolean): string {
         Independently maintained by the StG community.</p>
         <h3>StG Engine development</h3>
         <dl class="stg-project-credits">
-          <div><dt>Creator &amp; Project Lead</dt><dd>${esc(stgCredits.creator ?? 'Pending confirmation')}</dd></div>
+          <div><dt>Project Lead</dt><dd>${esc(stgCredits.creator)}</dd></div>
           <div><dt>Development &amp; Maintenance</dt><dd>${esc(stgCredits.maintenance)}</dd></div>
         </dl>
         <h3>Upstream acknowledgements</h3>
         <div class="stg-credits">
-          <button type="button" class="btn sm" data-action="open-link" data-link="credit-vodka">VODKA — SKUZA &amp; contributors</button>
+          <span>Original VODKA · SKUZA &amp; contributors</span>
+          <button type="button" class="btn sm" data-action="open-link" data-link="credit-continued">VODKA Continued · ClemEsBot1 &amp; contributors</button>
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-vise">VISE · letilav0 &amp; contributors</button>
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-kerosene">Kerosene · ACDevkit &amp; contributors</button>
           <button type="button" class="btn sm" data-action="open-link" data-link="credit-shadder">SHADDER · shadder6 &amp; contributors</button>

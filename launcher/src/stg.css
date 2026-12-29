@@ -252,12 +252,12 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
 .stg-scene {z-index:-1;background:#101b3a}
 .stg-scene > i {opacity:0;background:center 52% / cover no-repeat}
 .stg-scene > i.show {opacity:1}
-.stg-scene > i:nth-child(1){background-image:url('./harbour.svg?no-inline')}
-.stg-scene > i:nth-child(2){background-image:url('./orbit.svg?no-inline')}
-.stg-scene > i:nth-child(3){background-image:url('./causeway.svg?no-inline')}
-.stg-scene > i:nth-child(4){background-image:url('./palms.svg?no-inline')}
-.stg-scene > i:nth-child(5){background-image:url('./expressway.svg?no-inline')}
-.stg-scene > i:nth-child(6){background-image:url('./afterhours.svg?no-inline')}
+.stg-scene > i:nth-child(1){background-image:url('./artwork/boulevard.png?no-inline')}
+.stg-scene > i:nth-child(2){background-image:url('./artwork/sentinel.png?no-inline')}
+.stg-scene > i:nth-child(3){background-image:url('./artwork/forest.png?no-inline')}
+.stg-scene > i:nth-child(4){background-image:url('./artwork/wreck.png?no-inline')}
+.stg-scene > i:nth-child(5){background-image:url('./artwork/observatory.png?no-inline')}
+.stg-scene > i:nth-child(6){background-image:url('./artwork/underpass.png?no-inline')}
 .art-strip {position:absolute;inset:auto auto 12px 12px;display:flex;align-items:center;z-index:2;
   background:#03091bca;border-radius:12px;width:min(28%,250px);padding:0 6px;pointer-events:auto}
 .art-strip button {border:none;background:none;display:grid;align-items:center;place-content:stretch;

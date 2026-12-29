@@ -2,7 +2,7 @@ import { reducedMotion } from './motion'
 import { invoke } from '@tauri-apps/api/core'
 import { icons } from './controls'
 
-const scenes = ['Harbour','Orbit','Causeway','Palms','Expressway','Afterhours']
+const scenes = ['Boulevard','Sentinel','Forest','Wreck','Observatory','Underpass']
 const builtins = scenes.length
 const rotationMs = 30_000
 const folderImages = new Map<number,string>()

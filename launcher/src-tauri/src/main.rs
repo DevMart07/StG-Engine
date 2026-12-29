@@ -22,6 +22,7 @@ mod save_import;
 mod settings;
 mod shortcut;
 mod stg;
+mod achievements;
 #[cfg(windows)]
 mod library;
 #[cfg(windows)]
@@ -774,7 +775,7 @@ async fn install_update(
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
-    ("credit-vodka", "https://github.com/skuza-oss/vodka"),
+    ("credit-continued", "https://codefloe.com/ClemEsBot1/vodka-continued"),
     ("credit-vise", "https://github.com/letilav0/VISE"),
     ("credit-kerosene", "https://github.com/ACDevkit/Kerosene"),
     ("credit-shadder", "https://github.com/shadder6/SHADDER"),
@@ -1115,6 +1116,7 @@ fn main() {
             stg::stg_set_options,
             stg::stg_component_status,
             stg::stg_diagnostics,
+            achievements::stg_achievements,
             #[cfg(windows)]
             recording_available,
             stg::stg_game_folder,

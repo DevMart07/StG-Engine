@@ -9,7 +9,7 @@ import { esc } from './ui'
 import { compactGpuName, formatBytes, settingValue, el } from './render'
 import { renderConsoleProfileControl } from './pages/settings/presets'
 
-export const logo = new URL('../../branding/StG-Clean.png', import.meta.url).href
+export const logo = new URL('../../branding/StG-Engine-14.4.png', import.meta.url).href
 export const session = { profile: 'auto', engine: false, observe: false, second: false, audit: false, card: false }
 const workerProfiles = ['auto', 'A', 'B', 'C']
 export function worker() {
@@ -43,7 +43,12 @@ export function home() {
       <section><h2>${icons.setup}Console</h2><div id="stg-console"></div><small id="stg-display"></small></section>
       <section class="loading-panel"><h2>${icons.settings}Game loading</h2><div id="stg-worker">${workers()}</div></section>
       <section><h2>${icons.console}Rendering</h2><div id="stg-render"></div>
-        <button class="stg-link" data-jump-settings="graphics">Graphics settings ${icons.chevron}</button></section>
+        <button class="stg-link" data-jump-settings="graphics">Graphics settings ${icons.chevron}</button>
+        <button class="stg-link" data-stg-tool="Achievements">Achievements ${icons.chevron}</button></section>
+      <dialog class="achievement-view" aria-label="Achievements">
+        <header><h2>Achievements</h2><button class="btn" type="button" data-stg-tool="CloseAchievements">Close</button></header>
+        <div role="status" id="achievement-progress"></div>
+      </dialog>
     </div>
   </section>`
 }
@@ -82,6 +87,7 @@ let feedback = ''
 let finished = false
 let cueLevel = '1'
 let keyMode = 'Shift'
+let padMarkers = false
 let wasPlaying = false
 const playing = () => !!state.process?.active && state.process.kind === 'play'
 export function tools() {
@@ -94,12 +100,14 @@ export function tools() {
 
       <details><summary>In-game markers · this launcher session</summary>
       <p>Confirmation sound after a saved hotkey</p><div class="stg-routes">${['Off','Quiet','Medium'].map((label,i)=>`<button class="btn" data-stg-tool="Cue" data-level="${i}" aria-pressed="${String(i)===cueLevel}">${String(i)===cueLevel?'✓ ':''}${label}</button>`).join('')}</div>
-      <p>Top row numbers 1 route start, 2 route end, 3 stutter, 4 late texture, 5 visual glitch, 6 general event. Route end keeps recording active. Choose another combination if a mod uses these keys.</p>
-      <div class="stg-routes">${['Shift','Alt','Off'].map(mode => `<button class="btn" data-stg-tool="Keys" data-marker-mode="${mode}" aria-pressed="${mode === keyMode}">${mode === keyMode ? '✓ ' : ''}${mode === 'Off' ? 'Shortcuts off' : 'Ctrl + ' + mode + ' + 1–6'}</button>`).join('')}</div>
+      <p>Top row numbers 1 route start, 2 route end, 3 stutter, 4 late texture, 5 visual glitch, 6 general event, 7 late pedestrian. Route end keeps recording active. Choose another combination if a mod uses these keys.</p>
+      <div class="stg-routes">${['Shift','Alt','Off'].map(mode => `<button class="btn" data-stg-tool="Keys" data-marker-mode="${mode}" aria-pressed="${mode === keyMode}">${mode === keyMode ? '✓ ' : ''}${mode === 'Off' ? 'Shortcuts off' : 'Ctrl + ' + mode + ' + 1–7'}</button>`).join('')}</div>
+      <button role="switch" aria-checked="${padMarkers}" data-stg-tool="Pad">Controller markers<i></i></button>
+      <p>With an XInput controller, hold Back and tap LB for a late pedestrian or RB for a late texture. The game also receives these buttons. Leave this off if they conflict with your controls.</p>
       </details>
       <div class="stg-routes">${marker('RouteStart')}${marker('RouteEnd')}</div>
       <details><summary>Mark an event while parked</summary><div class="stg-routes">${marker('Gameplay')}${marker('City')}${marker('Texture')}${marker('Pedestrian')}${marker('Stutter')}</div></details>
-      <p>Save before closing the game, then check the recording status.</p>
+      <p>Park safely, then finish and save. Wait for verification before closing the game.</p>
       <div class="stg-routes">${marker('Finish')}<button class="btn" data-stg-route="Status">Check Recording Status</button>
       <button class="btn" data-stg-route="Open">Open Recorded Results</button></div>
       <p role="status" id="stg-feedback">${esc(feedback)}</p>
@@ -125,13 +133,13 @@ export function tools() {
 const verified = new WeakMap<HTMLButtonElement,string>()
 export function syncSession() {
   const active = playing()
-  for (const key of document.querySelectorAll<HTMLButtonElement>('[data-marker-mode]')) key.disabled = pending || active || state.starting
+  for (const key of document.querySelectorAll<HTMLButtonElement>('[data-marker-mode], [data-stg-tool="Pad"]')) key.disabled = pending || active || state.starting
   if (active && !wasPlaying) { finished = false; feedback = '' }
   wasPlaying = active
   const on = !!state.config.launch.performanceRecording
   const status = el('stg-status')
   if (status) status.textContent = !on ? 'Off' : !active ? 'On for next launch' :
-    finished ? 'Writer stopped · check results after exit' : 'Recording requested · check status to verify'
+    finished ? 'Recording saved · open results' : 'Recording requested · check status to verify'
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-stg-route]')) {
     b.disabled = pending || (!['Open','Status'].includes(b.dataset.stgRoute ?? '') && (!on || !active || finished))
   }
@@ -159,14 +167,57 @@ export function syncSession() {
   const label = el('stg-feedback')
   if (label && label.textContent !== feedback) label.textContent = feedback
 }
+interface AchievementProgress {
+  source: string
+  entries: { name: string; description: string; percent: number; points: number | null }[]
+  total: number | null
+  unlocked: number
+  earned: number | null
+  available: number | null
+}
+
+async function showAchievements() {
+  const panel = document.querySelector<HTMLDialogElement>('.achievement-view')
+  const content = el('achievement-progress')
+  if (!panel || !content) return
+  panel.showModal()
+  content.textContent = 'Reading achievement progress…'
+  try {
+    const data = await invoke<AchievementProgress | null>('stg_achievements', { config: state.config })
+    if (!data) {
+      content.textContent = 'No compatible achievement progress was found. Your existing mod can still track achievements in the game.'
+      return
+    }
+    const progress = data.total
+      ? `<strong>${data.unlocked} of ${data.total} unlocked · ${Math.round(100 * data.unlocked / data.total)}%</strong>
+        <progress value="${data.unlocked}" max="${data.total}" aria-label="Achievements unlocked"></progress>`
+      : `<strong>${data.unlocked} unlocked in the available records</strong><p>A matching catalog is unavailable. Total completion and points are unknown.</p>`
+    const points = data.available === null ? '' : `<p>${data.earned} of ${data.available} points</p>`
+    content.innerHTML = `<small>${esc(data.source)}</small>${progress}${points}
+      <ul>${data.entries.map(item => `<li><div><strong>${esc(item.name)}</strong><p>${esc(item.description)}</p></div>
+        <span>${item.percent === 100 ? 'Unlocked' : item.percent ? item.percent + '%' : 'Locked'}${item.points === null ? '' : ' · ' + item.points + ' pts'}</span></li>`).join('')}</ul>`
+  } catch (error) {
+    content.textContent = String(error)
+  }
+}
+
 export async function sessionClick(button: HTMLButtonElement, redraw: () => void) {
   const { worker: choice, stgSwitch: key, stgRoute: action } = button.dataset
   const tool = button.dataset.stgTool
+  if (tool === 'Achievements') return showAchievements()
+  if (tool === 'CloseAchievements') {
+    button.closest('dialog')?.close()
+    return
+  }
   if (tool && !pending) {
     pending = true
     syncSession()
     try {
-      if (tool === 'Cue' && button.dataset.level) {
+      if (tool === 'Pad') {
+        feedback = await invoke<string>('stg_diagnostics', { action: 'Pad:' + (padMarkers ? 'Off' : 'On') })
+        padMarkers = !padMarkers
+        button.setAttribute('aria-checked', String(padMarkers))
+      } else if (tool === 'Cue' && button.dataset.level) {
         feedback=await invoke<string>('stg_diagnostics',{action:'Cue:'+button.dataset.level})
         cueLevel=button.dataset.level
         for(const b of document.querySelectorAll<HTMLButtonElement>('[data-stg-tool=Cue]')){
@@ -217,7 +268,7 @@ export async function sessionClick(button: HTMLButtonElement, redraw: () => void
     syncSession()
     try {
       feedback = await invoke<string>('stg_diagnostics', { action })
-      if (action === 'Finish') finished = true
+      if (action === 'Finish') finished = feedback.startsWith('Recording saved and verified.')
       if (action === 'RouteStart') feedback = 'Start marker saved. Begin driving.'
       if (action === 'RouteEnd') feedback = 'End marker saved. Finish and Save Recording before quitting.'
     }

@@ -248,33 +248,50 @@ export function downloads(manage=false){
        ]
        if(!window.confirm('Verify and apply these updates in order?\n'+plan.join('\n')+'\nEach change is separate. Setup closes the launcher if included.'))return
        const results:string[]=[]
-       let current=0
+       let viseFailed=false
+       let failure=false
+       let cancelled=false
        try{
          for(const p of external){
-           results.push(plan[current]+' · '+await installProvider(p,'update'))
-           current++
+           const label=modTitle(p.id)+' '+providerUpdate(p)
+           if(cancelled || blocked() || (viseFailed && p.id==='kerosene')){
+             results.push(label+' · Skipped. '+(viseFailed && p.id==='kerosene'?'Resolve VISE first.':'Resume when ready.'))
+             continue
+           }
+           try{
+             results.push(label+' · '+await installProvider(p,'update'))
+           }catch(error){
+             failure=true
+             cancelled=/cancelled/i.test(String(error))
+             if(p.id==='vise')viseFailed=true
+             results.push(label+' · Failed. '+String(error))
+           }
          }
          for(const p of batch){
-           if(!ready.has(p.sha256))await fetchItem(p)
-           ensureIdle()
-           say('Installing '+modTitle(p.id)+'…')
-           const message=await invoke<string>('catalog_apply',{id:p.id,digest:p.sha256,remove:false})
-           results.push(plan[current]+' · '+(message||'Applied'))
-           current++
-           if(p.id==='engine')return say(results.join('\n'))
-           await inventory()
-         }
-       }catch(e){
-         if(current<plan.length){
-           results.push(plan[current]+' · Failed. '+String(e))
-           results.push(...plan.slice(current+1).map(label=>label+' · Skipped'))
-         }else{
-           results.push('Inventory refresh failed. '+String(e))
+           const label=modTitle(p.id)+' '+p.version
+           if(cancelled || blocked() || (failure && p.id==='engine') || (viseFailed && p.id!=='engine')){
+             results.push(label+' · Skipped. Resolve the earlier update or resume when ready.')
+             continue
+           }
+           try{
+             if(!ready.has(p.sha256))await fetchItem(p)
+             ensureIdle()
+             say('Installing '+modTitle(p.id)+'…')
+             const message=await invoke<string>('catalog_apply',{id:p.id,digest:p.sha256,remove:false})
+             results.push(label+' · '+(message||'Applied'))
+             if(p.id==='engine')break
+           }catch(error){
+             failure=true
+             cancelled=/cancelled/i.test(String(error))
+             results.push(label+' · Failed. '+String(error))
+           }
          }
        }finally{
+         try{
+           if(external.length)await refreshProviderResults(online)
+           else if(batch.length){await inventory();if(state.tab==='Mods')await refreshMods()}
+         }catch(error){results.push('Inventory refresh failed. '+String(error))}
          say(results.join('\n'))
-         if(external.length)await refreshProviderResults(online)
-         else if(current&&state.tab==='Mods')await refreshMods().catch(()=>{})
        }
      }else if(op==='fetch'){
        await fetchItem(i)

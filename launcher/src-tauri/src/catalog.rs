@@ -18,7 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, ipc::Channel};
-const VERSION: &str = "0.1.0-dev.14.2";
+const VERSION: &str = "0.1.0-dev.14.4";
 const NAMES: &[&str] = &[
     "vise-mnk.asi",
     "vise-vfs.asi",
