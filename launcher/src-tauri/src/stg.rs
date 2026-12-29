@@ -48,13 +48,13 @@ pub(crate) fn stg_set_options(
     Ok(())
 }
 
-pub(crate) fn apply(child: &mut Command, console: &str) {
+pub(crate) fn apply(child: &mut Command, console: &str, ram_mib: u64) {
     let options = *SESSION.lock().unwrap_or_else(|e| e.into_inner());
-    options.unwrap_or_default().configure(child, console);
+    options.unwrap_or_default().configure(child, console, ram_mib);
 }
 
 impl Options {
-    fn configure(self, child: &mut Command, _console: &str) {
+    fn configure(self, child: &mut Command, _console: &str, ram_mib: u64) {
         if self.inherit_workers {
             return;
         }
@@ -65,7 +65,12 @@ impl Options {
         if self.four_workers.is_none() {
             // The paired engine checks RAM, topology and all scheduler protections.
             // Unsupported hosts retain its automatic pool rather than overriding it.
-            child.env("STG_DSTORAGE_LAYOUT", "4+2");
+            // The engine rounds physical memory down to whole GiB. Its <=16 GiB
+            // tier permits four readers, even if its automatic pool is 2+2.
+            // Unknown RAM must also use the engine's own fallback.
+            if ram_mib / 1024 > 16 {
+                child.env("STG_DSTORAGE_LAYOUT", "4+2");
+            }
             child.env("LARP_CARRIERS", "0");
             child.env("LARP_THIN_ADAPTIVE_SHED", "0");
             for key in ["LARP_DSTORAGE_PRIORITY", "STG_DSTORAGE_HELPER_BASE",
@@ -108,7 +113,7 @@ fn profile_c_preserves_child_environment() {
         (key.to_owned(), value.map(|value| value.to_owned()))
     }).collect::<Vec<_>>();
     for console in ["series-s", "series-x"] {
-        Options { inherit_workers: true, ..Options::default() }.configure(&mut child, console);
+        Options { inherit_workers: true, ..Options::default() }.configure(&mut child, console, 32 * 1024);
         assert!(child.get_envs().eq(before.iter().map(|(key, value)| {
             (key.as_os_str(), value.as_deref())
         })));
@@ -292,6 +297,20 @@ mod tests {
     }
 
     #[test]
+    fn auto_respects_the_engine_memory_tier() {
+        for console in ["series-s", "series-x"] {
+            for (ram, expected) in [(0, None), (8192, None), (16 * 1024 + 1023, None),
+                (17 * 1024, Some("4+2")), (32 * 1024, Some("4+2")), (64 * 1024, Some("4+2"))] {
+                let mut cmd = Command::new("unused");
+                cmd.env("STG_DSTORAGE_LAYOUT", "4+4");
+                Options::default().configure(&mut cmd, console, ram);
+                let layout = cmd.get_envs().find(|(k, _)| *k == "STG_DSTORAGE_LAYOUT").unwrap().1;
+                assert_eq!(layout.and_then(|v| v.to_str()), expected);
+            }
+        }
+    }
+
+    #[test]
     fn child_profiles_and_independent_switches() {
         for (profile, console, four) in [
             (None, "series-x", false),
@@ -310,7 +329,7 @@ mod tests {
                     audit: mask & 8 != 0,
                     card: mask & 16 != 0,
                 }
-                .configure(&mut cmd, console);
+                .configure(&mut cmd, console, 32 * 1024);
                 let env = |key: &str| {
                     cmd.get_envs()
                         .find(|(k, _)| *k == key)

@@ -33,7 +33,7 @@ impl LaunchContext {
             }
         }
         if kind != Kind::Profile {
-            crate::stg::apply(&mut cmd, &c.launch.console);
+            crate::stg::apply(&mut cmd, &c.launch.console, super::pagefile::ram_mib());
         }
         cmd
     }
