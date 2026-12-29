@@ -203,7 +203,17 @@ struct OfficialVise {
     digest: String,
 }
 
+const REVIEWED_RUNNER: &str = "1.2.1";
+
 fn official_vise(tag: &str) -> Result<OfficialVise> {
+    if tag == REVIEWED_RUNNER {
+        return Ok(OfficialVise {
+            version: tag.into(),
+            stem: format!("VISE-Runner-Bundle-{tag}-windows-x64"),
+            size: 19389362,
+            digest: "b874dc72a866b4664751e998f58dc87a9cf3fdd95afe233f6984e1f7f20348aa".into(),
+        });
+    }
     let v = version(tag).context("Invalid VISE release version")?;
     ensure!(v.pre.is_empty() && v.build.is_empty() && v.to_string() == tag, "Expected a stable official VISE version");
     let bytes = get(&format!("https://api.github.com/repos/{V}/releases/tags/v{v}"), 4 << 20)?;
@@ -217,6 +227,21 @@ fn official_vise(tag: &str) -> Result<OfficialVise> {
         .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
         .context("The official release has no usable SHA-256 asset digest")?;
     Ok(OfficialVise { version: tag.into(), stem, size: asset.size, digest: digest.into() })
+}
+
+fn runner_archive(root: &Path, release: &OfficialVise, progress: &Channel<String>, state: &Launcher) -> Result<Vec<u8>> {
+    let filename = format!("{}.zip", release.stem);
+    let local = root.join(&filename);
+    if let Some(meta) = mods::metadata(&local)? {
+        ensure!(meta.is_file() && meta.len() == release.size, "Local official runner archive has an unexpected size");
+        let bytes = fs::read(local)?;
+        ensure!(format!("{:x}", Sha256::digest(&bytes)).eq_ignore_ascii_case(&release.digest),
+            "Local official runner archive failed SHA-256 verification");
+        let _ = progress.send("Verified the local official runner archive".into());
+        return Ok(bytes);
+    }
+    let url = format!("https://github.com/{V}/releases/download/v{}/{filename}", release.version);
+    download(root, Package { url: &url, size: release.size, sha256: &release.digest }, progress, state)
 }
 
 fn root() -> Result<PathBuf> {
@@ -278,10 +303,11 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
                     r.installed = installed;
                     r.status.push_str("Official VISE runner. Custom plugins are managed separately. ");
                     r.actions.push("repair".into());
-                    if version(&r.latest) > version(&r.installed) {
-                        match official_vise(&r.latest) {
+                    let target = if r.latest.is_empty() && online { REVIEWED_RUNNER } else { &r.latest };
+                    if version(target) > version(&r.installed) {
+                        match official_vise(target) {
                             Ok(_) => {
-                                r.update_version.clone_from(&r.latest);
+                                r.update_version = target.to_owned();
                                 r.actions.push("update".into());
                                 r.status.push_str("Official bundle update available. Custom plugin compatibility may need follow-up.");
                             }
@@ -480,10 +506,7 @@ fn apply(
     if id == "kerosene" && version == "0.15.0-alpha" && bundled_kerosene::available(&root).unwrap_or(false) {
         ensure!(matches!(action.as_str(), "update" | "auto_update") && !state.runner.busy(), "Stop gameplay before updating");
         let release = official_vise("1.2.1")?;
-        let url = format!("https://github.com/{V}/releases/download/v1.2.1/{}.zip", release.stem);
-        let bytes = download(&root, Package {
-            url: &url, size: release.size, sha256: &release.digest,
-        }, &progress, &state)?;
+        let bytes = runner_archive(&root, &release, &progress, &state)?;
         cancelled()?;
         let _guard = crate::updater::begin_file_transaction()?;
         let _installation = crate::instance::lock_install(&root)?;
@@ -510,11 +533,7 @@ fn apply(
                     "VISE release does not match the requested operation");
             }
             cancelled()?;
-            let bytes = download(&root, Package {
-                url: &format!("https://github.com/{V}/releases/download/v{version}/{}.zip", release.stem),
-                size: release.size,
-                sha256: &release.digest,
-            }, &progress, &state)?;
+            let bytes = runner_archive(&root, &release, &progress, &state)?;
             let _ = progress.send("Verifying official VISE archive and staging files".into());
             if fresh {
                 let entries = vise::fresh_plan(&root, &release, bytes)?;

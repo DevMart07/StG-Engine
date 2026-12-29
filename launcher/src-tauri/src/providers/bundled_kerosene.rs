@@ -106,3 +106,53 @@ pub(super) fn apply(root: &Path, release: &OfficialVise, bytes: &[u8]) -> Result
     })?;
     Ok(format!("Bundled Kerosene 0.15.0-alpha installed. Rollback files: {}", backup.display()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Result;
+
+    #[test]
+    #[ignore = "Supply a reviewed prior installation and the official VISE 1.2.1 archive"]
+    fn official_bundled_update_preserves_files_and_rejects_modified_members() -> Result<()> {
+        let baseline = PathBuf::from(std::env::var_os("STG_BUNDLE_PRIOR").context("Missing prior fixture")?);
+        let archive = PathBuf::from(std::env::var_os("STG_BUNDLE_TARGET").context("Missing target fixture")?);
+        let bytes = fs::read(archive)?;
+        let release = OfficialVise {
+            version: "1.2.1".into(),
+            stem: "VISE-Runner-Bundle-1.2.1-windows-x64".into(),
+            size: 19389362,
+            digest: "b874dc72a866b4664751e998f58dc87a9cf3fdd95afe233f6984e1f7f20348aa".into(),
+        };
+        let sandbox = tempfile::tempdir()?;
+        let root = sandbox.path();
+        fs::create_dir_all(root.join("plugins/Kerosene"))?;
+        for file in [ACTIVE, "plugins/Kerosene/banner.png", "plugins/vise-mnk.asi", "plugins/vise-vfs.asi"] {
+            fs::copy(baseline.join(file), root.join(file))?;
+        }
+        fs::create_dir(root.join("profiles"))?;
+        for file in ["vise_core.dll", "xinput1_4.dll", "ViceHook.dll", "vise-bundle.json",
+            ".stg-vise-managed.json", "profiles/1.0.2.1.json", "profiles/natives.1.0.2.1.json"]
+        {
+            fs::copy(baseline.join(file), root.join(file))?;
+        }
+        fs::write(root.join("plugins/user.keep"), b"custom")?;
+        assert!(mods::matches_pin(&root.join(ACTIVE), PREVIOUS));
+        let bad = root.join("plugins/Kerosene/banner.png");
+        let previous = fs::read(&bad)?;
+        fs::write(&bad, b"user change")?;
+        assert!(vise::modern_plan(root, &release, bytes.clone(), false).is_err());
+        assert_eq!(fs::read(&bad)?, b"user change");
+        assert!(mods::matches_pin(&root.join(ACTIVE), PREVIOUS));
+        fs::write(&bad, previous)?;
+        let (expected, plan) = vise::modern_plan(root, &release, bytes, false)?;
+        let result = vise::modern_install(root, &release, expected, plan, false)?;
+        assert!(result.contains("Kerosene updated together"), "{result}");
+        assert_eq!(vise::modern_ready(root)?, "1.2.1");
+        assert!(mods::matches_pin(&root.join(ACTIVE), CURRENT));
+        assert!(mods::matches_pin(&root.join("ViceHook.dll"), HOOK));
+        assert_eq!(fs::read(root.join("plugins/user.keep"))?, b"custom");
+        Ok(())
+    }
+}
+
