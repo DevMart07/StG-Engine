@@ -17,6 +17,8 @@ const load = (url: string) => new Promise<HTMLImageElement>((resolve, reject) =>
 })
 
 let artwork: Promise<HTMLImageElement[]> | undefined
+let panel: HTMLElement | undefined
+let resize: ResizeObserver | undefined
 
 function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HTMLImageElement): void {
   const tier = tiers[target.dataset.art as keyof typeof tiers]
@@ -85,8 +87,17 @@ function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HT
 export function drawPresetBanners(host: HTMLElement): void {
   artwork ??= Promise.all([load(city), load(mark)])
   void artwork.then(([scene, logo]) => {
-    for (const canvas of host.querySelectorAll<HTMLCanvasElement>('.look canvas')) {
-      drawBanner(canvas, scene, logo)
+    const paint = () => {
+      for (const canvas of host.querySelectorAll<HTMLCanvasElement>('.look canvas')) {
+        drawBanner(canvas, scene, logo)
+      }
+    }
+    paint()
+    if (panel !== host) {
+      resize?.disconnect()
+      resize = new ResizeObserver(paint)
+      resize.observe(host)
+      panel = host
     }
   }).catch(() => { artwork = undefined })
 }

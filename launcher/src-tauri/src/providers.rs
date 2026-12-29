@@ -19,6 +19,7 @@ use std::{
 };
 use tauri::{Manager, ipc::Channel};
 mod achievements;
+mod managed;
 pub(crate) mod vise;
 const K: &str = "ACDevkit/Kerosene";
 const V: &str = "letilav0/VISE";
