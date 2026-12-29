@@ -525,6 +525,7 @@ pub(crate) fn init(
     device_id: u32,
     name: &str,
     wave: Option<u32>,
+    nvidia_dxr_11: impl FnOnce() -> bool,
     umd: impl FnOnce() -> Option<u64>,
 ) -> &'static HostPolicy {
     let _guard = PUBLICATION.lock().unwrap();
@@ -534,6 +535,9 @@ pub(crate) fn init(
         let mut policy = HostPolicy::detect(vendor, device_id, name, crate::host::on_wine(), umd, |key| {
             std::env::var(key)
         });
+        if vendor == Vendor::Nvidia {
+            policy.translation_supported |= nvidia_dxr_11();
+        }
         publish_translator_facts(&policy, wave, None);
         policy.bvh_fences = emit::bvh_fences_enabled();
         policy.log();
@@ -1125,9 +1129,9 @@ mod tests {
             [(AMD, 0x73df), (AMD, 0x7550), (NVIDIA, 0x2684), (0x8086, 0x7550)][index.parse::<usize>().unwrap()];
         assert_eq!(policy().vendor, Vendor::Other(0));
         assert!(!policy().journal_startup_psos);
-        let selected = init(vendor, device, "", Some(32), || None);
+        let selected = init(vendor, device, "", Some(32), || false, || None);
         assert!(std::ptr::eq(selected, policy()));
-        assert!(std::ptr::eq(selected, init(0, 0, "", Some(64), || panic!())));
+        assert!(std::ptr::eq(selected, init(0, 0, "", Some(64), || panic!(), || panic!())));
         assert_eq!(selected.vendor, Vendor::from(vendor));
         assert_eq!(selected.journal_startup_psos, vendor == AMD && crate::host::on_wine());
         assert_eq!(emit::host_nvidia(), vendor == NVIDIA);

@@ -987,8 +987,20 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
         eprintln!("{message}");
     }
     if pipelines {
+        if let Some(cache) = &warmed {
+            let driver = lock(&cache.driver);
+            let reuse = match &*driver {
+                DriverCache::Warm => "warm canaries",
+                DriverCache::Cold => "canary rejected",
+                DriverCache::Sampling { .. } if cache.prior.is_empty() => "no matching fingerprints",
+                DriverCache::Sampling { .. } => "insufficient matching canaries",
+            };
+            println!("pipelines    prior fingerprints={}, review={reuse}", cache.prior.len());
+        } else {
+            println!("pipelines    reuse unavailable without verified adapter identity");
+        }
         println!(
-            "pipelines    {} reused, {} created",
+            "pipelines    {} reused, {} checked",
             s.reused_pipelines,
             s.pipelines - s.reused_pipelines,
         );

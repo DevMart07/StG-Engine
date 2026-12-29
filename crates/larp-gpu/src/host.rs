@@ -4359,6 +4359,32 @@ fn checked_device(
     }
 }
 
+/// The selected device has already passed the host's shader-model and
+/// enhanced-barrier checks. Query the actual driver's DXR tier for the
+/// NVIDIA output profile, even when DXGI's display string is unreadable.
+fn supports_nvidia_output_profile(device: &ID3D12Device) -> bool {
+    let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+    // SAFETY: the initialized structure matches this feature query.
+    unsafe {
+        device.CheckFeatureSupport(
+            D3D12_FEATURE_D3D12_OPTIONS5,
+            (&raw mut options).cast(),
+            size_of_val(&options) as u32,
+        )
+    }.is_ok() && options.RaytracingTier.0 >= D3D12_RAYTRACING_TIER_1_1.0
+}
+
+#[cfg(all(test, windows))]
+#[test]
+#[ignore = "isolated shader-preparation device probe on this PC"]
+fn actual_nvidia_cache_profile_capability() {
+    let host = offline_host().expect("offline D3D12 device");
+    let policy = crate::vendor::policy();
+    assert_eq!(policy.vendor, crate::vendor::Vendor::Nvidia);
+    assert!(supports_nvidia_output_profile(&host.device));
+    assert!(policy.translation_supported);
+}
+
 // Bypass the process-wide host and its high-performance adapter preference.
 // Check the vendor before checked_device can run any vendor-specific setup.
 #[cfg(all(test, windows))]
@@ -4656,7 +4682,9 @@ fn create(
                 Err(_) => (None, "dxgi-failed"),
             }
         };
-        let policy = crate::vendor::init(desc.VendorId, desc.DeviceId, name, wave, || umd);
+        let policy = crate::vendor::init(desc.VendorId, desc.DeviceId, name, wave, || {
+            supports_nvidia_output_profile(&device)
+        }, || umd);
         // Gameplay can initialize Streamline below. Prime before any SDK
         // has a chance to compile a pipeline, just as in offline preparation.
         let sampler_pipelines = if policy.sampler_priming == crate::vendor::SamplerPriming::WinePipelines {
