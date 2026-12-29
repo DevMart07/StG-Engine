@@ -151,7 +151,7 @@ fn recording_status(root: &Path, pid: u32, created: u64) -> Result<String, Strin
         let verified = verified_recording(&m) && has_data("analysis-report.md")
             && has_data("presentmon.csv") && has_data("vise-telemetry-final.csv");
         found = Some(match m["Status"].as_str() {
-            Some("recording") if path.join("route-end.json").exists() => "End requested. Check the flush message and close normally for verification.",
+            Some("recording") if path.join("route-end.json").exists() => "Save requested. Keep the game open while the recording is verified.",
             Some("recording") if has_data("presentmon.csv.pending") && has_data("vise-telemetry.csv") => "Recording session open. Frame and hardware files contain data.",
             Some("recording") => "Session open. Waiting for frame and hardware data.",
             Some("route-only") if verified => "Test route saved. Only the marked route was verified.",

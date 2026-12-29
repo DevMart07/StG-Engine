@@ -1,5 +1,5 @@
-import city from '../../artwork/boulevard.png'
-import mark from '../../../../branding/StG-Engine-14.4.png'
+const city = new URL('../../artwork/boulevard.png', import.meta.url).href
+const mark = new URL('../../../../branding/StG-Engine-14.4.png', import.meta.url).href
 
 const tiers = {
   'max-fps': { width: 40, levels: 4, saturation: 43, vignette: false, logo: false },
