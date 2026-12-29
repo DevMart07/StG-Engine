@@ -268,6 +268,7 @@
   .app-frame {
     --wide: 2400px;
     --inset: clamp(30px, 2.2vw, 64px);
+    --gutter: var(--inset);
     --side: clamp(290px, 15vw, 410px);
   }
   .app-frame #canvas .canvas-inner { width: 100%; max-width: 2400px }

@@ -59,10 +59,10 @@ function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HT
     if (target.dataset.art === 'quality') {
       // Soften the mark itself at card scale, independently of the backdrop.
       const preview = document.createElement('canvas')
-      preview.width = 42
-      preview.height = 28
-      preview.getContext('2d')?.drawImage(logo, 55, 255, 1144, 750, 0, 0, 42, 28)
-      draw.filter = 'blur(1.3px) contrast(.86) saturate(.78)'
+      preview.width = 54
+      preview.height = 36
+      preview.getContext('2d')?.drawImage(logo, 55, 255, 1144, 750, 0, 0, 54, 36)
+      draw.filter = 'blur(.82px) saturate(.84)'
       draw.drawImage(preview, left, top, logoWidth, logoHeight)
       draw.filter = 'none'
     } else {
