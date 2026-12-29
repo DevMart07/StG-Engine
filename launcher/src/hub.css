@@ -75,8 +75,6 @@
   border-color: var(--border-strong);
   box-shadow: inset 3px 0 var(--accent);
 }
-.app-frame .hub-sidebar .nv:nth-child(4),
-.app-frame .hub-sidebar .nv:last-child { margin-block-start: 9px }
 .app-frame .hub-sidebar .badge {
   position: static;
   display: inline-grid;
@@ -202,4 +200,66 @@
 @scope (:root[data-motion=allow]) {
   .app-frame .hub-sidebar .nav .nv { transition: color .16s ease, background-color .16s ease, border-color .16s ease }
   .app-frame .hub-heading { animation: stg-appear .2s ease-out }
+}
+
+.app-frame .hub-sidebar .nav .nv[aria-selected=true] {
+  border: 1px solid transparent;
+  background: var(--control-fill) padding-box, var(--control-edge) border-box;
+  box-shadow: none;
+  color: #fff;
+}
+.app-frame .hub-sidebar .nav .nv[aria-selected=true]:hover {
+  background: linear-gradient(var(--control-hover),var(--control-hover)) padding-box,
+    var(--control-fill) padding-box, var(--control-edge) border-box;
+}
+.app-frame .hub-credits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
+.app-frame .credit-column { display: grid; align-content: start; gap: 18px }
+.app-frame .saves-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  gap: 17px;
+}
+.app-frame .saves-page .save-current {
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  padding: clamp(16px, 2.4vw, 32px);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--surface), var(--accent) 10%), var(--bg-elevated));
+}
+.app-frame .saves-page .page-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  gap: 17px;
+}
+.app-frame .saves-page :is(.page-main,.side-card) {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  padding: clamp(14px, 2.2vw, 26px);
+  background: var(--bg-elevated);
+}
+.app-frame .saves-page .save-current .page-head { padding: 0 }
+.app-frame .looks button.look canvas { object-fit: fill; background: var(--bg-elevated); }
+.app-frame :is(.tool-recording,.tool-utilities > section,.mods-card,.pc-box) {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+}
+.app-frame .hub-card.library-game .library-image { height: clamp(162px, 23vw, 360px) }
+@media (max-width: 800px) {
+  .app-frame .hub-credits, .app-frame .saves-page .page-cols { grid-template-columns: minmax(0,1fr) }
+}
+@scope (:root[data-motion=allow]) {
+  .app-frame #pane > :is(section, div):not(.settings-shell) {
+    animation: hub-enter .23s ease-out both;
+  }
+}
+@keyframes hub-enter {
+  from { opacity: .63; translate: 0 5px }
+  to { opacity: 1; translate: none }
 }

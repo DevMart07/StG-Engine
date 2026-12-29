@@ -8,6 +8,8 @@ param(
     [string]$VerifiedEngine,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$VerifiedEngineSha256,
     [string]$ViseArchive,
+    [string]$SdlDirectory,
+    [string]$AchievementsArchive,
     [string]$RecorderDirectory,
     [string]$PresentMon,
     [string]$PresentMonNotice,

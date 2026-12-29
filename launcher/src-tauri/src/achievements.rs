@@ -87,9 +87,54 @@ fn summarize(source: &'static str, mut progress: BTreeMap<u32, u8>, catalog: Opt
     Ok(Progress { source, entries, total, unlocked, earned, available })
 }
 
+
+#[cfg(windows)]
+fn sumonoir_catalog(config: &crate::config::Config) -> Result<Option<String>> {
+    use sha2::{Digest, Sha256};
+    let Some(root) = config.paths.larp_exe.parent() else { return Ok(None) };
+    let dll = root.join("mods").join("Achievements.dll");
+    let Some(meta) = crate::mods::metadata(&dll)? else { return Ok(None) };
+    if !meta.is_file() || meta.len() > 32 * 1024 * 1024 { return Ok(None); }
+    let bytes = std::fs::read(dll)?;
+    // Official v3.2.1 asset digest. Only that exact file has these verified
+    // offsets. Read its own metadata locally without redistributing the content.
+    if format!("{:X}", Sha256::digest(&bytes)) !=
+        "6C5E386FE6D20D7D93411F0E4E4FA3E1E5BE2BE3148BBF46F53E1A508E4DFD83" {
+        return Ok(None);
+    }
+    let names = std::str::from_utf8(bytes.get(774840..777686).context("Missing SumoNoir catalog")?)?;
+    // SumoNoir Achievements 3.2.1, src/xbox.rs. Copyright 2026 SumoNoir, MIT.
+    const SCORES: [u32; 54] = [
+        5,20,20,20,20,50,10,25,15,15,25,25,100,40,20,40,15,20,10,10,15,15,15,30,
+        20,15,10,15,30,30,5,20,20,20,10,10,10,10,40,10,20,20,5,5,5,5,5,5,5,5,
+        20,15,15,15,
+    ];
+    let mut output = "# title=7952987A build=1.0.2.1".to_owned();
+    for (index, row) in names.lines().filter(|row| !row.starts_with('#')).enumerate() {
+        let id = row.split('\t').next().unwrap_or_default().parse::<usize>()?;
+        ensure!(id == index + 1, "SumoNoir catalog order changed");
+        let score = SCORES.get(index).context("Unexpected SumoNoir achievement")?;
+        use std::fmt::Write;
+        write!(output, "\n{row}\t{score}")?;
+    }
+    ensure!(output.lines().count() == 55, "Incomplete SumoNoir catalog");
+    Ok(Some(output))
+}
 #[tauri::command]
 pub(crate) fn stg_achievements(config: crate::config::Config) -> Result<Option<Progress>, String> {
-    load(&config.paths.data_dir).map_err(|e| format!("Achievement data unavailable. {e}"))
+    let progress = || -> Result<Option<Progress>> {
+        #[cfg(windows)]
+        if let Some(catalog) = sumonoir_catalog(&config)?
+            && let Some(local) = std::env::var_os("LOCALAPPDATA")
+        {
+            let folder = Path::new(&local).join("victory").join("Achievements");
+            if let Some(text) = read(&folder, "progress.txt")? {
+                return Ok(Some(summarize("SumoNoir Achievements 3.2.1", parse_text(&text)?, Some(&catalog))?));
+            }
+        }
+        load(&config.paths.data_dir)
+    };
+    progress().map_err(|e| format!("Achievement data unavailable. {e}"))
 }
 
 fn load(data: &Path) -> Result<Option<Progress>> {

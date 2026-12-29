@@ -776,6 +776,8 @@ async fn install_update(
 /// Community links the launcher may open. Only these fixed URLs are accepted.
 const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("credit-continued", "https://codefloe.com/ClemEsBot1/vodka-continued"),
+    ("credit-vicehook", "https://github.com/ACDevkit/ViceHook"),
+    ("credit-achievements", "https://github.com/Sumo1433/SumoNoir-Achievements"),
     ("credit-vise", "https://github.com/letilav0/VISE"),
     ("credit-kerosene", "https://github.com/ACDevkit/Kerosene"),
     ("credit-shadder", "https://github.com/shadder6/SHADDER"),

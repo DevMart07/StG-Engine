@@ -5,7 +5,7 @@ const tiers = {
   'max-fps': { width: 40, levels: 4, saturation: 43, vignette: false, logo: false },
   performance: { width: 64, levels: 8, saturation: 68, vignette: false, logo: false },
   balanced: { width: 112, levels: 16, saturation: 83, vignette: true, logo: false },
-  quality: { width: 224, levels: 12, saturation: 92, vignette: true, logo: true },
+  quality: { width: 140, levels: 12, saturation: 88, vignette: true, logo: true },
   'max-quality': { width: 320, levels: 0, saturation: 115, vignette: true, logo: true },
 } as const
 
@@ -24,8 +24,10 @@ function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HT
   if (!tier || !output) return
 
   const source = document.createElement('canvas')
-  const { width, height } = target
-  const factor = tier.width / width
+  const height = 128
+  const width = Math.max(160, Math.round(height * target.clientWidth / Math.max(1, target.clientHeight)))
+  if (target.width !== width) target.width = width
+  const factor = Math.min(1, tier.width / width)
   source.width = tier.width
   source.height = Math.round(height * factor)
   const draw = source.getContext('2d', { willReadFrequently: tier.levels > 0 })

@@ -136,6 +136,17 @@ Section "Kerosene" SEC_KEROSENE
 SectionEnd
 !endif
 
+!ifdef WITH_SDL
+Section "SDL3 window and controller runtime" SEC_SDL
+  SectionIn 1
+SectionEnd
+!endif
+!ifdef WITH_ACHIEVEMENTS
+Section "SumoNoir Achievements" SEC_ACHIEVEMENTS
+  SectionIn 1
+SectionEnd
+!endif
+
 Function .onSelChange
 !ifdef WITH_VISE
   ${IfNot} ${SectionIsSelected} ${SEC_VISE}
@@ -200,6 +211,16 @@ Function ReadSelectedComponents
 !ifdef WITH_KEROSENE
   ${If} ${SectionIsSelected} ${SEC_KEROSENE}
     StrCpy $Selected "$Selectedkerosene,"
+  ${EndIf}
+!endif
+!ifdef WITH_SDL
+  ${If} ${SectionIsSelected} ${SEC_SDL}
+    StrCpy $Selected "$Selectedsdl,"
+  ${EndIf}
+!endif
+!ifdef WITH_ACHIEVEMENTS
+  ${If} ${SectionIsSelected} ${SEC_ACHIEVEMENTS}
+    StrCpy $Selected "$Selectedachievements,"
   ${EndIf}
 !endif
   ${If} $Selected == ""

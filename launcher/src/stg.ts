@@ -14,12 +14,13 @@ export const logo = new URL('../../branding/StG-Engine-14.4.png', import.meta.ur
 export const session = { profile: 'auto', engine: false, observe: false, second: false, audit: false, card: false }
 const workerProfiles = ['auto', 'A', 'B', 'C']
 export function worker() {
-  return session.profile === 'auto' ? (state.config.launch.console === 'series-x' ? 'A' : 'B') : session.profile
+  return session.profile
 }
 
 function workers() {
-  const names: Record<string, string> = { auto: 'By console', A: 'Steady', B: 'Adaptive', C: 'Inherited' }
+  const names: Record<string, string> = { auto: '4+2 Direct', A: 'Steady', B: 'Adaptive', C: 'Inherited' }
   const descriptions: Record<string, string> = {
+    auto: 'Uses four regular readers and two helpers on compatible PCs. Other systems use the engine’s automatic layout.',
     A: 'Four regular loading workers with no burst helpers.',
     B: 'The engine chooses workers for this PC and adds helpers when reads back up.',
     C: 'Uses settings supplied by Windows or a test launcher. The 4+2 Direct trial uses this mode.',
@@ -27,7 +28,7 @@ function workers() {
   const effective = worker()
   return `<div class="stg-workers" role="group" aria-label="Game loading profile">
     ${workerProfiles.map(p => `<button data-worker="${p}" aria-pressed="${session.profile === p}"><b>${p === 'auto' ? 'Auto' : p}</b><span>${names[p]}</span></button>`).join('')}
-  </div><small>${session.profile === 'auto' ? (effective === 'A' ? 'Auto selects A for Series X.' : 'Auto selects B for adaptive loading on this console.') : 'Profile ' + effective + '.'} ${descriptions[effective]}</small>`
+  </div><small>${session.profile === 'auto' ? ('Default.') : 'Profile ' + effective + '.'} ${descriptions[effective]}</small>`
 }
 
 export function home() {

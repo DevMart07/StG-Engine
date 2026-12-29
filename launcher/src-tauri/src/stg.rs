@@ -50,20 +50,31 @@ pub(crate) fn stg_set_options(
 
 pub(crate) fn apply(child: &mut Command, console: &str) {
     let options = *SESSION.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(options) = options {
-        options.configure(child, console);
-    }
+    options.unwrap_or_default().configure(child, console);
 }
 
 impl Options {
-    fn configure(self, child: &mut Command, console: &str) {
+    fn configure(self, child: &mut Command, _console: &str) {
         if self.inherit_workers {
             return;
         }
         child.env("LARP_DEFER_LISTS", "0");
         child.env_remove("DARNER_DSTORAGE_WORKERS");
         child.env_remove("LARP_DSTORAGE_STARVATION_GUARD");
-        if self.four_workers.unwrap_or(console == "series-x") {
+        child.env_remove("STG_DSTORAGE_LAYOUT");
+        if self.four_workers.is_none() {
+            // The paired engine checks RAM, topology and all scheduler protections.
+            // Unsupported hosts retain its automatic pool rather than overriding it.
+            child.env("STG_DSTORAGE_LAYOUT", "4+2");
+            child.env("LARP_CARRIERS", "0");
+            child.env("LARP_THIN_ADAPTIVE_SHED", "0");
+            for key in ["LARP_DSTORAGE_PRIORITY", "STG_DSTORAGE_HELPER_BASE",
+                "LARP_DSTORAGE_TOPOLOGY_V2", "LARP_DSTORAGE_SHIELD", "LARP_DSTORAGE_LAND_PROTECT",
+                "LARP_DSTORAGE_BARRIER_PRIO"] {
+                child.env_remove(key);
+            }
+        }
+        if self.four_workers == Some(true) {
             child.env("LARP_DSTORAGE_WORKERS", "4");
         } else {
             // B uses the runtime's automatic selection, including burst helpers.
@@ -283,7 +294,7 @@ mod tests {
     #[test]
     fn child_profiles_and_independent_switches() {
         for (profile, console, four) in [
-            (None, "series-x", true),
+            (None, "series-x", false),
             (None, "series-s", false),
             (Some(false), "series-x", false),
             (Some(true), "series-s", true),
@@ -310,6 +321,7 @@ mod tests {
                 };
                 assert_eq!(env("LARP_DSTORAGE_WORKERS"), if four { "4" } else { "" });
                 assert_eq!(env("LARP_DEFER_LISTS"), "0");
+                assert_eq!(env("STG_DSTORAGE_LAYOUT"), if profile.is_none() { "4+2" } else { "" });
                 assert_eq!(env("LARP_DSTORAGE_STARVATION_GUARD"), "");
                 assert_eq!(env("DARNER_DSTORAGE_WORKERS"), "");
                 for (i, key) in [

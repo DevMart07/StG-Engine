@@ -22,12 +22,12 @@ function Add-ViseSetupMember($Entry,[string]$Group,[string]$Destination) {
 }
 
 if ($ViseArchive) {
-    $viseSha = '41347F3544E188437C1A8F82CA8F8CFAA033301BB4F0F22086AE75AD530D2468'
+    $viseSha = 'B874DC72A866B4664751E998F58DC87A9CF3FDD95AFE233F6984E1F7F20348AA'
     if ((Get-FileHash -LiteralPath $ViseArchive).Hash -ne $viseSha) {
-        throw 'VISE must be the reviewed official 0.9.10 Windows runner package.'
+        throw 'VISE must be the reviewed official 1.2.1 Windows runner package.'
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $stem = 'VISE-Runner-Bundle-0.9.10-windows-x64'
+    $stem = 'VISE-Runner-Bundle-1.2.1-windows-x64'
     $bundle = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath $ViseArchive).FullName)
     $memberGroups = [ordered]@{
         'vise_core.dll' = 'vise'
@@ -54,7 +54,7 @@ if ($ViseArchive) {
         }
         $receiptPath = Join-Path $Out 'vise-ownership.json'
         # Match the published dev.14.1 receipt byte for byte for this package.
-        $receipt = [ordered]@{ files = $owned; version = '0.9.10'; schema = 1 }
+        $receipt = [ordered]@{ files = $owned; version = '1.2.1'; schema = 1 }
         [IO.File]::WriteAllText($receiptPath, ($receipt | ConvertTo-Json -Depth 4))
         Add-SetupComponentFile vise '.stg-vise-managed.json' $receiptPath
 
@@ -123,4 +123,33 @@ if ($Rpc -or $RpcSha256) {
         throw 'StG Discord Rich Presence requires VISE and an explicitly pinned StG ASI.'
     }
     Add-SetupComponentFile rpc 'plugins\Vise_RPC_V2.asi' $Rpc
+}
+
+if ($SdlDirectory) {
+    $members = [ordered]@{
+        'SDL3.dll' = '66844F10251CC1C10619ED5D8E4E3224F564900EE6D69BA87D63DE782ADDAE40'
+        'sdl3-license.txt' = '1C040B8271B37E5076359F8FD54240E371114112924D2DF81EF87C7D6A1DFDFD'
+    }
+    foreach ($member in $members.Keys) {
+        $path = Join-Path $SdlDirectory $member
+        if ((Get-FileHash -LiteralPath $path).Hash -ne $members[$member]) {
+            throw "SDL 3.4.20 package member differs: $member"
+        }
+        Add-SetupComponentFile sdl $member $path
+    }
+}
+
+if ($AchievementsArchive) {
+    if ((Get-FileHash -LiteralPath $AchievementsArchive).Hash -ne '9B4B2C937EF1BF7C9746C147A6390E70AEE90B0F613344A60C8C79852FA7A361') {
+        throw 'Expected the official SumoNoir Achievements 3.2.1 archive.'
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath $AchievementsArchive).FullName)
+    try {
+        Add-ViseSetupMember ($archive.GetEntry('mods/Achievements.dll')) achievements 'mods\Achievements.dll'
+        Add-ViseSetupMember ($archive.GetEntry('LICENSE')) achievements 'licenses\SumoNoir-Achievements-MIT.txt'
+        if ((Get-FileHash -LiteralPath $files['mods\Achievements.dll']).Hash -ne '6C5E386FE6D20D7D93411F0E4E4FA3E1E5BE2BE3148BBF46F53E1A508E4DFD83') {
+            throw 'The packaged SumoNoir DLL differs from its official standalone asset.'
+        }
+    } finally { $archive.Dispose() }
 }
