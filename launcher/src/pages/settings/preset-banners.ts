@@ -30,14 +30,15 @@ function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HT
   const width = Math.max(160, Math.round(height * target.clientWidth / Math.max(1, target.clientHeight)))
   if (target.width !== width) target.width = width
   const factor = Math.min(1, tier.width / width)
-  source.width = tier.width
+  source.width = Math.round(width * factor)
   source.height = Math.round(height * factor)
   const draw = source.getContext('2d', { willReadFrequently: tier.levels > 0 })
   if (!draw) return
   draw.scale(factor, source.height / height)
-  const cropHeight = scene.width * height / width
+  const cropWidth = Math.min(scene.width, scene.height * width / height)
+  const cropHeight = cropWidth * height / width
   draw.filter = 'saturate(' + tier.saturation + '%)'
-  draw.drawImage(scene, 0, (scene.height - cropHeight) * .66, scene.width, cropHeight, 0, 0, width, height)
+  draw.drawImage(scene, (scene.width - cropWidth) / 2, (scene.height - cropHeight) * .66, cropWidth, cropHeight, 0, 0, width, height)
   draw.filter = 'none'
 
   const shade = draw.createLinearGradient(0, 0, width, height)
