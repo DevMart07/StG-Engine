@@ -86,7 +86,7 @@ if (!(Test-Path -LiteralPath "$Out\components.txt") -or $groups.Count -eq 0) { [
 $groups.Values | Sort-Object -Unique | ForEach-Object { "!define WITH_$($_.ToUpperInvariant())" } | Set-Content "$Out\component-options.nsh" -Encoding ascii
 if ($groups.Count -eq 0) { [IO.File]::WriteAllText("$Out\component-options.nsh", '') }
 $files.Keys|ForEach-Object {(Get-FileHash -LiteralPath $files[$_]).Hash+' '+$_}|Set-Content "$Out\payload.txt" -Encoding ascii
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/resource:$Out\components.txt,components" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/resource:$Out\components.txt,components" "/resource:$PSScriptRoot\stg-setup-previous-vise.sha256,previous-vise" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
 if($LASTEXITCODE){throw 'Setup helper failed'}
 & $Compiler /V2 "/DOUT=$Out" "$PSScriptRoot\stg-setup.nsi"
 if($LASTEXITCODE){throw 'Setup compilation failed'}

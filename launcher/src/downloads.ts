@@ -240,7 +240,7 @@ export function downloads(manage=false){
        ensureIdle()
        await inventory()
        const batch=eligible()
-       const external=selected()
+       const external=selected().sort((a,b)=>Number(b.id==="vise")-Number(a.id==="vise"))
        if(!batch.length&&!external.length)return say('No compatible updates available for this installation.')
        const plan=[
          ...external.map(p=>modTitle(p.id)+' '+providerUpdate(p)),

@@ -143,6 +143,18 @@ static class StGSetup {
             lines = r.ReadToEnd().Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries);
         var files = lines.ToDictionary(line => line.Substring(65), line => line.Substring(0,64));
         files.Add("Uninstall.exe", null);
+        // Exact intersection of the prior StG Recommended 0.9.10 package
+        // and the new managed component slots. Unknown local files never match.
+        var previousVise = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        using (var prior = new StreamReader(typeof(StGSetup).Assembly.GetManifestResourceStream("previous-vise"))) {
+            string row;
+            while ((row = prior.ReadLine()) != null) {
+                var name = row.Substring(65);
+                if (!previousVise.ContainsKey(name))
+                    previousVise.Add(name, new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                previousVise[name].Add(row.Substring(0, 64));
+            }
+        }
         var groups = new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         using (var stream = typeof(StGSetup).Assembly.GetManifestResourceStream("components")) {
             if (stream != null) using (var reader = new StreamReader(stream)) {
@@ -264,8 +276,21 @@ static class StGSetup {
         var names = files.Keys.OrderBy(n => n, StringComparer.Ordinal).ToArray();
         string done = Path.Combine(journal, "done");
         Safe(done);
+        string backupId = Path.Combine(journal, "backup-id");
+        Safe(backupId);
         Action recover = () => {
             bool rollback = !File.Exists(done);
+            string backup = null;
+            if (!rollback && !remove && File.Exists(backupId)) {
+                Guid id;
+                if (!Guid.TryParseExact(File.ReadAllText(backupId), "N", out id))
+                    throw new IOException("Invalid setup rollback identifier.");
+                backup = Path.Combine(root, ".stg-setup-rollback-" + id.ToString("N"));
+                Safe(backup);
+                Directory.CreateDirectory(backup);
+                if (installed != null && !File.Exists(Path.Combine(backup, "previous-owner.txt")))
+                    File.WriteAllText(Path.Combine(backup, "previous-owner.txt"), installed);
+            }
             for (int i = 0; i < names.Length; i++) {
                 string dest = Path.Combine(root, names[i]), slot = Path.Combine(journal, i.ToString());
                 Safe(slot); Safe(slot+".new"); Safe(slot+".add");
@@ -273,6 +298,18 @@ static class StGSetup {
                     File.Delete(dest);
                     File.Move(slot, dest);
                 } else if (rollback && File.Exists(slot+".add")) File.Delete(dest);
+                if (backup != null && File.Exists(slot)) {
+                    string saved = Path.Combine(backup, "previous", names[i]);
+                    Safe(saved);
+                    Directory.CreateDirectory(Path.GetDirectoryName(saved));
+                    File.Move(slot, saved);
+                }
+                if (backup != null && File.Exists(slot+".add")) {
+                    string addition = Path.Combine(backup, "created", names[i]);
+                    Safe(addition);
+                    Directory.CreateDirectory(Path.GetDirectoryName(addition));
+                    File.WriteAllText(addition, files[names[i]] ?? Hash(dest));
+                }
                 File.Delete(slot); File.Delete(slot+".new"); File.Delete(slot+".add");
             }
             // Commit ownership only after all payload slots have committed. If
@@ -285,13 +322,14 @@ static class StGSetup {
             }
             File.Delete(next);
             File.Delete(done);
-            File.Delete(stamp);
+            File.Delete(stamp); File.Delete(backupId);
             Directory.Delete(journal);
         };
         if (Directory.Exists(journal)) recover();
         Directory.CreateDirectory(journal);
         try {
             File.WriteAllText(stamp, payloadId);
+            if (!remove && installed != null) File.WriteAllText(backupId, Guid.NewGuid().ToString("N"));
             for (int i = 0; i < names.Length; i++) {
                 string name = names[i], dest = Path.Combine(root, name), slot = Path.Combine(journal, i.ToString());
                 if (!wants(name)) continue;
@@ -306,8 +344,10 @@ static class StGSetup {
                     }
                     continue;
                 }
-                if (!remove && groups.ContainsKey(name) && name.EndsWith(".asi", StringComparison.OrdinalIgnoreCase)
-                    && (File.Exists(dest + ".disabled") || File.Exists(dest + ".off")))
+                if (!remove && groups.ContainsKey(name) &&
+                    (name.EndsWith(".asi", StringComparison.OrdinalIgnoreCase) || name == @"mods\Achievements.dll")
+                    && (File.Exists(dest + ".disabled") || File.Exists(dest + ".off") ||
+                        File.Exists(Path.Combine(Path.GetDirectoryName(dest), ".disabled", Path.GetFileName(dest)))))
                     throw new IOException("An optional mod was disabled at " + name + ". Keep it disabled with Custom setup.");
                 if (File.Exists(dest) && files[name] != null) {
                     string current = Hash(dest);
@@ -316,15 +356,14 @@ static class StGSetup {
                         Dev14Vise.TryGetValue(name, out previous) && current == previous;
                     bool reviewedRecorderUpgrade = installed == "StG Engine 0.1.0-dev.14.2"
                         && previousRecorder.TryGetValue(name, out previous) && current == previous;
-                    // The dev.14.2 setup receipt has the same VISE foundation without Luau.
-                    // Package members are verified individually before replacing them.
-                    bool reviewedViseReceipt = upgrade && installed == "StG Engine 0.1.0-dev.14.2"
-                        && name == ".stg-vise-managed.json"
-                        && current == "F1CB1A928738E27CA13962D192AD4B39C9FC64B39E0695C1CD61990889955BF6";
+                    System.Collections.Generic.HashSet<string> allowed;
+                    bool reviewedViseReceipt = installed != null && chosen.Contains("vise", StringComparer.Ordinal)
+                        && previousVise.TryGetValue(name, out allowed) && allowed.Contains(current);
                     if (groups.ContainsKey(name) && !remove && current != files[name] &&
                         !reviewedMigration && !reviewedRecorderUpgrade && !reviewedViseReceipt)
                         throw new IOException("A different optional component already owns " + name + ". Keep it with Custom setup, or use the launcher component manager to reconcile it.");
                     if (remove && current != files[name]) continue;
+                    if (!remove && current == files[name]) continue;
                 }
                 if (!remove) {
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));

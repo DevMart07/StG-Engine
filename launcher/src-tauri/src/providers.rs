@@ -19,6 +19,7 @@ use std::{
 };
 use tauri::{Manager, ipc::Channel};
 mod achievements;
+mod bundled_kerosene;
 mod managed;
 pub(crate) mod vise;
 const K: &str = "ACDevkit/Kerosene";
@@ -350,7 +351,17 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
         {
             r.installed = (*version).into();
             r.manual = true;
-            r.status = format!("{state} · provided by VISE. Standalone Kerosene updates require a different hook layout.");
+            r.status = format!("{state} · Installed with a single VISE ViceHook.");
+            if *version == "0.14.5-alpha" {
+                if bundled_kerosene::available(root).unwrap_or(false) {
+                    r.manual = false;
+                    r.update_version = "0.15.0-alpha".into();
+                    r.actions.push("update".into());
+                    r.status.push_str(" A verified update is available for this VISE foundation.");
+                } else {
+                    r.status.push_str(" Update VISE first. The reviewed VISE 1.2.1 transition includes the bundled Kerosene update.");
+                }
+            }
             return r;
         }
     }
@@ -466,6 +477,19 @@ fn apply(
     CANCEL.store(false, Ordering::Release);
     let root = root()?;
     let state = app.state::<Launcher>();
+    if id == "kerosene" && version == "0.15.0-alpha" && bundled_kerosene::available(&root).unwrap_or(false) {
+        ensure!(matches!(action.as_str(), "update" | "auto_update") && !state.runner.busy(), "Stop gameplay before updating");
+        let release = official_vise("1.2.1")?;
+        let url = format!("https://github.com/{V}/releases/download/v1.2.1/{}.zip", release.stem);
+        let bytes = download(&root, Package {
+            url: &url, size: release.size, sha256: &release.digest,
+        }, &progress, &state)?;
+        cancelled()?;
+        let _guard = crate::updater::begin_file_transaction()?;
+        let _installation = crate::instance::lock_install(&root)?;
+        return crate::change_mod(&state, || bundled_kerosene::apply(&root, &release, &bytes))
+            .map_err(anyhow::Error::msg);
+    }
     if id == "achievements" {
         return achievements::apply(&root, &state, &action, &version, &progress);
     }
@@ -503,13 +527,14 @@ fn apply(
                     vise::fresh_install(&root, &release, entries)
                 }).map_err(anyhow::Error::msg);
             }
-            let (expected, entries) = vise::modern_plan(&root, &release, bytes, repair)?;
+
             cancelled()?;
             let _guard = crate::updater::begin_file_transaction()?;
             let _installation = crate::instance::lock_install(&root)?;
             return crate::change_mod(&state, || {
                 let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
                 ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
+                let (expected, entries) = vise::modern_plan(&root, &release, bytes, repair)?;
                 vise::modern_install(&root, &release, expected, entries, repair)
             }).map_err(anyhow::Error::msg);
         }

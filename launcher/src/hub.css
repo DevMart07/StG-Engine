@@ -263,3 +263,24 @@
   from { opacity: .63; translate: 0 5px }
   to { opacity: 1; translate: none }
 }
+
+@media (min-width: 2100px) and (min-aspect-ratio: 19/9) {
+  .app-frame {
+    --wide: 2400px;
+    --inset: clamp(30px, 2.2vw, 64px);
+    --side: clamp(290px, 15vw, 410px);
+  }
+  .app-frame #canvas .canvas-inner { width: 100%; max-width: 2400px }
+  .app-frame .stg-home {
+    grid-template-columns: minmax(0, 1fr) clamp(400px, 25vw, 650px);
+    align-items: start;
+  }
+  .app-frame .home-overview { grid-template-columns: minmax(0, 1fr) }
+  .app-frame .stg-hero { height: clamp(285px, 53vh, 555px) }
+  .app-frame .hub-credits { grid-template-columns: minmax(320px, .75fr) minmax(0, 1.25fr) }
+  .app-frame .hub-card p, .app-frame .saves-page .side-card p { max-width: 70ch }
+  .app-frame .settings-layout { grid-template-columns: minmax(0, 1fr) var(--side) }
+  .app-frame .settings-content { max-width: 1480px }
+  .app-frame .looks button.look canvas { height: 83px }
+  .app-frame .looks button.look { min-height: 120px }
+}

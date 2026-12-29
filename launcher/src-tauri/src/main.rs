@@ -787,6 +787,8 @@ const COMMUNITY_LINKS: &[(&str, &str)] = &[
     ("report-issue", diagnostics::ISSUE_URL),
     ("fluxer", "https://fluxer.gg/KWtkSeP9"),
     ("kofi", "https://ko-fi.com/skuza"),
+    ("provider-achievements", "https://github.com/Sumo1433/SumoNoir-Achievements"),
+    ("provider-achievements-notes", "https://github.com/Sumo1433/SumoNoir-Achievements/releases"),
     ("provider-vise", "https://github.com/letilav0/VISE"),
     ("provider-kerosene", "https://github.com/ACDevkit/Kerosene"),
     ("provider-vise-notes", "https://github.com/letilav0/VISE/releases"),

@@ -5,7 +5,7 @@ const tiers = {
   'max-fps': { width: 40, levels: 4, saturation: 43, vignette: false, logo: false },
   performance: { width: 64, levels: 8, saturation: 68, vignette: false, logo: false },
   balanced: { width: 112, levels: 16, saturation: 83, vignette: true, logo: false },
-  quality: { width: 140, levels: 12, saturation: 88, vignette: true, logo: true },
+  quality: { width: 220, levels: 12, saturation: 86, vignette: true, logo: true },
   'max-quality': { width: 320, levels: 0, saturation: 115, vignette: true, logo: true },
 } as const
 
@@ -54,8 +54,20 @@ function drawBanner(target: HTMLCanvasElement, scene: HTMLImageElement, logo: HT
     // Crop only the transparent padding outside the original letter artwork.
     const logoHeight = height - 23
     const logoWidth = logoHeight * 1144 / 750
-    draw.drawImage(logo, 55, 255, 1144, 750,
-      (width - logoWidth) / 2, (height - logoHeight) / 2, logoWidth, logoHeight)
+    const left = (width - logoWidth) / 2
+    const top = (height - logoHeight) / 2
+    if (target.dataset.art === 'quality') {
+      // Soften the mark itself at card scale, independently of the backdrop.
+      const preview = document.createElement('canvas')
+      preview.width = 42
+      preview.height = 28
+      preview.getContext('2d')?.drawImage(logo, 55, 255, 1144, 750, 0, 0, 42, 28)
+      draw.filter = 'blur(1.3px) contrast(.86) saturate(.78)'
+      draw.drawImage(preview, left, top, logoWidth, logoHeight)
+      draw.filter = 'none'
+    } else {
+      draw.drawImage(logo, 55, 255, 1144, 750, left, top, logoWidth, logoHeight)
+    }
   } else {
     draw.font = '900 76px Arial, sans-serif'
     draw.textAlign = 'center'

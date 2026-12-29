@@ -291,7 +291,7 @@ pub(super) fn fresh_install(root: &Path, release: &OfficialVise, entries: Vec<(P
     })?;
     Ok(format!("VISE {} installed. Optional plugins remain separate. Transaction files: {}", release.version, backup.display()))
 }
-fn package_member(zip: &mut zip::ZipArchive<Cursor<Vec<u8>>>, path: &str, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn package_member(zip: &mut zip::ZipArchive<Cursor<Vec<u8>>>, path: &str, limit: u64) -> Result<Vec<u8>> {
     let mut file = zip.by_name(path)?;
     ensure!(file.is_file() && file.size() <= limit, "Unexpected VISE member size or type: {path}");
     let mut bytes = Vec::new();
@@ -364,12 +364,14 @@ pub(super) fn modern_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>, r
     }
     let record = ownership(root)?;
     let expected = installed_members(root, &record, repair)?;
-    let entries = modern_package(bytes, release, &expected)?;
+    let addons = if repair { Vec::new() } else { bundled_kerosene::transition(root, release, &bytes)? };
+    let mut entries = modern_package(bytes, release, &expected)?;
     if repair {
         let repaired: Ownership = serde_json::from_slice(&entries.last().context("Missing repair receipt")?.1)?;
         ensure!(repaired.files.iter().all(|(name, hash)| record.files.get(name) == Some(hash)),
             "The official archive does not match the installed release. Use Update to select a newer release.");
     }
+    entries.extend(addons);
     Ok((expected, entries))
 }
 
@@ -387,7 +389,9 @@ pub(super) fn modern_install(root: &Path, release: &OfficialVise, expected: BTre
         Ok(())
     })?;
     let result = if repair { "repaired" } else { "installed" };
-    Ok(format!("VISE {} {result}. Custom plugins were retained and may require updates. Rollback files: {}", release.version, backup.display()))
+    let addons = if entries.iter().any(|(path, _)| path.file_name().and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("Kerosene.asi"))) { " Bundled ViceHook and Kerosene updated together." } else { "" };
+    Ok(format!("VISE {} {result}.{addons} Custom plugins were retained and may require updates. Rollback files: {}", release.version, backup.display()))
 }
 #[cfg(test)]
 mod tests {
