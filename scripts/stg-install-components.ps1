@@ -40,6 +40,8 @@ if ($ViseArchive) {
         'licenses/vicehook.txt' = 'vise'
         'plugins/vise-mnk.asi' = 'mnk'
         'plugins/vise-vfs.asi' = 'vfs'
+        'plugins/vise-luau.asi' = 'luau'
+        'licenses/Luau.txt' = 'luau'
     }
     try {
         $owned = [ordered]@{}

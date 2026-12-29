@@ -159,7 +159,7 @@ static class StGSetup {
         var chosen = selection == null ? offered : (selection == "-" ? new string[0] : selection.Split(new[]{','}, StringSplitOptions.RemoveEmptyEntries));
         if (chosen.Any(group => !offered.Contains(group, StringComparer.Ordinal)))
             throw new IOException("An unavailable component was selected.");
-        if (!remove && chosen.Any(group => new[]{"recording","rpc","mnk","vfs","kerosene"}.Contains(group))
+        if (!remove && chosen.Any(group => new[]{"recording","rpc","mnk","vfs","luau","kerosene"}.Contains(group))
             && !chosen.Contains("vise", StringComparer.Ordinal))
             throw new IOException("Select the VISE foundation for its recording, input, VFS and mod components.");
         const string parkedRecorder = @"plugins\Vise_Performance_Diagnostics.asi.stg-off";

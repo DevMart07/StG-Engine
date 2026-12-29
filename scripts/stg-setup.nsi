@@ -122,6 +122,11 @@ Section "VISE virtual file system support" SEC_VFS
   SectionIn 1
 SectionEnd
 !endif
+!ifdef WITH_LUAU
+Section "VISE Luau script runtime" SEC_LUAU
+  SectionIn 1
+SectionEnd
+!endif
 !ifdef WITH_KEROSENE
 Section "Kerosene" SEC_KEROSENE
   SectionIn 1
@@ -142,6 +147,9 @@ Function .onSelChange
 !endif
 !ifdef WITH_VFS
     !insertmacro UnselectSection ${SEC_VFS}
+!endif
+!ifdef WITH_LUAU
+    !insertmacro UnselectSection ${SEC_LUAU}
 !endif
 !ifdef WITH_KEROSENE
     !insertmacro UnselectSection ${SEC_KEROSENE}
@@ -179,6 +187,11 @@ Function ReadSelectedComponents
 !ifdef WITH_VFS
   ${If} ${SectionIsSelected} ${SEC_VFS}
     StrCpy $Selected "$Selectedvfs,"
+  ${EndIf}
+!endif
+!ifdef WITH_LUAU
+  ${If} ${SectionIsSelected} ${SEC_LUAU}
+    StrCpy $Selected "$Selectedluau,"
   ${EndIf}
 !endif
 !ifdef WITH_KEROSENE
