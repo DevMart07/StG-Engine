@@ -291,7 +291,7 @@ pub(super) fn fresh_install(root: &Path, release: &OfficialVise, entries: Vec<(P
     })?;
     Ok(format!("VISE {} installed. Optional plugins remain separate. Transaction files: {}", release.version, backup.display()))
 }
-pub(super) fn package_member(zip: &mut zip::ZipArchive<Cursor<Vec<u8>>>, path: &str, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn package_member<R: Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>, path: &str, limit: u64) -> Result<Vec<u8>> {
     let mut file = zip.by_name(path)?;
     ensure!(file.is_file() && file.size() <= limit, "Unexpected VISE member size or type: {path}");
     let mut bytes = Vec::new();

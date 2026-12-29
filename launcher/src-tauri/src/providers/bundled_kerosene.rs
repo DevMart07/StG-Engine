@@ -77,8 +77,10 @@ pub(super) fn transition(root: &Path, release: &OfficialVise, runner: &[u8]) -> 
             bail!("Unreviewed bundled Kerosene file: {name}");
         };
         ensure!(unique.insert(path.to_ascii_lowercase()) && file.size() <= 16 << 20, "Invalid Kerosene entry: {name}");
+        let size = file.size();
         let mut bytes = Vec::new();
-        (&mut file.take((16 << 20) + 1)).read_to_end(&mut bytes)?;
+        file.take((16 << 20) + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() as u64 == size, "Incomplete Kerosene archive member");
         let digest = format!("{:X}", Sha256::digest(&bytes));
         let dest = root.join(&path);
         if path == slot {
