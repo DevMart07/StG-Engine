@@ -276,7 +276,7 @@ impl Runner {
         let vendor = hardware.vendor_id;
         let nvidia = configure_for_vendor(&mut config, kind, vendor)?;
         self.check_cancelled()?;
-        let mut first = planned(&ctx, &config, &root, kind, false)?;
+        let mut first = planned(&ctx, &config, &root, kind, false, base)?;
         self.check_cancelled()?;
         let overrides = if kind == Kind::Play {
             let changes = ctx.settings_changes(&config, changes);
@@ -333,7 +333,7 @@ impl Runner {
             for line in crate::diagnostics::startup_memory_lines(&hardware) {
                 output.note(line);
             }
-            let result = runner.run(&ctx, first, &config, &root, nvidia, &mut output);
+            let result = runner.run(&ctx, first, &config, &root, nvidia, &mut output, &base);
             if kind == Kind::Play
                 && config.launch.auto_minimize
                 && let Some(window) = output.app.get_webview_window("main")
@@ -462,6 +462,7 @@ impl Runner {
         root: &Path,
         nvidia: bool,
         output: &mut Output,
+        settings_base: &Path,
     ) -> Result<RunReport> {
         let kind = output.status.kind;
         if apply_truekeys_compat(
@@ -514,7 +515,7 @@ impl Runner {
             check_component_transaction(root)?;
             config.validate()?;
             output.note("Restart confirmed. Launching with the same profile.");
-            first = planned(ctx, config, root, kind, false)?;
+            first = planned(ctx, config, root, kind, false, settings_base)?;
             apply_truekeys_compat(&mut first, kind, &config.paths.game_dir, ctx.mouse_override().as_deref());
             output.note(format!("Restart validation and launch planning took {} ms.", validation.elapsed().as_millis()));
         };
@@ -524,7 +525,7 @@ impl Runner {
         {
             output.message("Applying NVIDIA shader profile (UAC prompt)…");
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
-                let recheck = planned(ctx, config, root, kind, false)?;
+                let recheck = planned(ctx, config, root, kind, false, settings_base)?;
                 return self.execute(recheck, output, false, false, &mut false);
             }
         }
@@ -534,7 +535,7 @@ impl Runner {
             output.message("Translating shaders in compatibility mode");
             output.note("This runtime uses translate. Compatibility mode may leave the gameplay cache unchanged.");
             self.check_cancelled()?;
-            let fallback = planned(ctx, config, root, kind, true)?;
+            let fallback = planned(ctx, config, root, kind, true, settings_base)?;
             let mut report = self.execute(fallback, output, false, false, &mut false)?;
             report.compatibility_mode = true;
             return Ok(report);

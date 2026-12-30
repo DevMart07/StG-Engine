@@ -72,8 +72,9 @@ pub(super) fn planned(
     root: &Path,
     kind: Kind,
     translate: bool,
+    settings_base: &Path,
 ) -> Result<Command> {
-    planned_with_writes(ctx, config, root, kind, translate, true)
+    planned_with_writes(ctx, config, root, kind, translate, true, settings_base)
 }
 
 fn planned_with_writes(
@@ -83,11 +84,12 @@ fn planned_with_writes(
     kind: Kind,
     translate: bool,
     write: bool,
+    settings_base: &Path,
 ) -> Result<Command> {
     let warp = ctx.warp();
     let display = crate::displays::output(config);
     let create = |write| -> Result<Command> {
-        let mut child = build(ctx, config, root, kind, warp.as_deref(), write, display)?;
+        let mut child = build(ctx, config, root, kind, warp.as_deref(), write, display, settings_base)?;
         append_action_args(&mut child, config, kind, translate);
         Ok(child)
     };
@@ -102,7 +104,14 @@ fn planned_with_writes(
 }
 
 #[cfg(windows)]
-pub(super) fn playtest_command(mut config: Config, kind: Kind, vendor: u32) -> Result<Command> {
+#[cfg(test)]
+pub(super) fn playtest_command(config: Config, kind: Kind, vendor: u32) -> Result<Command> {
+    let base = config.paths.larp_exe.parent().context("Engine path has no parent")?;
+    playtest_command_in(config.clone(), kind, vendor, base)
+}
+
+#[cfg(windows)]
+fn playtest_command_in(mut config: Config, kind: Kind, vendor: u32, settings_base: &Path) -> Result<Command> {
     // Match Config::load's Windows launch migrations without saving the preview.
     // Validation below rejects unsupported languages instead of guessing a fallback.
     let exe = std::env::current_exe()?;
@@ -120,7 +129,7 @@ pub(super) fn playtest_command(mut config: Config, kind: Kind, vendor: u32) -> R
     let ctx = LaunchContext::new(&mut config, kind)?;
     let root = runtime_dir(&config.paths.larp_exe)?;
     configure_for_vendor(&mut config, kind, Some(vendor))?;
-    planned_with_writes(&ctx, &config, &root, kind, false, false)
+    planned_with_writes(&ctx, &config, &root, kind, false, false, settings_base)
 }
 
 // Read the saved configuration without settings writes or UI startup.
@@ -134,7 +143,7 @@ pub(crate) fn export_playtest_plan() -> Result<()> {
     let vendor = hardware.vendor_id.context("Unknown graphics adapter")?;
     ensure!(matches!(vendor, 0x10de | 0x1002), "Unsupported vendor");
     let command = |kind| -> Result<_> {
-        let cmd = playtest_command(config.clone(), kind, vendor)?;
+        let cmd = playtest_command_in(config.clone(), kind, vendor, Path::new(&args[0]))?;
         let utf8 = |s: &std::ffi::OsStr| s.to_str().map(str::to_owned).context("Non-UTF8 plan");
         let mut env = std::collections::BTreeMap::new();
         for (key, value) in cmd.get_envs() {

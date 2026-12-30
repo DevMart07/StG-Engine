@@ -199,8 +199,17 @@ async fn hardware_info() -> Reply<hardware::Hardware> {
 }
 
 #[tauri::command]
-fn check_path(key: String, path: PathBuf) -> Reply<()> {
-    reply(platform::check_path(&key, &path))
+fn check_path(state: State<'_, Launcher>, key: String, path: PathBuf) -> Reply<()> {
+    checked_path(&key, &path, &state.base)
+}
+
+fn checked_path(key: &str, path: &Path, base: &Path) -> Reply<()> {
+    if key == "bindings" && bindings::is_local_path(path, base)
+        && matches!(path.try_exists(), Ok(false))
+    {
+        return Ok(());
+    }
+    reply(platform::check_path(key, path))
 }
 
 #[tauri::command]

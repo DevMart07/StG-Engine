@@ -152,6 +152,7 @@ pub(super) fn prepare_command_for_gpu(
         kind,
         true,
         LaunchAdapter {
+            settings_base: root,
             warp,
             display: None,
             nvidia_arch,
@@ -173,6 +174,7 @@ pub(crate) fn dry_check(mut config: Config) -> Result<String> {
         ctx.inherited("LARP_WARP"),
         false,
         None,
+        root,
     )?;
     ctx.preflight(&child, true)
 }
@@ -185,6 +187,7 @@ pub(super) fn build(
     warp: Option<&std::ffi::OsStr>,
     write: bool,
     display: Option<(u32, u32)>,
+    settings_base: &Path,
 ) -> Result<Command> {
     build_for_adapter(
         ctx,
@@ -193,6 +196,7 @@ pub(super) fn build(
         kind,
         write,
         LaunchAdapter {
+            settings_base,
             warp,
             display,
             nvidia_arch: || {
@@ -204,6 +208,7 @@ pub(super) fn build(
 }
 
 struct LaunchAdapter<'a> {
+    settings_base: &'a Path,
     warp: Option<&'a std::ffi::OsStr>,
     display: Option<(u32, u32)>,
     nvidia_arch: fn() -> Option<String>,
@@ -239,6 +244,17 @@ fn audio_defaults_fill_only_unset_fields() {
     );
 }
 
+fn create_default_bindings(file: &Path) -> Result<()> {
+    if !file.is_file()
+        && let Err(error) = crate::bindings::create_defaults(file)
+        && !file.is_file()
+    {
+        // A simultaneous editor save may have created it first.
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn build_for_adapter(
     ctx: &LaunchContext,
     config: &Config,
@@ -248,6 +264,7 @@ fn build_for_adapter(
     adapter: LaunchAdapter<'_>,
 ) -> Result<Command> {
     let LaunchAdapter {
+        settings_base,
         warp,
         display,
         nvidia_arch,
@@ -327,7 +344,16 @@ fn build_for_adapter(
         }
         let data = config::data_dir(&paths.data_dir)?;
         child.env("LARP_DATA_DIR", data);
-        let bindings_file = if saved_bindings {
+        let local_bindings = crate::bindings::is_local_path(&paths.bindings, settings_base);
+        let bindings_file = if local_bindings {
+            // The engine gives this variable precedence over its bindings file.
+            // Keep the new install's UI, saved setting and game in agreement.
+            child.env_remove("LARP_PROMPTS");
+            if write && !saved_bindings {
+                create_default_bindings(&paths.bindings)?;
+            }
+            Some(paths.bindings.clone())
+        } else if saved_bindings {
             Some(paths.bindings.clone())
         } else if ctx.inherited("LARP_MNK_BINDINGS").is_some() {
             None
@@ -347,14 +373,7 @@ fn build_for_adapter(
                 root,
                 None,
                 |file| {
-                    if !file.is_file()
-                        && let Err(err) = crate::bindings::create_defaults(file)
-                    {
-                        // A simultaneous editor save may have created it first.
-                        if !file.is_file() {
-                            return Err(err);
-                        }
-                    }
+                    create_default_bindings(file)?;
                     Ok(file.to_owned())
                 },
             )

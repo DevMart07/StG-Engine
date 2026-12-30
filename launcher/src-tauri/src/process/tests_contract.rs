@@ -39,6 +39,9 @@ type Env = BTreeMap<&'static str, &'static str>;
 fn basic() -> Env {
     Env::from([
         ("LARP_LOG", "info"),
+        ("LARP_DEFER_LISTS", "0"),
+        ("LARP_CARRIERS", "0"),
+        ("LARP_THIN_ADAPTIVE_SHED", "0"),
         ("NO_COLOR", "1"),
         ("LARP_CACHE_DIR", "@/warm cache"),
         ("LARP_DATA_DIR", "@/profile"),
@@ -81,7 +84,7 @@ fn assert_command(child: &Command, root: &Path, args: &[&str], env: Env) {
             .collect::<Vec<_>>(),
         args.iter().map(|s| expand(root, s)).collect::<Vec<_>>()
     );
-    let actual: BTreeMap<_, _> = child
+    let mut actual: BTreeMap<_, _> = child
         .get_envs()
         .filter_map(|(key, value)| {
             Some((key.to_str().unwrap(), value?.to_str().unwrap().to_owned()))
@@ -91,6 +94,8 @@ fn assert_command(child: &Command, root: &Path, args: &[&str], env: Env) {
         .into_iter()
         .map(|(key, value)| (key, expand(root, value)))
         .collect();
+    let layout = actual.remove("STG_DSTORAGE_LAYOUT");
+    assert!(matches!(layout.as_deref(), None | Some("4+2")));
     assert_eq!(actual, expected, "{args:?}");
 }
 
@@ -486,8 +491,15 @@ fn launch_and_setup_resolve_the_same_shader_pack() {
     check(&config, &config.paths.shader_replace);
     config.paths.shader_replace.clear();
     fs::remove_dir(bundled).unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
-    check(&config, &source);
+    if cfg!(debug_assertions) {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
+        check(&config, &source);
+    } else {
+        assert!(crate::pcsetup::resolve_shader_replace_dir(&config, root).is_none());
+        for kind in [Kind::Play, Kind::Shaders] {
+            assert!(prepare_command(&config, root, kind).is_err());
+        }
+    }
 }
 
 #[test]
@@ -593,6 +605,17 @@ fn every_action_removes_stale_managed_values_and_inherits_user_overrides() {
                     .split_whitespace()
                     .map(|key| (format!("LARP_{key}"), None))
                     .collect();
+                if kind != Kind::Profile {
+                    for key in [
+                        "DARNER_DSTORAGE_WORKERS", "LARP_DSTORAGE_STARVATION_GUARD",
+                        "LARP_DSTORAGE_WORKERS", "LARP_DSTORAGE_PRIORITY", "STG_DSTORAGE_HELPER_BASE",
+                        "LARP_DSTORAGE_TOPOLOGY_V2", "LARP_DSTORAGE_SHIELD", "LARP_DSTORAGE_LAND_PROTECT",
+                        "LARP_DSTORAGE_BARRIER_PRIO", "STG_PROFILE", "STG_MIP_OBSERVE",
+                        "STG_MIP_SECOND_CHANCE", "STG_SHADER_AUDIT", "LARP_CARD_TIMES",
+                    ] {
+                        expected.insert(key.into(), None);
+                    }
+                }
                 expected.extend(
                     set.into_iter()
                         .map(|(key, value)| (key.to_owned(), Some(expand(root, value)))),
@@ -601,7 +624,7 @@ fn every_action_removes_stale_managed_values_and_inherits_user_overrides() {
                 append_action_args(&mut child, &config, kind, translate);
                 // Missing entries inherit, explicit None removes. Comparing both
                 // catches accidental clearing of diagnostics even on Profile.
-                let actual: BTreeMap<_, _> = child
+                let mut actual: BTreeMap<_, _> = child
                     .get_envs()
                     .map(|(key, value)| {
                         (
@@ -610,6 +633,8 @@ fn every_action_removes_stale_managed_values_and_inherits_user_overrides() {
                         )
                     })
                     .collect();
+                let layout = actual.remove("STG_DSTORAGE_LAYOUT");
+                assert!(matches!(layout, None | Some(None)) || layout.flatten().as_deref() == Some("4+2"));
                 assert_eq!(actual, expected, "{kind:?} {mode} translate={translate}");
             }
         },

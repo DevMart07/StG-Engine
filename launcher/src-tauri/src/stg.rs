@@ -107,6 +107,8 @@ fn profile_c_preserves_child_environment() {
     let mut child = Command::new("fixture");
     child.env("LARP_DSTORAGE_WORKERS", "7");
     child.env("LARP_DEFER_LISTS", "1");
+    child.env("LARP_CARRIERS", "1");
+    child.env("LARP_THIN_ADAPTIVE_SHED", "1");
     child.env("LARP_CARD_TIMES", "2");
     child.env_remove("LARP_DSTORAGE_STARVATION_GUARD");
     let before = child.get_envs().map(|(key, value)| {
@@ -340,6 +342,10 @@ mod tests {
                 };
                 assert_eq!(env("LARP_DSTORAGE_WORKERS"), if four { "4" } else { "" });
                 assert_eq!(env("LARP_DEFER_LISTS"), "0");
+                if profile.is_none() {
+                    assert_eq!(env("LARP_CARRIERS"), "0");
+                    assert_eq!(env("LARP_THIN_ADAPTIVE_SHED"), "0");
+                }
                 assert_eq!(env("STG_DSTORAGE_LAYOUT"), if profile.is_none() { "4+2" } else { "" });
                 assert_eq!(env("LARP_DSTORAGE_STARVATION_GUARD"), "");
                 assert_eq!(env("DARNER_DSTORAGE_WORKERS"), "");

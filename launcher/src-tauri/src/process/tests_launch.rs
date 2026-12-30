@@ -15,7 +15,7 @@ fn playtest_export_matches_full_and_play_without_writing() {
         let mut normal = cfg.clone();
         normal.launch.prepare_mode = "full".into();
         configure_for_vendor(&mut normal, kind, Some(0x10de)).unwrap();
-        let live = planned(&LaunchContext, &normal, root, kind, false).unwrap();
+        let live = planned(&LaunchContext, &normal, root, kind, false, root).unwrap();
         assert_eq!(dry.get_program(), live.get_program());
         assert_eq!(dry.get_current_dir(), live.get_current_dir());
         assert!(dry.get_args().eq(live.get_args()));
@@ -45,7 +45,7 @@ fn playtest_migrates_legacy_launch_settings_like_gui_without_saving() {
         assert_eq!(fs::read(&path).unwrap(), original);
         let mut gui = Config::load(root).unwrap();
         configure_for_vendor(&mut gui, Kind::Play, Some(0x10de)).unwrap();
-        let live = planned(&LaunchContext, &gui, root, Kind::Play, false).unwrap();
+        let live = planned(&LaunchContext, &gui, root, Kind::Play, false, root).unwrap();
         assert_eq!(dry.get_program(), live.get_program());
         assert!(dry.get_args().eq(live.get_args()));
         assert!(dry.get_envs().eq(live.get_envs()));
@@ -263,7 +263,7 @@ fn auto_resolution_overrides_only_a_different_console_default() {
         cfg.launch.console = console.into();
         cfg.launch.resolution = resolution.into();
         for kind in [Kind::Play, Kind::Shaders] {
-            let cmd = build(&LaunchContext, &cfg, root, kind, None, true, Some((1920, 1080))).unwrap();
+            let cmd = build(&LaunchContext, &cfg, root, kind, None, true, Some((1920, 1080)), root).unwrap();
             assert_eq!(child_env(&cmd, "LARP_RESOLUTION"), expected.map(std::ffi::OsStr::new));
         }
     }
@@ -279,9 +279,9 @@ fn only_play_gets_the_display_and_none_for_last_used() {
     let id = r"\\?\DISPLAY#DEL41A8#uid1";
     for (choice, expected) in [("last", None), ("no such value", None), ("primary", Some("primary")), (id, Some(id))] {
         cfg.launch.game_display = choice.into();
-        let play = build(&LaunchContext, &cfg, root, Kind::Play, None, true, Some((1920, 1080))).unwrap();
+        let play = build(&LaunchContext, &cfg, root, Kind::Play, None, true, Some((1920, 1080)), root).unwrap();
         assert_eq!(child_env(&play, "LARP_DISPLAY"), expected.map(std::ffi::OsStr::new), "{choice}");
-        let shaders = build(&LaunchContext, &cfg, root, Kind::Shaders, None, true, Some((1920, 1080))).unwrap();
+        let shaders = build(&LaunchContext, &cfg, root, Kind::Shaders, None, true, Some((1920, 1080)), root).unwrap();
         assert_eq!(child_env(&shaders, "LARP_DISPLAY"), None);
     }
 }
@@ -314,7 +314,7 @@ fn auto_ultrawide_leaves_the_native_display_size_to_the_game() {
         for (console, expected) in [("series-s", s), ("series-x", x)] {
             cfg.launch.console = console.into();
             for kind in [Kind::Play, Kind::Shaders] {
-                let cmd = build(&LaunchContext, &cfg, root, kind, None, true, Some(display)).unwrap();
+                let cmd = build(&LaunchContext, &cfg, root, kind, None, true, Some(display), root).unwrap();
                 let case = format!("{display:?} ultrawide={ultrawide} {resolution} {console}");
                 assert_eq!(child_env(&cmd, "LARP_RESOLUTION"), expected.map(std::ffi::OsStr::new), "{case}");
                 let toggle = if ultrawide && resolution == "default" { "1" } else { "0" };
@@ -530,6 +530,7 @@ fn play_and_the_keybinds_tab_use_the_same_default_bindings_file() {
 fn play_sets_dlss_int8_environment_only_when_enabled() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("launcher");
+    fs::create_dir_all(root.join("shader-replace")).unwrap();
     let game = temp.path().join("game");
     let runtime = game.join("bin").join("dlss-int8");
     fs::create_dir_all(&runtime).unwrap();
@@ -860,6 +861,11 @@ fn mfg_unlocker_auto_resolves_and_requires_streamline() {
 
 /// These overrides pass through unless the user explicitly selects a mode.
 const OPTIONAL_OVERRIDES: &[&str] = &[
+    "LARP_PROMPTS",
+    // Auto pins these off. Inherited mode deliberately preserves advanced overrides.
+    "LARP_DEFER_LISTS",
+    "LARP_CARRIERS",
+    "LARP_THIN_ADAPTIVE_SHED",
     "LARP_AUDIO_BUFFER_MS",
     "LARP_AUDIO_MMCSS",
     "LARP_D3D12_DRED",
@@ -936,6 +942,7 @@ fn every_key_prepare_command_sets_is_managed() {
     // And what a launch with every optional key turned on really sets.
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("launcher");
+    fs::create_dir_all(root.join("shader-replace")).unwrap();
     let game = temp.path().join("game");
     let runtime = game.join("bin").join("dlss-int8");
     fs::create_dir_all(&runtime).unwrap();
@@ -1007,6 +1014,7 @@ fn every_key_prepare_command_sets_is_managed() {
 fn optional_overrides_preserve_auto_and_route_playstation_independently_of_effects() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("launcher");
+    fs::create_dir_all(root.join("shader-replace")).unwrap();
     let game = temp.path().join("game");
     fs::create_dir_all(&game).unwrap();
     fs::write(game.join(GAME_EXE), b"exe").unwrap();
@@ -1151,4 +1159,41 @@ fn powershell_quoting_doubles_every_quote_powershell_reads_as_one() {
         ps_single_quote("\u{2018}a\u{201A}b\u{201B}"),
         "'\u{2018}\u{2018}a\u{201A}\u{201A}b\u{201B}\u{201B}'"
     );
+}
+
+#[test]
+fn first_play_uses_local_auto_prompts_with_a_shared_game_directory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let base = dir.path().join("launcher");
+    let runtime = dir.path().join("engine");
+    let game = dir.path().join("shared-game");
+    for folder in [&base, &runtime, &game, &runtime.join("shader-replace")] {
+        fs::create_dir_all(folder)?;
+    }
+    fs::write(game.join(GAME_EXE), b"exe")?;
+    let shared = game.join("bindings.ini");
+    fs::write(&shared, b"Prompts = playstation\n")?;
+    let mut config = Config::initial(&base);
+    config.paths.game_dir = game;
+    config.paths.larp_exe = runtime.join("vodka.exe");
+    config.paths.data_dir = base.join("data");
+    config.paths.cache_dir = base.join("cache");
+    config.paths.shader_replace = runtime.join("shader-replace");
+    let local = base.join("bindings.ini");
+
+    let child = planned(&LaunchContext, &config, &runtime, Kind::Play, false, &base)?;
+    assert_eq!(child_env(&child, "LARP_MNK_BINDINGS"), Some(local.as_os_str()));
+    assert!(child.get_envs().any(|(key, value)| key == "LARP_PROMPTS" && value.is_none()));
+    assert!(fs::read_to_string(&local)?.contains("Prompts = auto"));
+    assert_eq!(fs::read(&shared)?, b"Prompts = playstation\n");
+
+    fs::write(&local, b"Prompts = xbox\n")?;
+    planned(&LaunchContext, &config, &runtime, Kind::Play, false, &base)?;
+    assert_eq!(fs::read(&local)?, b"Prompts = xbox\n");
+
+    config.paths.bindings = shared.clone();
+    let child = planned(&LaunchContext, &config, &runtime, Kind::Play, false, &base)?;
+    assert_eq!(child_env(&child, "LARP_MNK_BINDINGS"), Some(shared.as_os_str()));
+    assert_eq!(fs::read(&shared)?, b"Prompts = playstation\n");
+    Ok(())
 }

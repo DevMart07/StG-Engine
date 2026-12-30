@@ -71,7 +71,7 @@ fn empty_config_has_the_windows_wire_defaults() {
     let mut defaults: serde_json::Value = serde_json::from_str(
         r#"{
         "activeProfile": "Default", "profiles": {},
-        "rainFixDefaultV090": true,
+        "rainFixDefaultV090": true, "freshInstallGraphics": false, "setupDefaultsOnly": false,
         "language": "auto",
         "rememberWindowState": true,
         "theme": {"preset": "ember", "colors": {}},
@@ -122,6 +122,7 @@ fn initial_paths_distinguish_working_directory_portable_and_base() {
                 Paths {
                     data_dir: base.join("data"),
                     cache_dir: base.join("cache"),
+                    bindings: base.join("bindings.ini"),
                     ..Paths::default()
                 }
             );
@@ -146,7 +147,7 @@ fn initial_paths_distinguish_working_directory_portable_and_base() {
                 Paths {
                     game_dir: game.clone(),
                     larp_exe: install.join("vodka.exe"),
-                    bindings: game.join("bindings.ini"),
+                    bindings: base.join("bindings.ini"),
                     data_dir: game.join("data"),
                     cache_dir: install.join("cache"),
                     ..Paths::default()
@@ -184,10 +185,10 @@ fn initial_environment_beats_discovery_but_saved_paths_win_on_reload() {
                 config.paths,
                 Paths {
                     game_dir: root.join("game"),
-                    larp_exe: root.join("game/bin/larp.exe"),
+                    larp_exe: root.join("game").join("bin").join("larp.exe"),
                     data_dir: root.join("profile"),
                     cache_dir: root.join("warm cache"),
-                    bindings: root.join("keys.ini"),
+                    bindings: base.join("bindings.ini"),
                     shader_replace: root.join("pack"),
                     ..Paths::default()
                 }
@@ -300,7 +301,7 @@ fn unknown_json_survives_a_clean_read_but_is_dropped_on_rewrite() {
     let exe = root.join("custom.exe");
     fs::write(&exe, "").unwrap();
     let mut input = json!({
-        "rainFixDefaultV090": true,
+        "rainFixDefaultV090": true, "freshInstallGraphics": false, "setupDefaultsOnly": false,
         "future": {"value": 1}, "launch": {"future": 2},
         "paths": {"larpExe": exe, "future": 3}, "theme": {"future": 4}
     });
@@ -387,20 +388,20 @@ fn path_picker_contract_validates_type_extension_and_writable_ancestors() {
         ),
     ] {
         assert_eq!(
-            check_path(key.into(), PathBuf::new()).is_ok(),
+            checked_path(key, Path::new(""), Path::new("")).is_ok(),
             optional,
             "{key}"
         );
-        assert!(check_path(key.into(), "relative".into()).is_err(), "{key}");
+        assert!(checked_path(key, Path::new("relative"), Path::new("")).is_err(), "{key}");
         // Linux can only use the runtime verified beside this launcher.
         #[cfg(target_os = "linux")]
         if key == "larpExe" {
-            assert!(check_path(key.into(), valid).is_err());
-            assert!(check_path(key.into(), invalid).is_err());
+            assert!(checked_path(key, &valid, Path::new("")).is_err());
+            assert!(checked_path(key, &invalid, Path::new("")).is_err());
             continue;
         }
-        assert!(check_path(key.into(), valid).is_ok(), "{key}");
-        assert!(check_path(key.into(), invalid).is_err(), "{key}");
+        assert!(checked_path(key, &valid, Path::new("")).is_ok(), "{key}");
+        assert!(checked_path(key, &invalid, Path::new("")).is_err(), "{key}");
     }
     for name in [
         "larp-launcher.exe",

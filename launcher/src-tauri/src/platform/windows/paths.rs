@@ -52,14 +52,9 @@ pub fn initial(base: &Path) -> Config {
         })
         .find(|file| file.is_file())
         .unwrap_or_default();
-    let bindings = from_env("LARP_MNK_BINDINGS").unwrap_or_else(|| {
-        let file = game_dir.join("bindings.ini");
-        if file.is_absolute() && file.is_file() {
-            file
-        } else {
-            PathBuf::new()
-        }
-    });
+    // Start new StG installs with their own bindings. The game directory
+    // can be shared with another install using a different prompt style.
+    let bindings = crate::bindings::local_path(base);
     let data_dir = from_env("LARP_DATA_DIR")
         .or_else(|| (!crate::portable_directory(base)).then(|| existing_subdir(&game_dir, "data")).flatten())
         .or_else(|| beside.and_then(|dir| existing_subdir(dir, "data")))

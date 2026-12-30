@@ -4,7 +4,7 @@ StG Engine is a Windows x64 compatibility layer and launcher for a supported Xbo
 
 ## Get started
 
-1. Download the Windows installer and SHA-256 file from the [release page](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-rc.1). Check the installer with PowerShell using `Get-FileHash .\StG-Engine-Setup.exe -Algorithm SHA256` and compare the result with the published checksum.
+1. Download the Windows installer and SHA-256 file from the [release page](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-rc.2). Check the installer with PowerShell using `Get-FileHash .\StG-Engine-Setup.exe -Algorithm SHA256` and compare the result with the published checksum.
 2. Install into a writable StG folder outside the game directory. Open StG Engine and select the game folder in **Game Library**.
 3. Choose a graphics preset or tune individual settings. Use **Prepare and Play** to validate and reuse a compatible shader and pipeline cache or prepare required entries. After a successful preparation, Play can reuse that work for the rest of the launcher session.
 
@@ -20,7 +20,7 @@ To upgrade, close StG Engine and select your existing StG install folder in setu
 
 ## Compatibility and support
 
-RC1 was validated on Windows with isolated setup, upgrade, repair and rollback. Real Prepare and Play, gameplay DLSS and VISE operation, Discord display in gameplay and the new recorder’s Save and Finish still need live confirmation on RC1. The installer is unsigned.
+RC2 was validated on Windows with isolated setup, upgrade, repair and rollback. Real Prepare and Play, gameplay DLSS and VISE operation, Discord display in gameplay and the new recorder’s Save and Finish still need live confirmation on RC2. The installer is unsigned.
 
 Component updates come from their configured official release sources. StG verifies package identity and checks compatibility before installing a managed component. Use the verified StG installer for engine upgrades. Report issues with the StG version, your hardware and a short description of the behavior. Remove personal data and game content before sharing logs.
 
@@ -28,4 +28,4 @@ Component updates come from their configured official release sources. StG verif
 
 Mart leads StG Engine. StG builds on larp and VODKA by SKUZA and contributors, with selected changes from [VODKA Continued](https://codefloe.com/ClemEsBot1/vodka-continued). Thanks to the teams behind [VISE](https://github.com/letilav0/VISE), [Kerosene](https://github.com/ACDevkit/Kerosene), [SumoNoir Achievements](https://github.com/Sumo1433/SumoNoir-Achievements) and their dependencies. See the launcher Credits and bundled component notices for further attribution.
 
-RC1 uses the accepted Phase 14.3 engine source at `af09939a17e4bb3e8b82e732ba4c9fbfbd06ae68` and build identity `phase143-combined-20261229123259`. StG Engine is licensed under GPL-3.0-or-later. The repository and installer supply no game files, saves or gameplay caches. See the [license](LICENSE), [build instructions](BUILD-STG.md), [upstream VODKA documentation and credits](docs/VODKA-UPSTREAM.md) and [shader replacement notes](shaders/replace/README.md).
+RC2 uses the accepted Phase 14.3 engine source at `af09939a17e4bb3e8b82e732ba4c9fbfbd06ae68` and build identity `phase143-combined-20261229123259`. StG Engine is licensed under GPL-3.0-or-later. The repository and installer supply no game files, saves or gameplay caches. See the [license](LICENSE), [build instructions](BUILD-STG.md), [upstream VODKA documentation and credits](docs/VODKA-UPSTREAM.md) and [shader replacement notes](shaders/replace/README.md).

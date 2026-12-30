@@ -130,7 +130,7 @@ fn native_argv_environment_checks_and_fallback() {
                 c.launch.prepare_mode = mode.into();
                 let ctx = LaunchContext::new(&mut c, kind).unwrap();
                 let dir = c.paths.larp_exe.parent().unwrap();
-                let mut cmd = planned(&ctx, &c, dir, kind, false).unwrap();
+                let mut cmd = planned(&ctx, &c, dir, kind, false, dir).unwrap();
                 let legacy = root.join("record.legacy");
                 if kind == Kind::Shaders {
                     fs::write(&legacy, "").unwrap();
@@ -166,7 +166,7 @@ fn native_argv_environment_checks_and_fallback() {
                     } else {
                         assert!(retry.unwrap());
                         assert!(
-                            planned(&ctx, &c, dir, kind, true)
+                            planned(&ctx, &c, dir, kind, true, dir)
                                 .unwrap()
                                 .output()
                                 .unwrap()

@@ -210,6 +210,15 @@ impl Default for Bindings {
 const FILE: &str = "bindings.ini";
 const CHANGED: &str = "bindings-changed";
 
+pub(crate) fn local_path(base: &Path) -> PathBuf {
+    base.join(FILE)
+}
+
+/// A missing install-local file is intentional until Play or the first edit.
+pub(crate) fn is_local_path(path: &Path, base: &Path) -> bool {
+    base.is_absolute() && path == local_path(base)
+}
+
 /// Keep using a fallback created while the game folder was read-only, even
 /// after it becomes writable. A file in the game folder still takes priority.
 fn default_path(game_dir: &Path, data_dir: &Path) -> PathBuf {
@@ -233,7 +242,7 @@ pub fn use_configured(bindings: &Path) -> bool {
 }
 
 pub fn resolve_path(bindings: &Path, game_dir: &Path, data_dir: &Path, base: &Path) -> PathBuf {
-    if use_configured(bindings) {
+    if is_local_path(bindings, base) || use_configured(bindings) {
         return bindings.to_owned();
     }
     if !game_dir.as_os_str().is_empty() {
@@ -260,7 +269,7 @@ pub fn write_resolved<T>(
         Ok(payload) => return Ok(payload),
         Err(error) => error,
     };
-    let default_in_game = !use_configured(bindings)
+    let default_in_game = !is_local_path(bindings, base) && !use_configured(bindings)
         && !game_dir.as_os_str().is_empty()
         && !data_dir.as_os_str().is_empty()
         && target == game_dir.join(FILE)
