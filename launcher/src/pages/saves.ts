@@ -235,14 +235,23 @@ function playtimeLabel(seconds: number | null): string {
   return t('Total playtime: {0}', parts.join(' '))
 }
 
+function homePlaytimeLabel(seconds: number | null): string {
+  if (seconds == null || !Number.isSafeInteger(seconds) || seconds < 0) return '—'
+  const minutes = Math.floor(seconds / 60)
+  return `${Math.floor(minutes / 60).toLocaleString(getLanguage())}h ${minutes % 60}m`
+}
+
 let playtimeRequest = 0
 
 export async function refreshPlaytime(): Promise<void> {
   const label = el('total-playtime')
-  if (!label) return
+  const home = el('home-playtime')
+  if (!label && !home) return
   const request = ++playtimeRequest
   const seconds = await invoke<number | null>('playtime_seconds').catch(() => null)
-  if (request !== playtimeRequest || !label.isConnected) return
+  if (request !== playtimeRequest) return
+  if (home?.isConnected) home.textContent = homePlaytimeLabel(seconds)
+  if (!label?.isConnected) return
   label.textContent = playtimeLabel(seconds)
   label.hidden = !label.textContent
 }

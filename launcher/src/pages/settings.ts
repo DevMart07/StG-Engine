@@ -250,7 +250,7 @@ export function revealSetting(key: string): void {
 function decorateRow(row: HTMLElement, key: string): void {
   const label = row.querySelector<HTMLElement>('.setting-label')!
   const cell = row.querySelector<HTMLElement>('.setting-control-cell')
-  if (!cell || ['aspectRatio', 'palette', 'version', 'desktopShortcut', 'playtime', 'keybinds', 'buttons', 'experimental', 'driverProfile', 'preset'].includes(key)) return
+  if (!cell || ['aspectRatio', 'palette', 'version', 'playtime', 'keybinds', 'buttons', 'experimental', 'driverProfile', 'preset'].includes(key)) return
   const existing = cell.querySelector<HTMLButtonElement>('.revert-btn')
   if (existing) {
     // A locked model is still the saved fallback, including for the R shortcut.

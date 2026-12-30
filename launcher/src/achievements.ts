@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import { refreshPlaytime } from './pages/saves'
+import { tx } from './render'
 import { icons } from './controls'
 import { state } from './state'
 import { esc } from './ui'
@@ -19,13 +21,15 @@ interface Progress {
   available: number | null
 }
 
-function overview(data: Progress | null): string {
-  if (!data) return '<p>No achievement progress is available for the selected data folder yet. The achievements mod can import earlier Windows-account progress when it first runs.</p>'
+function overview(data: Progress | null, home: boolean): string {
+  const time = home ? '<div class="home-playtime"><span>' + tx('Total playtime') +
+    '</span><strong id="home-playtime" aria-live="polite">—</strong></div>' : ''
+  if (!data) return time + '<p>No achievement progress is available for the selected data folder yet. The achievements mod can import earlier Windows-account progress when it first runs.</p>'
   const total = data.total
   const progress = total ? Math.round(100 * data.unlocked / total) : null
-  return '<div class="achievement-numbers"><strong>' + data.unlocked +
+  return '<div class="achievement-numbers"><div class="achievement-count"><strong>' + data.unlocked +
     (total ? ' / ' + total : '') + '</strong><span>Unlocked</span>' +
-    (progress === null ? '' : '<strong>' + progress + '%</strong><span>Complete</span>') + '</div>' +
+    (progress === null ? '' : '<strong>' + progress + '%</strong><span>Complete</span>') + '</div>' + time + '</div>' +
     (total ? '<progress value="' + data.unlocked + '" max="' + total + '" aria-label="Achievements unlocked"></progress>' :
       '<p>Overall completion and points need a matching achievement catalog.</p>') +
     (data.available === null ? '' : '<p><strong>' + data.earned + ' / ' + data.available + '</strong> points</p>')
@@ -56,10 +60,13 @@ export function mountAchievements() {
       panel.parentElement?.classList.add('hub-card', 'achievement-overview')
       panel.insertAdjacentHTML('beforebegin', '<h2>Game progress</h2>')
     }
-    panel.innerHTML = overview(data)
+    panel.innerHTML = overview(data, !full)
     if (full && data) panel.insertAdjacentHTML('afterend', details(data))
   }).catch(() => {
-    panel.textContent = 'Achievement progress could not be read. The existing records are still on disk.'
+    panel.innerHTML = overview(null, !full)
+    panel.querySelector('p')!.textContent = 'Achievement progress could not be read. The existing records are still on disk.'
+  }).finally(() => {
+    if (!full && panel.isConnected) void refreshPlaytime()
   })
 }
 

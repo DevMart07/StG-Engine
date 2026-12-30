@@ -5,7 +5,7 @@ import ts from 'typescript'
 import { launcherScript, statements } from './launcher-source.mjs'
 import { LAUNCHER_LANGUAGES } from '../src/i18n.ts'
 
-const names = ['playtimeLabel', 'refreshPlaytime', 'resetPlaytime', 'isBusyProcess']
+const names = ['playtimeLabel', 'homePlaytimeLabel', 'refreshPlaytime', 'resetPlaytime', 'isBusyProcess']
 const functions = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
 const source = launcherScript('let playtimeRequest = 0\n' + functions.map(node => node.getText().replace(/^export /, '')).join('\n'))
 
@@ -13,7 +13,7 @@ function fixture() {
   const calls = []
   const label = { isConnected: true }
   const app = {
-    calls, label, el: () => label, getLanguage: () => 'en',
+    calls, label, el: id => id === "total-playtime" ? label : app.home, getLanguage: () => 'en',
     t: (text, arg) => text.replace('{0}', arg), tx: String,
     invoke: async command => { calls.push(command) },
     setNotice: text => { app.error = text }, flashSaved: text => { app.flash = text },
@@ -73,9 +73,20 @@ test('reset requires confirmation and an idle launcher, and never writes config'
   assert.deepEqual(app.calls, [])
   app.starting = false
   await app.resetPlaytime()
-  assert.deepEqual(app.calls, ['reset_playtime'])
+  assert.deepEqual(app.calls, ['reset_playtime', 'playtime_seconds'])
   assert.equal(app.flash, 'Saved')
   app.invoke = async () => { throw new Error('unsupported version') }
   await app.resetPlaytime()
   assert.equal(app.error, 'Could not reset playtime.')
+})
+
+test('Home uses the installation record and handles zero, unavailable and large totals', async () => {
+  const app = fixture()
+  app.home = { isConnected: true }
+  for (const [seconds, text] of [[0, '0h 0m'], [45240, '12h 34m'], [3600001, '1,000h 0m'],
+    [null, '—'], [-1, '—'], [Infinity, '—'], [Number.MAX_SAFE_INTEGER + 1, '—']]) {
+    app.invoke = async () => seconds
+    await app.refreshPlaytime()
+    assert.equal(app.home.textContent, text)
+  }
 })

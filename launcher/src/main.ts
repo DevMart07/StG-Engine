@@ -8,7 +8,7 @@ import { setNotice } from './feedback'
 import { setLanguage, t } from './i18n'
 import { type ModChange } from './mods'
 import { firstRunProcessChanged, runFirstRunAction } from './pages/first-run'
-import { editShortcut, setWindowPreference } from './pages/settings-launcher-rows'
+import { setWindowPreference } from './pages/settings-launcher-rows'
 import {
   commitCapturedKey,
   domKeyToToken,
@@ -32,7 +32,6 @@ import { refreshPlaytime, refreshSaveSources } from './pages/saves'
 import {
   selectSettingsSection,
   drawSettingsTabContent,
-  flushPendingWrites,
   handleSettingsShortcut,
   syncSettingsCounts,
   handleLaunchInput,
@@ -188,8 +187,6 @@ function wireEvents(): void {
         selectTab(button.dataset.tab, button.getAttribute('role') !== 'tab')
       } else if (button.dataset.onboard) {
         await runFirstRunAction(button, pickPath, launchProcess)
-      } else if (button.dataset.shortcut) {
-        await editShortcut(button.dataset.shortcut, flushPendingWrites)
       } else if (button.dataset.action) {
         await runAction(button.dataset.action, button)
         if (button.dataset.action.startsWith('setup-') && state.firstRunPending && state.tab === 'Play') renderPane()
@@ -614,7 +611,6 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
 async function main(): Promise<void> {
   // Start Dawn splash as soon as the window paints while bootstrap runs underneath.
   startBootSplash()
-  // Quick play can already be running or finishing as the UI opens.
   const deliverStartupStatus = await listenForProcessStatus(handleProcessStatus)
   state.boot = await invoke<Bootstrap>('bootstrap')
   state.config = state.boot.config.linux ? structuredClone(state.boot.config) : state.boot.config
@@ -666,7 +662,7 @@ async function main(): Promise<void> {
   }
   const repair = state.boot.platform?.messages.find(([id]) => id === 'repairInstall' || id === 'repairPaths' || id === 'coreConflict')
   if (repair && !state.boot.notice) setNotice(repair[1], true)
-  deliverStartupStatus(state.boot.startupStatus)
+  deliverStartupStatus()
 
   void refreshReady()
   const settings = refreshSettings()

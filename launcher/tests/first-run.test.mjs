@@ -305,30 +305,3 @@ test('a failed window preference write rolls back and never leaks into a queued 
   delete s.config.rememberWindowState
   assert.match(s.renderLauncherRows(), / checked/)
 })
-
-test('shortcut actions wait for pending settings, prevent double clicks and report every native outcome', async () => {
-  const s = fixture()
-  const flush = Promise.withResolvers()
-  const calls = []
-  s.createDesktopShortcut = async () => { calls.push('create'); return 'created' }
-  const creating = s.editShortcut('create', () => flush.promise)
-  assert.ok(s.buttons.every(b => b.disabled))
-  await s.editShortcut('remove', () => {})
-  assert.equal(calls.length, 0)
-  flush.resolve()
-  await creating
-  assert.deepEqual(calls, ['create'])
-  assert.equal(s.toast.textContent, 'Shortcut "VODKA" created on the desktop')
-  s.createDesktopShortcut = async () => 'updated'
-  await s.editShortcut('create', () => {})
-  assert.equal(s.toast.textContent, 'Shortcut "VODKA" updated on the desktop')
-  for (const [result, expected] of [['removed', 'Desktop shortcut removed'], ['absent', 'No quick-play shortcut found']]) {
-    s.removeDesktopShortcut = async () => result
-    await s.editShortcut('remove', () => {})
-    assert.equal(s.toast.textContent, expected)
-  }
-  s.removeDesktopShortcut = async () => { throw 'Permission denied' }
-  await s.editShortcut('remove', () => {})
-  assert.equal(s.notice.text, 'Permission denied')
-  assert.ok(s.buttons.every(b => !b.disabled))
-})

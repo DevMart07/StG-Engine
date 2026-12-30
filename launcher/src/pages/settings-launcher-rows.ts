@@ -1,5 +1,5 @@
 import { motionPreference } from '../motion'
-import { createDesktopShortcut, removeDesktopShortcut, type CreateShortcutResult, type RemoveShortcutResult } from '../api/launcherShell'
+import { refreshPlaytime } from './saves'
 import { invoke } from '@tauri-apps/api/core'
 import { confirmAction } from '../confirm'
 import { flashSaved, setNotice } from '../feedback'
@@ -11,12 +11,8 @@ import { renderSwitch } from '../ui'
 import { views } from '../views'
 
 let savingWindowState: boolean | undefined
-let editingShortcut = false
-let shortcutError: typeof state.notice
-
 export function renderLauncherRows(): string {
   const checked = savingWindowState ?? state.config.rememberWindowState ?? true
-  const disabled = editingShortcut ? ' disabled' : ''
   return `
     <div class="setting-row" data-row-key="stg-motion">
       <div class="setting-info"><label class="setting-label" for="stg-motion">Launcher animations</label>
@@ -39,16 +35,7 @@ export function renderLauncherRows(): string {
         <button type="button" class="btn sm" id="reset-playtime" data-action="reset-playtime">${tx('Reset')}</button>
       </div>
     </div>
-    ${state.boot?.platform?.shortcut === false ? '' : `<div class="setting-row" data-row-key="desktopShortcut">
-      <div class="setting-info">
-        <span class="setting-label" id="shortcut-label">${tx('Desktop shortcut')}</span>
-        <p class="setting-desc">${tx('Creates a shortcut that launches straight into the game.')}</p>
-      </div>
-      <div class="setting-control-cell shortcut-actions" role="group" aria-labelledby="shortcut-label">
-        <button type="button" class="btn sm" id="shortcut-create" data-shortcut="create"${disabled}>${tx('Create shortcut')}</button>
-        <button type="button" class="btn sm ghost" id="shortcut-remove" data-shortcut="remove"${disabled}>${tx('Remove shortcut')}</button>
-      </div>
-    </div>`}`
+  `
 }
 
 export async function resetPlaytime(): Promise<void> {
@@ -58,6 +45,7 @@ export async function resetPlaytime(): Promise<void> {
   if (!confirmed || isBusyProcess() || state.updateInstalling) return
   try {
     await invoke<void>('reset_playtime')
+    void refreshPlaytime()
     flashSaved(t('Saved'))
   } catch {
     setNotice(t('Could not reset playtime.'), true)
@@ -86,44 +74,5 @@ export async function setWindowPreference(input: HTMLInputElement, value = input
       current.disabled = false
       if (document.activeElement === document.body) current.focus({ preventScroll: true })
     }
-  }
-}
-
-function shortcutMessage(result: CreateShortcutResult | RemoveShortcutResult): string {
-  switch (result) {
-    case 'created': return t('Shortcut "VODKA" created on the desktop')
-    case 'updated': return t('Shortcut "VODKA" updated on the desktop')
-    case 'removed': return t('Desktop shortcut removed')
-    case 'absent': return t('No quick-play shortcut found')
-  }
-}
-
-export async function editShortcut(action: string, flush: () => Promise<void>): Promise<void> {
-  if (state.boot?.platform?.shortcut === false || editingShortcut || state.updateInstalling || (action !== 'create' && action !== 'remove')) return
-  const revision = state.updateRevision
-  const disable = (disabled: boolean) => {
-    editingShortcut = disabled
-    for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-shortcut]')) btn.disabled = disabled
-  }
-  disable(true)
-  el('shortcut-toast')?.remove()
-  if (shortcutError && state.notice === shortcutError) setNotice()
-  try {
-    if (action === 'create') await flush()
-    if (state.updateInstalling || revision !== state.updateRevision) return
-    const result = await (action === 'create' ? createDesktopShortcut() : removeDesktopShortcut())
-    const toast = document.createElement('div')
-    toast.id = 'shortcut-toast'
-    toast.setAttribute('role', 'status')
-    document.body.append(toast)
-    toast.textContent = shortcutMessage(result)
-    window.setTimeout(() => toast.remove(), 3200)
-  } catch (error) {
-    setNotice(error, true)
-    shortcutError = state.notice
-    el('notice')?.scrollIntoView({ block: 'nearest' })
-  } finally {
-    disable(false)
-    if (document.activeElement === document.body) el('shortcut-' + action)?.focus({ preventScroll: true })
   }
 }

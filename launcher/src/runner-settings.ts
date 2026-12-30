@@ -72,7 +72,7 @@ export function requiredSetupFailure() {
   return state.setupChecks.find(check => check.id === 'setup' && check.status === 'bad')
 }
 
-// Busy changes can originate on any page, including forwarded quick play.
+// Busy changes can originate on any page, including background operations.
 // A blur write must leave its destination button mounted and clickable.
 export function syncRunnerControls(): void {
   const options = state.config?.linux

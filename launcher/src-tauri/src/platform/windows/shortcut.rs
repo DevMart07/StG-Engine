@@ -6,14 +6,15 @@ use std::{
     path::Path,
 };
 
-use crate::{quick_play::ARG, shortcut::Entry};
+use crate::shortcut::Entry;
+const ARG: &str = "--play";
 #[cfg(test)]
-use ::windows::Win32::System::Com::STGM_READ;
+use ::windows::{Win32::System::Com::STGM_READ, core::HSTRING};
 use ::windows::{
     Win32::{
         Foundation::HANDLE,
         Storage::FileSystem::{
-            DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
             FILE_SHARE_READ, FileDispositionInfo, SetFileInformationByHandle,
         },
         System::Com::{
@@ -27,12 +28,12 @@ use ::windows::{
             WindowsAndMessaging::SW_SHOWNORMAL,
         },
     },
-    core::{HSTRING, Interface},
+    core::Interface,
 };
 use anyhow::{Context, Result, ensure};
 
 pub(crate) const NAME: &str = "StG Engine.lnk";
-pub(crate) const ALTERNATE: Option<&str> = Some("StG Engine (quick play).lnk");
+pub(crate) const ALTERNATE: &str = "StG Engine (quick play).lnk";
 const PLAY: &str = "Play StG Engine";
 
 fn with_link<T>(action: impl FnOnce(&IShellLinkW, &IPersistFile) -> Result<T>) -> Result<T> {
@@ -56,11 +57,18 @@ fn string(buf: &[u16]) -> OsString {
     OsString::from_wide(&buf[..len])
 }
 
-pub(crate) fn inspect(path: &Path, exe: &Path) -> Result<Option<Entry>> {
-    inspect_file(&File::open(path)?, exe)
+pub(crate) fn desktop() -> Result<std::path::PathBuf> {
+    use ::windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Desktop, KF_FLAG_DEFAULT, SHGetKnownFolderPath}};
+    // SAFETY: the shell allocates the path with the COM task allocator.
+    unsafe {
+        let raw = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?;
+        let path = OsString::from_wide(raw.as_wide());
+        CoTaskMemFree(Some(raw.0.cast()));
+        Ok(path.into())
+    }
 }
 
-fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
+pub(crate) fn inspect(file: &File, exe: &Path) -> Result<Option<Entry>> {
     // Parse the exact handle we will mark for deletion. Never reopen the
     // desktop name through COM, and bound reads of unrelated desktop files.
     const LIMIT: u64 = 1024 * 1024;
@@ -128,10 +136,14 @@ pub(crate) fn remove(
         .open(path)
         .context("Opening the desktop shortcut for removal")?;
     let pinned = same_file::Handle::from_file(file)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the pinned handle and output buffer remain valid throughout.
+    unsafe { GetFileInformationByHandle(HANDLE(pinned.as_file().as_raw_handle()), &mut info)? };
     ensure!(
         &pinned == original
             && pinned.as_file().metadata()?.is_file()
-            && inspect_file(pinned.as_file(), exe)? == Some(Entry::QuickPlay),
+            && info.nNumberOfLinks == 1
+            && inspect(pinned.as_file(), exe)? == Some(Entry::QuickPlay),
         "The desktop shortcut changed. The file was kept."
     );
     before_delete();
@@ -148,6 +160,7 @@ pub(crate) fn remove(
     .context("Removing the desktop shortcut")
 }
 
+#[cfg(test)]
 pub(crate) fn write(path: &Path, exe: &Path, entry: Entry) -> Result<()> {
     let dir = HSTRING::from(exe.parent().unwrap());
     let target = HSTRING::from(exe);

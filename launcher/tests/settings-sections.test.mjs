@@ -142,7 +142,7 @@ test('each editable launcher, title, path and binding setting has exactly one se
     ...padActions.map((_, at) => padKey(at)),
     ...actions, ...Object.keys(bindingDefaults),
     'theme', 'palette', 'language', 'uiScale', 'version', 'experimental', 'keybinds', 'buttons', 'preset', 'driverProfile',
-    'rememberWindowState', 'playtime', 'desktopShortcut', 'aspectRatio',
+    'rememberWindowState', 'playtime', 'aspectRatio',
   ]
   const keys = sections.flatMap(s => s.keys)
   assert.equal(keys.length, new Set(keys).size)

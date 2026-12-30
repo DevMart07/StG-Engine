@@ -4,7 +4,7 @@ StG Engine is a Windows x64 compatibility layer and launcher for a supported Xbo
 
 ## Get started
 
-1. Download the Windows installer and SHA-256 file from the [release page](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-rc.2). Check the installer with PowerShell using `Get-FileHash .\StG-Engine-Setup.exe -Algorithm SHA256` and compare the result with the published checksum.
+1. Download the Windows installer and SHA-256 file from the [release page](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-rc.3). Check the installer with PowerShell using `Get-FileHash .\StG-Engine-Setup.exe -Algorithm SHA256` and compare the result with the published checksum.
 2. Install into a writable StG folder outside the game directory. Open StG Engine and select the game folder in **Game Library**.
 3. Choose a graphics preset or tune individual settings. Use **Prepare and Play** to validate and reuse a compatible shader and pipeline cache or prepare required entries. After a successful preparation, Play can reuse that work for the rest of the launcher session.
 

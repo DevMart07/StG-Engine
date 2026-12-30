@@ -638,6 +638,7 @@ mod sdl_switch_tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
         let game = temp.path().join("game");
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
         fs::create_dir_all(&game).unwrap();
         fs::write(game.join(GAME_EXE), b"exe").unwrap();
         let mut config = Config {

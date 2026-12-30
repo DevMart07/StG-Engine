@@ -1030,11 +1030,6 @@ pub fn open(app: &AppHandle) -> anyhow::Result<()> {
     // without attempting to create a second window with the same label.
     if let Some(window) = app.get_webview_window("main") {
         window.show()?;
-        app.state::<Launcher>()
-            .session
-            .lock()
-            .unwrap()
-            .retry_shown();
         return Ok(());
     }
     let launcher = app.state::<Launcher>().inner().clone();

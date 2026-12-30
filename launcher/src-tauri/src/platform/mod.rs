@@ -10,11 +10,6 @@ pub(crate) use linux::*;
 #[cfg(not(any(windows, target_os = "linux")))]
 compile_error!("The launcher supports Windows and Linux only.");
 
-// Exercise freedesktop quoting on both hosts.
-#[cfg(all(windows, test))]
-#[path = "linux/shortcut.rs"]
-mod linux_shortcut_tests;
-
 use crate::{Launcher, Reply, begin_operation, config::Config, reply};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -41,7 +36,6 @@ pub(crate) struct Capabilities {
     archive: &'static str,
     profile: bool,
     agility: bool,
-    shortcut: bool,
     required_checks: Vec<&'static str>,
     actions: Vec<&'static str>,
     runtime_dir: Option<PathBuf>,
@@ -65,7 +59,6 @@ pub(crate) fn capabilities(base: &Path, c: &Config) -> Capabilities {
         archive: "vodka-win64.zip",
         profile: true,
         agility: true,
-        shortcut: true,
         required_checks: vec!["cpu", "gamefiles", "shaders"],
         actions: vec!["play", "shaders", "profile", "update"],
         runtime_dir: root.clone(),

@@ -1,184 +1,102 @@
-//! Only explicit UI commands can change the fixed desktop entry. The shortcut
-//! targets this launcher, so moving settings or changing them needs no rewrite.
-use std::{fs, path::Path};
-#[cfg(test)]
-use std::path::PathBuf;
+//! One-time migration for the two names used by older StG launchers.
+use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
-use serde::Serialize;
-use tauri::{AppHandle, Manager, async_runtime};
-
-use crate::{Launcher, Reply, begin_operation, platform::shortcut as platform, reply};
-pub(crate) use crate::platform::instance::launcher_path;
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Outcome {
-    Created,
-    Updated,
-    Removed,
-    Absent,
-}
+use anyhow::Result;
+use crate::platform::shortcut as platform;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Entry {
-    // Only the Windows installer provides an existing launcher shortcut.
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
     Launcher,
     QuickPlay,
 }
 
-#[tauri::command]
-pub async fn create_desktop_shortcut(app: AppHandle) -> Reply<Outcome> {
-    change(app, false).await
+pub(crate) fn retire() -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let desktop = platform::desktop()?;
+    remove_legacy(&desktop, &exe)
 }
 
-#[tauri::command]
-pub async fn remove_desktop_shortcut(app: AppHandle) -> Reply<Outcome> {
-    change(app, true).await
-}
-
-async fn change(app: AppHandle, remove: bool) -> Reply<Outcome> {
-    async_runtime::spawn_blocking(move || {
-        let state = app.state::<Launcher>();
-        let (_operation, settings) =
-            begin_operation(&state, "Another launcher operation is in progress")?;
-        drop(settings);
-        let desktop = reply(
-            app.path()
-                .desktop_dir()
-                .context("Could not locate the desktop folder"),
-        )?;
-        let exe = reply(launcher_path(&app).context("Could not locate the launcher"))?;
-        reply(edit(&desktop, &exe, remove))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-fn edit(desktop: &Path, exe: &Path, remove: bool) -> Result<Outcome> {
-    ensure!(desktop.is_dir(), "The desktop folder does not exist.");
-    ensure!(
-        exe.is_absolute() && exe.is_file(),
-        "Could not locate the launcher."
-    );
-    let primary = desktop.join(platform::NAME);
-    // Never rebuild an existing launcher link. Even a stock looking .lnk can
-    // contain user metadata that IShellLink cannot reproduce.
-    let mut path = primary;
-    let mut existing = inspect(&path, exe)?;
-    if let Some(second) = platform::ALTERNATE
-        && (matches!(existing, Some((Entry::Launcher, _)))
-            || (existing.is_none() && fs::symlink_metadata(desktop.join(second)).is_ok()))
-    {
-        path = desktop.join(second);
-        existing = inspect(&path, exe)?;
-    }
-    match existing {
-        Some((Entry::Launcher, _)) => {
-            anyhow::bail!("The desktop shortcut is customized. Rename it first.")
+fn remove_legacy(desktop: &Path, exe: &Path) -> Result<()> {
+    for name in [platform::NAME, platform::ALTERNATE] {
+        let path = desktop.join(name);
+        let Ok(meta) = path.symlink_metadata() else { continue };
+        if !meta.is_file() || meta.permissions().readonly() {
+            continue;
         }
-        Some((Entry::QuickPlay, original)) if remove => remove_checked(&path, exe, original, || {}),
-        // The target, arguments and properties already match. No replacement
-        // is necessary and a concurrent desktop change cannot be overwritten.
-        Some((Entry::QuickPlay, _)) => Ok(Outcome::Updated),
-        None if remove => Ok(Outcome::Absent),
-        None => {
-            let temp = tempfile::Builder::new()
-                .suffix(platform::NAME)
-                .tempfile_in(desktop)
-                .context("Creating a temporary desktop shortcut")?
-                .into_temp_path();
-            platform::write(&temp, exe, Entry::QuickPlay)
-                .context("Writing the desktop shortcut")?;
-            temp.persist_noclobber(&path)
-                .context("Saving the desktop shortcut")?;
-            Ok(Outcome::Created)
+        let original = same_file::Handle::from_path(&path)?;
+        if platform::inspect(original.as_file(), exe)? == Some(Entry::QuickPlay) {
+            platform::remove(&path, exe, &original, || {})?;
         }
     }
+    Ok(())
 }
 
+#[cfg(test)]
 fn inspect(path: &Path, exe: &Path) -> Result<Option<(Entry, same_file::Handle)>> {
-    match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).context("Checking the desktop shortcut"),
-        Ok(meta) => {
-            if meta.is_file() {
-                let original = same_file::Handle::from_path(path)?;
-                if let Some(entry) = platform::inspect(path, exe)? {
-                    return Ok(Some((entry, original)));
-                }
-            }
-            anyhow::bail!(
-                "Another file or a customized shortcut already exists at {}. Rename it first.",
-                path.display()
-            )
-        }
-    }
+    let handle = same_file::Handle::from_path(path)?;
+    Ok(platform::inspect(handle.as_file(), exe)?.map(|entry| (entry, handle)))
 }
 
+#[cfg(test)]
 fn remove_checked(
     path: &Path,
     exe: &Path,
     original: same_file::Handle,
     before_verify: impl FnOnce(),
-) -> Result<Outcome> {
+) -> Result<()> {
     before_verify();
     platform::remove(path, exe, &original, || {})?;
-    Ok(Outcome::Removed)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, path::PathBuf};
 
     fn fixture() -> (tempfile::TempDir, PathBuf) {
         let desktop = tempfile::tempdir().unwrap();
         let exe = desktop
             .path()
-            .join("Portable VODKA 日本語")
-            .join("vodka-launcher.exe");
+            .join("Portable StG 日本語")
+            .join("stg-launcher.exe");
         fs::create_dir(exe.parent().unwrap()).unwrap();
         fs::write(&exe, b"fixture").unwrap();
         (desktop, exe)
     }
 
     #[test]
-    fn shortcut_round_trip_is_idempotent_and_scoped_to_this_installation() {
+    fn removes_only_verified_links_for_this_installation() {
         let (desktop, exe) = fixture();
         let dir = desktop.path();
-        let path = dir.join(platform::NAME);
-        assert_eq!(edit(dir, &exe, false).unwrap(), Outcome::Created);
-        assert!(platform::inspect(&path, &exe).unwrap() == Some(Entry::QuickPlay));
-        assert_eq!(edit(dir, &exe, false).unwrap(), Outcome::Updated);
+        let primary = dir.join(platform::NAME);
+        let alternate = dir.join(platform::ALTERNATE);
         let other = dir.join("other.exe");
-        fs::write(&other, b"other").unwrap();
-        assert!(edit(dir, &other, false).is_err());
-        assert!(edit(dir, &other, true).is_err());
-        assert_eq!(edit(dir, &exe, true).unwrap(), Outcome::Removed);
-        assert!(!path.exists());
-        assert_eq!(edit(dir, &exe, true).unwrap(), Outcome::Absent);
+        std::fs::write(&other, b"other").unwrap();
+        platform::write(&primary, &exe, Entry::QuickPlay).unwrap();
+        platform::write(&alternate, &other, Entry::QuickPlay).unwrap();
+        remove_legacy(dir, &exe).unwrap();
+        assert!(!primary.exists());
+        assert!(alternate.exists());
+        remove_legacy(dir, &exe).unwrap();
     }
 
-    #[cfg(windows)]
     #[test]
-    fn existing_launcher_is_preserved_byte_for_byte() {
+    fn keeps_launcher_and_customized_links_byte_for_byte() {
         let (desktop, exe) = fixture();
         let dir = desktop.path();
-        let path = dir.join(platform::NAME);
-        for custom in [false, true] {
-            platform::write(&path, &exe, Entry::Launcher).unwrap();
-            if custom {
-                platform::customize(&path).unwrap();
+        let primary = dir.join(platform::NAME);
+        let alternate = dir.join(platform::ALTERNATE);
+        for entry in [Entry::Launcher, Entry::QuickPlay] {
+            platform::write(&primary, &exe, entry).unwrap();
+            if entry == Entry::QuickPlay {
+                platform::customize(&primary).unwrap();
             }
-            let original = fs::read(&path).unwrap();
-            assert_eq!(edit(dir, &exe, true).unwrap(), Outcome::Absent);
-            assert_eq!(edit(dir, &exe, false).unwrap(), Outcome::Created);
-            assert_eq!(edit(dir, &exe, false).unwrap(), Outcome::Updated);
-            assert_eq!(fs::read(&path).unwrap(), original);
-            assert!(dir.join(platform::ALTERNATE.unwrap()).is_file());
-            assert_eq!(edit(dir, &exe, true).unwrap(), Outcome::Removed);
-            assert_eq!(fs::read(&path).unwrap(), original);
+            let original = fs::read(&primary).unwrap();
+            platform::write(&alternate, &exe, Entry::QuickPlay).unwrap();
+            remove_legacy(dir, &exe).unwrap();
+            assert_eq!(fs::read(&primary).unwrap(), original);
+            assert!(!alternate.exists());
         }
     }
 
@@ -254,17 +172,12 @@ mod tests {
     }
 
     #[test]
-    fn refuses_unrelated_files_and_missing_desktops() {
+    fn keeps_unrelated_files() {
         let (desktop, exe) = fixture();
         let dir = desktop.path();
         let path = dir.join(platform::NAME);
         fs::write(&path, b"personal").unwrap();
-        for remove in [false, true] {
-            assert!(edit(dir, &exe, remove).is_err());
-            assert_eq!(fs::read(&path).unwrap(), b"personal");
-        }
-        let missing = dir.join("missing");
-        assert!(edit(&missing, &exe, false).is_err());
-        assert!(!missing.exists());
+        remove_legacy(dir, &exe).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"personal");
     }
 }

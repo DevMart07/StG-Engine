@@ -301,10 +301,6 @@ export const settingCopy: Record<string, SettingCopy> = {
     label: 'Total playtime',
     description: 'Counts time in games started here, including menus and pauses.',
   },
-  desktopShortcut: {
-    label: 'Desktop shortcut',
-    description: 'Starts the game directly, without opening the launcher.',
-  },
   version: { label: 'Version', description: 'Version' },
   gameDir: { label: 'Game', description: 'The folder with game_scarlett_master.exe.' },
   larpExe: { label: 'StG Engine core' },

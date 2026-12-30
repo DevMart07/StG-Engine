@@ -8,9 +8,9 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use tauri::{AppHandle, Manager, async_runtime};
+use tauri::{AppHandle, Manager};
 
-use crate::{process, quick_play, settings};
+use crate::{process, settings};
 
 const RESTART: &str = "--after-update=";
 const RESERVED: &str = "VODKA is restarting after an update. Try again in a moment.";
@@ -45,7 +45,6 @@ struct Owner {
     dir: PathBuf,
 }
 
-mod forward;
 mod lease;
 pub use lease::{InstallBusy, Installation, lock_install, lock_install_pair};
 
@@ -202,24 +201,13 @@ pub fn enter(app: &AppHandle) -> Result<()> {
         .as_deref()
         .and_then(|s| s.to_str())
         .and_then(|s| s.strip_prefix(RESTART));
-    let identity = forward::Identity::current(&crate::shortcut::launcher_path(app)?)?;
-    let owner = register(&dir, restart, |primary| {
-        // Keep the sender's payload live until the plugin finishes forwarding.
-        let _payload = if !primary && arg.as_deref() == Some(quick_play::ARG.as_ref()) {
-            Some(identity.publish(&dir)?)
-        } else {
-            None
-        };
-        let ipc = dir.clone();
-        app.plugin(tauri_plugin_single_instance::init(
-            move |app, args, _cwd| {
-                let app = app.clone();
-                let play = args.get(1).is_some_and(|a| a == quick_play::ARG);
-                // Capture the request synchronously, before the sender exits.
-                let same = !play || identity.accepts(&ipc);
-                async_runtime::spawn_blocking(move || quick_play::forward(&app, play, same));
-            },
-        ))?;
+    let owner = register(&dir, restart, |_| {
+        app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))?;
         Ok(())
     })?;
     app.manage(owner);

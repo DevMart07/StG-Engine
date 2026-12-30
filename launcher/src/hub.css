@@ -158,7 +158,12 @@
 }
 .achievement-medal svg { width: 18px; height: 18px }
 .achievement-numbers { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin: 7px 0 0 }
-.achievement-numbers strong { font: 760 28px/1 var(--font-sans) }
+.achievement-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px }
+.home-playtime { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere }
+.achievement-numbers .home-playtime { margin-inline-start: 8px }
+.home-playtime span { color: var(--fg-muted); font-size: 12px }
+.home-playtime strong { font: 700 20px/1.2 var(--font-sans); font-variant-numeric: tabular-nums }
+.achievement-count strong { font: 760 28px/1 var(--font-sans) }
 .achievement-numbers span { color: var(--fg-muted); font-size: 12px }
 .achievement-overview p { margin: 7px 0 13px }
 .achievement-overview progress { display: block; width: 100%; height: 8px; margin: 11px 0; appearance: none }

@@ -208,16 +208,14 @@ export async function reviewLauncherImport(): Promise<void> {
     return
   }
   await importLauncherSettings(accept)
-  const startupStatus = state.boot.startupStatus
   state.boot = await invoke<Bootstrap>('bootstrap')
-  state.boot.startupStatus ??= startupStatus
   state.firstRunPending = true
   state.config = structuredClone(state.boot.config)
   state.config.rememberWindowState ??= true
   await setLanguage(state.config.language, state.boot.systemLanguage)
 }
 
-// Hold startup before registering the normal launch, settings and shortcut
+// Hold startup before registering the normal launch and settings
 // handlers. Deferral keeps the choice reversible without a restart or write.
 export async function resolvePendingImport(app: HTMLElement): Promise<void> {
   while (state.boot.platform.importPath) {

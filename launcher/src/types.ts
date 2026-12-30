@@ -104,7 +104,6 @@ export interface PlatformFacts {
   archive: string
   profile: boolean
   agility: boolean
-  shortcut: boolean
   requiredChecks: string[]
   actions: string[]
   runtimeDir: string | null
@@ -161,7 +160,6 @@ export interface RuntimeStatus {
 
 export interface Bootstrap {
   platform: PlatformFacts
-  startupStatus: import('./api/diagnostics').DiagnosticStatus | null
   firstRun: boolean
   appVersion: string
   stgBuild?: string

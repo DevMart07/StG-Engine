@@ -217,14 +217,13 @@ impl Runner {
         config: Config,
         kind: Kind,
         changes: Values,
-        quick_play: bool,
     ) -> Result<()> {
         let operation = self.reserve(kind)?;
         // Counted before any check, so an attempt that never started shows too.
         let attempt = self.history.lock().unwrap().begin(kind);
         let mut slot = Some(operation);
         let result = self.launch(
-            &mut slot, attempt, app, base, config, kind, changes, quick_play,
+            &mut slot, attempt, app, base, config, kind, changes,
         );
         if let Err(error) = &result {
             // Still reserved: no other attempt can begin before this one ends.
@@ -255,14 +254,13 @@ impl Runner {
         config: Config,
         kind: Kind,
         changes: Values,
-        quick_play: bool,
     ) -> Result<()> {
         config.validate()?;
         crate::platform::ready(base)?;
         let mut config = config;
         let ctx = LaunchContext::new(&mut config, kind)?;
         let root = runtime_dir(&config.paths.larp_exe)?;
-        let launcher = crate::shortcut::launcher_path(&app)?;
+        let launcher = crate::platform::instance::launcher_path(&app)?;
         let installation = crate::instance::lock_runner(&app, &root, &launcher)?;
         check_component_transaction(&root)?;
         if let Some(dir) = launcher.parent() {
@@ -322,11 +320,6 @@ impl Runner {
                 kind.label(),
                 config.paths.larp_exe.display()
             ));
-            if quick_play
-                && let Some(warning) = crate::quick_play::pairing_warning(&config.paths.larp_exe)
-            {
-                output.note(warning);
-            }
             for line in crate::diagnostics::startup_gpu_lines(&hardware) {
                 output.note(line);
             }

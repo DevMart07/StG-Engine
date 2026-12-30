@@ -16,10 +16,10 @@ mod platform;
 mod playtime;
 mod process;
 mod profiles;
-mod quick_play;
 mod runtimes;
 mod save_import;
 mod settings;
+#[cfg(windows)]
 mod shortcut;
 mod stg;
 mod achievements;
@@ -58,7 +58,6 @@ struct Launcher {
     auto_runtime: Arc<(Mutex<usize>, Condvar)>,
     pc_checks: Arc<Mutex<()>>,
     settings_io: Arc<Mutex<bool>>,
-    session: Arc<Mutex<quick_play::Session>>,
     runner: process::Runner,
 }
 
@@ -71,7 +70,6 @@ impl Launcher {
             auto_runtime: Arc::default(),
             pc_checks: Arc::default(),
             settings_io: Arc::default(),
-            session: Arc::default(),
             runner: process::Runner::default(),
         }
     }
@@ -144,7 +142,6 @@ struct Bootstrap {
     single_key_actions: &'static [&'static str],
     definitions: Vec<settings::Definition>,
     notice: Option<String>,
-    startup_status: Option<serde_json::Value>,
 }
 
 #[tauri::command]
@@ -189,7 +186,6 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
         single_key_actions: bindings::SINGLE_KEY_ACTIONS,
         definitions: settings::definitions(),
         notice,
-        startup_status: state.session.lock().unwrap().take_status(),
     })
 }
 
@@ -526,45 +522,18 @@ async fn start_process(
     changes: Values,
 ) -> Reply<()> {
     let state = state.inner().clone();
-    async_runtime::spawn_blocking(move || launch_process(app, &state, Some(config), kind, changes))
-        .await.map_err(|e| e.to_string())?
-}
-
-fn launch_process(
-    app: AppHandle,
-    state: &Launcher,
-    config: Option<Config>,
-    kind: process::Kind,
-    changes: Values,
-) -> Reply<()> {
-    let quick_play = config.is_none();
-    guarded_start(state, config, |config| {
-        reply(state.runner.start(app, &state.base, config, kind, changes, quick_play))
+    async_runtime::spawn_blocking(move || {
+        cancel_and_wait_automatic_runtimes(&state, Duration::from_secs(5))?;
+        let (_operation, _settings) =
+            begin_operation(&state, "Another installation or update is already in progress")?;
+        if state.runner.busy() {
+            return Err("An operation is already running".into());
+        }
+        reply(mods::profiles::check_interrupted(&state.base))?;
+        reply(state.runner.start(app, &state.base, config, kind, changes))
     })
-}
-
-fn guarded_start(
-    state: &Launcher,
-    config: Option<Config>,
-    start: impl FnOnce(Config) -> Reply<()>,
-) -> Reply<()> {
-    // Quick-play (--play) bypasses the webview's runtime-auto join flow, so
-    // cancel any background automatic runtime batch and wait briefly for its
-    // install-folder lock to release before acquiring operations/runner locks.
-    cancel_and_wait_automatic_runtimes(state, Duration::from_secs(5))?;
-    let (_operation, _settings) =
-        begin_operation(state, "Another installation or update is already in progress")?;
-    if state.runner.busy() {
-        return Err("An operation is already running".into());
-    }
-    reply(mods::profiles::check_interrupted(&state.base))?;
-    // Only the owner may load (and potentially migrate) saved settings. Hold
-    // the same guards for that read and the entire Play preflight.
-    let config = match config {
-        Some(config) => config,
-        None => reply(Config::load(&state.base))?,
-    };
-    start(config)
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -683,7 +652,7 @@ fn claim_runtime_batch(
     let lease = current.1.as_ref()
         .filter(|lease| Some(current.0) == batch && lease.automatic == automatic)
         .ok_or_else(|| runtime_failure(runtimes::InstallCancelled.into(), automatic))?;
-    // Register before releasing runtime_batch so quick-play cannot cancel
+    // Register before releasing runtime_batch so Play cannot cancel
     // this lease and observe zero active installs between the two steps.
     let guard = automatic.then(|| AutoRuntimeGuard::enter(&state.auto_runtime));
     Ok((lease.clone(), guard))
@@ -710,7 +679,7 @@ fn cancel_and_wait_automatic_runtimes_cancels_auto_batch_and_waits_for_release()
     assert!(matches!(claim_runtime_batch(&state, true, Some(0)), Err(RuntimeFailure::Cancelled)));
     assert!(matches!(claim_runtime_batch(&state, false, Some(0)), Err(RuntimeFailure::Message(_))));
 
-    // Manual batches are not canceled by automatic quick-play cleanup.
+    // Manual batches are not canceled by automatic runtime cleanup.
     let manual_batch = runtimes::InstallBatch::new(false);
     let manual_clone = manual_batch.clone();
     state.runtime_batch.lock().unwrap().1 = Some(manual_batch);
@@ -922,7 +891,7 @@ async fn find_saves(
     previous: Option<Vec<PathBuf>>,
 ) -> Reply<Vec<pcsetup::SaveSource>> {
     let configs: Vec<PathBuf> = std::iter::once(state.base.clone()).chain(app.path().app_config_dir()).collect();
-    let launcher = shortcut::launcher_path(&app).ok();
+    let launcher = platform::instance::launcher_path(&app).ok();
     async_runtime::spawn_blocking(move || {
         pcsetup::find_saves(&data_dir, extra.as_deref(), previous, &configs, launcher.as_deref().and_then(Path::parent))
     })
@@ -1056,18 +1025,25 @@ fn finish_close(
 }
 
 fn setup_launcher(app: &AppHandle) -> Result<()> {
-    let base = platform::base_dir(&shortcut::launcher_path(app)?, || Ok(app.path().app_config_dir()?))?;
+    let base = platform::base_dir(&platform::instance::launcher_path(app)?, || Ok(app.path().app_config_dir()?))?;
     app.manage(Launcher::new(base));
     instance::enter(app)?;
     if platform::UPDATES { updater::cleanup_old_launcher(); }
-    let play = std::env::args_os().nth(1).is_some_and(|arg| arg == quick_play::ARG);
-    quick_play::start(app, play)
+    window_state::open(app)
 }
 
 fn main() {
     // Before any DLL load: never pick up game mod proxies beside the launcher.
     #[cfg(windows)]
     platform::dll_search::restrict();
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some("--retire-quick-play".as_ref()) {
+        if let Err(error) = shortcut::retire() {
+            eprintln!("{error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref() == Some("--setup-dlss".as_ref()) {
         match runtimes::setup_dlss() {
@@ -1185,8 +1161,6 @@ fn main() {
             check_bundled_shaders,
             first_run::inspect_game_dir,
             save_config,
-            shortcut::create_desktop_shortcut,
-            shortcut::remove_desktop_shortcut,
             edit_profile,
             export_profile,
             load_settings,

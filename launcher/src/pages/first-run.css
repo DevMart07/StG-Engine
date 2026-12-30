@@ -36,7 +36,6 @@ html[dir="rtl"] .guided-setup .setup-step.done .step-copy small {
 .guided-setup .select-native { max-width: 100%; }
 
 .setup-actions,
-.setting-control-cell.shortcut-actions,
 .setup-pc-note {
   display: flex;
   flex-wrap: wrap;
@@ -45,7 +44,6 @@ html[dir="rtl"] .guided-setup .setup-step.done .step-copy small {
 }
 
 .setup-actions { justify-content: flex-end; max-width: 270px; }
-.setting-control-cell.shortcut-actions .btn { max-width: 100%; height: auto; min-height: 32px; white-space: normal; }
 .setup-pc-note {
   gap: 12px;
   color: var(--fg-muted);

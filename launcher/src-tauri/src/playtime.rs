@@ -78,7 +78,6 @@ fn reset(path: &Path) -> Result<()> {
 
 #[tauri::command]
 pub(crate) fn reset_playtime(state: State<'_, Launcher>) -> Reply<()> {
-    // Serialize with launch reservation, including quick play from a shortcut.
     let (_operation, _settings) = begin_operation(&state, "Launcher busy")?;
     if state.runner.busy() {
         return Err("Launcher busy".into());
