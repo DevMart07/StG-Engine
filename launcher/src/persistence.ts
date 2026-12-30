@@ -34,8 +34,20 @@ function forkDefaultProfile(): void {
   views.refreshProfileControls()
 }
 
-function saveConfig(flashLabel?: string, edit?: ConfigEdit, retryEdit?: () => Promise<void>): Promise<void> {
-  if (state.boot?.platform?.importPath) return Promise.reject(t('Review the previous settings before saving or playing.'))
+/** Preserve the named starter profile before the first portable edit. */
+function forkMartsProfile(): boolean {
+  const name = "Mart's Settings"
+  if (state.config.activeProfile !== name) return false
+  state.config.profiles[name] = {
+    launch: structuredClone(state.config.launch),
+    settings: Object.fromEntries(Object.entries(state.values)
+      .filter(([key]) => state.definitions.get(key)?.inProfiles === true)),
+  }
+  forkDefaultProfile()
+  return true
+}
+
+function portableLaunchKey(key: string): boolean {
   const localLaunchKeys = new Set<string>([
     'mfgUnlocker',
     'ultimateEdition',
@@ -51,8 +63,13 @@ function saveConfig(flashLabel?: string, edit?: ConfigEdit, retryEdit?: () => Pr
     'gameDisplay',
     'gameDisplayName',
   ])
+  return !localLaunchKeys.has(key)
+}
+function saveConfig(flashLabel?: string, edit?: ConfigEdit, retryEdit?: () => Promise<void>): Promise<void> {
+  if (state.boot?.platform?.importPath) return Promise.reject(t('Review the previous settings before saving or playing.'))
   if (state.config.activeProfile === 'Default' && Object.keys(state.boot.defaultLaunch)
-    .some(key => !localLaunchKeys.has(key) && isLaunchModified(key as keyof LaunchOptions))) forkDefaultProfile()
+    .some(key => portableLaunchKey(key) && (key === 'skipIntro' && !state.config.freshInstallGraphics
+      ? !state.config.launch.skipIntro : isLaunchModified(key as keyof LaunchOptions)))) forkDefaultProfile()
   const duringProfileEdit = !!state.editingProfile
   const snapshot = structuredClone(state.config)
   state.saveError = undefined
@@ -129,7 +146,8 @@ function flushSettingWrites(flashLabel?: string): Promise<void> {
   const write = state.settingsQueue.then(async () => {
     // As the backend's migrate_profiles: settings that profiles do not carry leave Default as it is.
     if (state.config.activeProfile === 'Default' && Object.entries(batch)
-      .some(([key, value]) => value !== 'default' && state.definitions.get(key)?.inProfiles !== false)) {
+      .some(([key, value]) => value !== 'default' && value !== state.boot?.defaultTitle?.[key]
+        && state.definitions.get(key)?.inProfiles !== false)) {
       forkDefaultProfile()
       await saveConfig()
     }
@@ -171,6 +189,9 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
       views.drawSettingsTabContent()
       return
     }
+  }
+  if (state.config?.activeProfile === "Mart's Settings" && state.definitions.get(key)?.inProfiles && nextValue !== settingValue(key, 'saved') && forkMartsProfile()) {
+    void saveConfig().catch(() => undefined)
   }
   state.settingsRequest++ // Invalidate older reads and writes even while this edit is debounced.
   if (nextValue === 'default') delete state.values[key]
@@ -229,6 +250,7 @@ async function refreshSettings(report = false): Promise<void> {
     state.values = snapshot
     if (changed) {
       state.runtimeAuto?.changed()
+      views.updateChrome()
       if (state.tab === 'Play') views.updateQuickGraphics()
       else if (state.tab === 'Settings' && (state.search || state.changedOnly || state.settingsTab !== 'launcher')) views.refreshSettingsViewPreservingFocus()
     }
@@ -241,6 +263,8 @@ async function refreshSettings(report = false): Promise<void> {
 export {
   flushSettingWrites,
   forkDefaultProfile,
+  forkMartsProfile,
+  portableLaunchKey,
   refreshSettings,
   reportSaveFailure,
   saveConfig,

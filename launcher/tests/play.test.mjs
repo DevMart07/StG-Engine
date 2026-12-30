@@ -121,6 +121,7 @@ test('cancelling, failure, compatibility, incomplete output and changed paths ne
     s => { s.process.cancelled = true }, s => { s.process.failed = true }, s => { s.stopping = true },
     s => { s.shaderStats.compatibility = true }, s => { s.shaderStats.ingest('PROGRESS 3/10') },
     s => { s.config.paths.cacheDir = 'changed' }, s => { s.config.paths.gameDir = 'changed' },
+    s => { s.config.launch.prepareMode = 'balanced' }, s => { s.pendingSettingWrites.depth_of_field = 'off' },
   ]) {
     const s = fixture()
     s.beginPreparation()
@@ -326,7 +327,7 @@ test('Play and Settings install only missing components and preserve a custom gr
   }
 })
 
-test('Play can join an automatic runtime download while manual installation and preparation stay exclusive', () => {
+test('Prepare and Play waits for an automatic runtime download and prevents duplicate startup', () => {
   const s = fixture()
   for (const id of ['topbar-launch', 'launch-more', 'prepare-play', 'shader-progress', 'play-after-label', 'play-after']) {
     s.elements[id] = { classList: { toggle() {} } }
@@ -340,8 +341,8 @@ test('Play can join an automatic runtime download while manual installation and 
   s.runtimeProgress = { id: 'dlss', bytes: 44, total: 100 }
   for (s.starting of [false, true]) {
     s.updateActionbar()
-    assert.equal(s.elements['topbar-launch'].disabled, false)
-    assert.match(s.elements['topbar-launch'].innerHTML, s.starting ? /Play now/ : /Play</)
+    assert.equal(s.elements['topbar-launch'].disabled, true)
+    assert.match(s.elements['topbar-launch'].innerHTML, s.starting ? /Starting/ : /Prepare and Play/)
     assert.equal(s.statusText()[0], s.starting ? 'Installing… then starting · 44%' : 'Installing DLSS… · 44%')
     assert.equal(s.elements['prepare-play'].disabled, true)
   }

@@ -1603,7 +1603,7 @@ test('profile labels, dialogs and errors use all 14 catalogs and keep stable opt
     for (const html of [play, settings]) {
       assert.ok(html.includes('value="Default" selected>' + esc(t('Default')) + '</option>'))
       assert.ok(html.includes('value="Profile 1">' + esc(t('Profile {0}', 1)) + '</option>'))
-      assert.ok(html.includes('value="">' + esc(t('New profile')) + '</option>'))
+      assert.ok(!html.includes('value=""'), 'A creation action is not a saved profile option')
       assert.ok(html.includes(esc('A <B> & "C"')))
       assert.doesNotMatch(html, /<B>/)
     }

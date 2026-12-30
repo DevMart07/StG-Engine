@@ -123,16 +123,22 @@ fn sumonoir_catalog(config: &crate::config::Config) -> Result<Option<String>> {
 #[tauri::command]
 pub(crate) fn stg_achievements(config: crate::config::Config) -> Result<Option<Progress>, String> {
     let progress = || -> Result<Option<Progress>> {
-        #[cfg(windows)]
-        if let Some(catalog) = sumonoir_catalog(&config)?
-            && let Some(local) = std::env::var_os("LOCALAPPDATA")
-        {
-            let folder = Path::new(&local).join("victory").join("Achievements");
-            if let Some(text) = read(&folder, "progress.txt")? {
-                return Ok(Some(summarize("SumoNoir Achievements 3.2.1", parse_text(&text)?, Some(&catalog))?));
-            }
+        let data = &config.paths.data_dir;
+        if !data.is_absolute() {
+            return Ok(None);
         }
-        load(&config.paths.data_dir)
+        if let Some(text) = read(&data.join("achievements"), "progress.txt")? {
+            #[cfg(windows)]
+            let catalog = sumonoir_catalog(&config)?;
+            #[cfg(not(windows))]
+            let catalog: Option<String> = None;
+            return Ok(Some(summarize(
+                "SumoNoir · selected data folder (all saves in that folder)",
+                parse_text(&text)?,
+                catalog.as_deref(),
+            )?));
+        }
+        load(data)
     };
     progress().map_err(|e| format!("Achievement data unavailable. {e}"))
 }
@@ -148,12 +154,6 @@ fn load(data: &Path) -> Result<Option<Progress>> {
     if let Some(text) = read(&title, "achievements.txt")? {
         let catalog = read(&title, "achievements-catalog.tsv")?;
         return Ok(Some(summarize("Local profile", parse_text(&text)?, catalog.as_deref())?));
-    }
-    if let Some(root) = std::env::var_os("LOCALAPPDATA") {
-        let folder = Path::new(&root).join("victory").join("Achievements");
-        if let Some(text) = read(&folder, "progress.txt")? {
-            return Ok(Some(summarize("Achievements mod", parse_text(&text)?, None)?));
-        }
     }
     Ok(None)
 }

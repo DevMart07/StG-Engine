@@ -20,7 +20,7 @@ interface Progress {
 }
 
 function overview(data: Progress | null): string {
-  if (!data) return '<p>No compatible achievement progress was found on this PC.</p>'
+  if (!data) return '<p>No achievement progress is available for the selected data folder yet. The achievements mod can import earlier Windows-account progress when it first runs.</p>'
   const total = data.total
   const progress = total ? Math.round(100 * data.unlocked / total) : null
   return '<div class="achievement-numbers"><strong>' + data.unlocked +
@@ -52,6 +52,10 @@ export function mountAchievements() {
   if (!panel) return
   const full = panel.hasAttribute('data-achievement-details')
   void invoke<Progress | null>('stg_achievements', { config: state.config }).then(data => {
+    if (full && data) {
+      panel.parentElement?.classList.add('hub-card', 'achievement-overview')
+      panel.insertAdjacentHTML('beforebegin', '<h2>Game progress</h2>')
+    }
     panel.innerHTML = overview(data)
     if (full && data) panel.insertAdjacentHTML('afterend', details(data))
   }).catch(() => {
@@ -67,7 +71,7 @@ export function homeAchievements() {
 }
 
 export const achievementPage: Page = {
-  render: () => '<div class="achievement-page"><section class="hub-card achievement-overview">' +
-    '<h2>Game progress</h2><div data-achievement-progress data-achievement-details aria-live="polite">Reading progress…</div></section></div>',
+  render: () => '<div class="achievement-page"><section>' +
+    '<div data-achievement-progress data-achievement-details aria-live="polite">Reading progress…</div></section></div>',
   mounted: mountAchievements,
 }

@@ -26,6 +26,7 @@ pub(crate) enum Action {
     Import(PathBuf),
     Rename(String),
     Select(String),
+    RestoreMart,
     Delete,
 }
 
@@ -347,10 +348,13 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
     let switch = |config: &mut Config, name, incoming: Option<&SettingsProfile>| {
         let outgoing = std::mem::replace(&mut config.active_profile, name);
         let profile = snapshot(config.launch.portable(), values.clone());
+        let baseline = config.default_profile();
+        let customized = profile.launch != baseline.launch
+            || profile.settings.iter().any(|(key, value)| baseline.settings.get(key) != Some(value));
         let kept = if outgoing != "Default" {
             outgoing
         } else if let Some(incoming) = incoming
-            && (!profile.settings.is_empty() || profile.launch != LaunchOptions::default())
+            && customized
             && *incoming != profile
             && !config.profiles.values().any(|other| *other == profile)
         {
@@ -418,9 +422,18 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
             config.active_profile = name.to_owned();
             None
         }
+        Action::RestoreMart => {
+            let incoming = Config::mart_profile();
+            let name = std::iter::once("Mart's Settings".to_owned())
+                .chain((2..).map(|index| format!("Mart's Settings ({index})")))
+                .find(|name| available_name(&config, name).is_ok())
+                .context("No free profile name")?;
+            switch(&mut config, name, Some(&incoming));
+            Some(incoming)
+        }
         Action::Select(name) => {
             let selected = if name == "Default" {
-                SettingsProfile::default()
+                config.default_profile()
             } else {
                 config
                     .profiles
@@ -436,7 +449,7 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
                 "The Default profile cannot be deleted."
             );
             config.active_profile = "Default".into();
-            Some(SettingsProfile::default())
+            Some(config.default_profile())
         }
     };
     if let Some(mut selected) = selected {
@@ -605,6 +618,24 @@ mod tests {
             let (_, values) = edit(base, config, Action::Select("Legacy".into())).unwrap();
             assert_eq!(values["panel_key"], key);
         }
+    }
+
+    #[test]
+    fn restore_mart_creates_a_copy_without_overwriting_saved_choices() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let base = root.path();
+        let mut config = Config::initial(base);
+        config.paths.data_dir = base.join("data");
+        config.profiles.get_mut("Mart's Settings").unwrap().launch.console = "series-x".into();
+        config.launch.performance_recording = true;
+        let (config, values) = edit(base, config, Action::RestoreMart)?;
+        assert_eq!(config.active_profile, "Mart's Settings (2)");
+        assert_eq!(config.profiles["Mart's Settings"].launch.console, "series-x");
+        assert_eq!(config.launch.console, "series-s");
+        assert!(config.launch.performance_recording);
+        assert_eq!(values["reflex"], "on");
+        assert_eq!(values["ray_reconstruction"], "off");
+        Ok(())
     }
 
     #[test]

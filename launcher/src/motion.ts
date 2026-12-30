@@ -1,19 +1,24 @@
-export type MotionPreference = 'system' | 'enabled' | 'reduced'
+export type MotionPreference = 'enabled' | 'reduced'
 const key = 'stg.motion.v1'
 const system = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
 
 export function motionPreference(): MotionPreference {
   try {
     const saved = localStorage.getItem(key)
-    if (saved === 'system' || saved === 'enabled' || saved === 'reduced') return saved
-  } catch { /* The system setting works without storage. */ }
-  return 'system'
+    if (saved === 'enabled' || saved === 'reduced') return saved
+    if (saved === 'system') {
+      const migrated = system?.matches ? 'reduced' : 'enabled'
+      try { localStorage.setItem(key, migrated) } catch { /* Current window only. */ }
+      return migrated
+    }
+  } catch { /* On is also the default without storage. */ }
+  return 'enabled'
 }
 
 let preference = motionPreference()
 
 export function reducedMotion(): boolean {
-  return preference === 'reduced' || (preference === 'system' && system?.matches === true)
+  return preference === 'reduced'
 }
 
 function publish() {
@@ -22,7 +27,7 @@ function publish() {
 }
 
 export function setMotionPreference(value: string) {
-  if (value !== 'system' && value !== 'enabled' && value !== 'reduced') return
+  if (value !== 'enabled' && value !== 'reduced') return
   preference = value
   try { localStorage.setItem(key, value) } catch { /* Current window only. */ }
   publish()
@@ -31,15 +36,14 @@ export function setMotionPreference(value: string) {
 export function applyFreshMotionDefault(firstRun: boolean) {
   if (!firstRun) return
   try {
-    if (localStorage.getItem(key) === null) setMotionPreference('system')
-  } catch { /* Leave the system setting in effect without storage. */ }
+    if (localStorage.getItem(key) === null) setMotionPreference('enabled')
+  } catch { /* On is also the default without storage. */ }
 }
 
 let initialized = false
 export function initializeMotion() {
   if (initialized) return
   initialized = true
-  system?.addEventListener('change', publish)
   publish()
   document.addEventListener('change', event => {
     const input = event.target

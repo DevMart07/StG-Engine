@@ -10,9 +10,14 @@ function preparationPaths(): string {
 function preparationInputs(profile = state.config.launch.console): string {
   const effects = ['depth_of_field', 'vignette', 'aim_vignette', 'dark_edges', 'heat_haze']
   const { launch } = state.config
+  const balanced = launch.prepareMode === 'balanced' ? [
+    launch.resolution, launch.ultrawide, launch.dlssInt8, launch.useMfgUnlocker,
+    ...['upscaler', 'upscaler_mode', 'frame_generation', 'frame_generator', 'ray_reconstruction', 'hdr']
+      .map(key => state.pendingSettingWrites[key] ?? state.values[key]),
+  ] : null
   // Balanced and Full prepare pipelines for one console (`--console`). Fast has none.
   return JSON.stringify([preparationPaths(), launch.prepareMode, launch.prepareMode === 'fast' ? null : profile,
-    ...effects.map(key => state.values[key])])
+    balanced, ...effects.map(key => state.pendingSettingWrites[key] ?? state.values[key])])
 }
 
 let activeInputs: { paths: string; settings: string; profile: string } | undefined
@@ -53,11 +58,11 @@ function finishPreparation(): boolean {
   const { done, total } = state.shaderStats
   if (total != null && (!total || done == null || done < total)) return false
   if (inputs.paths !== preparationPaths()) return false
-  if (state.shaderStats.newlyTranslated != null) {
-    preparedInputs = inputs.settings
-    preparedProfiles.set(inputs.profile, inputs.settings)
-  }
-  return requested && state.ready && !state.cacheWrite && (!state.cacheEdit || state.cacheEdit.value === state.config.paths.cacheDir)
+  if (state.shaderStats.newlyTranslated == null) return false
+  preparedInputs = inputs.settings
+  preparedProfiles.set(inputs.profile, inputs.settings)
+  return requested && shadersReady() && state.ready && !state.cacheWrite &&
+    (!state.cacheEdit || state.cacheEdit.value === state.config.paths.cacheDir)
 }
 
 export { beginPreparation, finishPreparation, playWhenDone, setPlayWhenDone, shadersReady }

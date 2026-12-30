@@ -61,7 +61,7 @@ pub fn initial(base: &Path) -> Config {
         }
     });
     let data_dir = from_env("LARP_DATA_DIR")
-        .or_else(|| existing_subdir(&game_dir, "data"))
+        .or_else(|| (!crate::portable_directory(base)).then(|| existing_subdir(&game_dir, "data")).flatten())
         .or_else(|| beside.and_then(|dir| existing_subdir(dir, "data")))
         .unwrap_or_else(|| base.join("data"));
     // A portable install keeps its cache beside the launcher (#709).
@@ -150,10 +150,29 @@ pub(crate) fn base_dir(
 }
 
 pub(crate) fn shader_dir(root: &Path) -> Option<PathBuf> {
-    let source_shaders = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
-    [root.join("shader-replace"), source_shaders]
-        .into_iter()
-        .find(|p| p.is_dir())
+    let installed = root.join("shader-replace");
+    if installed.is_dir() {
+        return Some(installed);
+    }
+    #[cfg(debug_assertions)]
+    {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
+        if source.is_dir() {
+            return Some(source);
+        }
+    }
+    None
+}
+
+#[cfg(all(test, not(debug_assertions)))]
+#[test]
+fn release_shader_dir_uses_installed_pack_only() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    assert_eq!(shader_dir(root.path()), None);
+    let installed = root.path().join("shader-replace");
+    std::fs::create_dir(&installed)?;
+    assert_eq!(shader_dir(root.path()), Some(installed));
+    Ok(())
 }
 
 pub(crate) use crate::config::validate_path as check_path;

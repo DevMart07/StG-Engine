@@ -733,7 +733,7 @@ html[dir="rtl"] .select-native[data-option="resolution"]:has(option:checked:not(
 
 .switch input:checked + .switch-track::after {
   transform: translateX(calc(var(--inline-sign) * 18px));
-  background: var(--accent-fg);
+  background: #fff;
 }
 
 .switch input:disabled {

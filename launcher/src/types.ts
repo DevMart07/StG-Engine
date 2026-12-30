@@ -123,6 +123,7 @@ export interface PlatformFacts {
 }
 
 export interface Config {
+  freshInstallGraphics?: boolean
   linux?: LinuxOptions
   rainFixDefaultV090: boolean
   rememberWindowState: boolean
@@ -168,6 +169,7 @@ export interface Bootstrap {
   config: Config
   configPath: string
   defaultLaunch: LaunchOptions
+  defaultTitle?: Values
   singleKeyActions: string[]
   definitions: Definition[]
   notice: string | null

@@ -22,12 +22,14 @@ function Add-ViseSetupMember($Entry,[string]$Group,[string]$Destination) {
 }
 
 if ($ViseArchive) {
-    $viseSha = 'B874DC72A866B4664751E998F58DC87A9CF3FDD95AFE233F6984E1F7F20348AA'
-    if ((Get-FileHash -LiteralPath $ViseArchive).Hash -ne $viseSha) {
-        throw 'VISE must be the reviewed official 1.2.1 Windows runner package.'
+    $viseHash = (Get-FileHash -LiteralPath $ViseArchive).Hash
+    $viseVersion = switch ($viseHash) {
+        'B874DC72A866B4664751E998F58DC87A9CF3FDD95AFE233F6984E1F7F20348AA' { '1.2.1' }
+        '06F92C6684E45F3EB51930889DB33A2E8033FBECB0DD18BD5C2AB4086C249CDD' { '1.2.2' }
+        default { throw 'Expected an approved official VISE Windows runner package.' }
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $stem = 'VISE-Runner-Bundle-1.2.1-windows-x64'
+    $stem = "VISE-Runner-Bundle-$viseVersion-windows-x64"
     $bundle = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath $ViseArchive).FullName)
     $memberGroups = [ordered]@{
         'vise_core.dll' = 'vise'
@@ -54,7 +56,7 @@ if ($ViseArchive) {
         }
         $receiptPath = Join-Path $Out 'vise-ownership.json'
         # Match the published dev.14.1 receipt byte for byte for this package.
-        $receipt = [ordered]@{ files = $owned; version = '1.2.1'; schema = 1 }
+        $receipt = [ordered]@{ files = $owned; version = $viseVersion; schema = 1 }
         [IO.File]::WriteAllText($receiptPath, ($receipt | ConvertTo-Json -Depth 4))
         Add-SetupComponentFile vise '.stg-vise-managed.json' $receiptPath
 
@@ -98,7 +100,7 @@ if ($PluginReleaseDirectory) {
         throw 'Use the two reviewed plugin archives with VISE, without mixing individual runtime files.'
     }
     $reviewed = @(
-        @{ Name='STGZ-VISE-Rich-Presence-v0.4.0-windows-x64.zip'; Sha='1C860E35209746D7E1F02C4D4B55D7885306A600B8D1BE33A973AEB18AC8328E'; Group='rpc' },
+        @{ Name='STGZ-VISE-Rich-Presence-v0.4.1-windows-x64.zip'; Sha='917623DCD1D898D07DFCBF73B0C503F741F791473678B0386C6BF90DA1D63BAC'; Group='rpc' },
         @{ Name='VISE-Performance-v0.3.0-windows-x64.zip'; Sha='AE7FCBEAF158FF2CDFDCBACB0DCD342E500ED6E2A6911075253B5B67EAF80C97'; Group='recording' }
     )
     foreach ($release in $reviewed) {

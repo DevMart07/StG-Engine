@@ -175,6 +175,24 @@ fn member_location(root: &Path, name: &str) -> Result<Option<PathBuf>> {
     Ok(found)
 }
 
+pub(crate) fn verified_bundle_plugins(root: &Path, paths: &[PathBuf]) -> Result<(String, Vec<PathBuf>)> {
+    let record = ownership(root)?;
+    let proxy = mods::proxy(root)?;
+    let manifest = root.join(MANIFEST);
+    ensure!(mods::matches_pin(&root.join(CORE_PATH), &record.files[CORE_PATH])
+        && mods::matches_pin(&proxy, &record.files[PROXY_PATH])
+        && mods::matches_pin(&manifest, &record.files[MANIFEST]), "Unverified VISE foundation");
+    let data: BundleManifest = serde_json::from_slice(
+        &mods::read_optional(&manifest, 65536)?.context("Missing VISE manifest")?)?;
+    ensure!(data.version == record.version && data.schema == "vise.bundle_manifest.v1", "Unverified VISE manifest");
+    let verified = paths.iter().filter(|path| BUNDLED_PLUGINS.iter().any(|name| {
+        data.bundled_plugins.iter().any(|entry| entry == name)
+            && member_location(root, name).ok().flatten().is_some_and(|location| root.join(location) == **path)
+            && record.files.get(*name).is_some_and(|pin| mods::matches_pin(path, pin))
+    })).cloned().collect();
+    Ok((record.version, verified))
+}
+
 /// Check installed bytes against the digest-verified updater's ownership record.
 /// The legacy runner marker "1.1" also ships in ABI 1.10 bundles. The
 /// recorder checks the actual ABI and vtable size before calling the host.
@@ -355,13 +373,23 @@ fn modern_package(bytes: Vec<u8>, release: &OfficialVise, members: &BTreeMap<Str
     Ok(entries)
 }
 
-pub(super) fn modern_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>, repair: bool) -> Result<(BTreeMap<String, PathBuf>, Vec<(PathBuf, Vec<u8>)>)> {
-    let installed = readiness(root, repair)?;
-    if repair {
-        ensure!(release.version == installed, "Repair requires the installed VISE version");
-    } else {
-        ensure!(version(&release.version) > version(&installed), "No newer verified VISE release");
+#[derive(Clone, Copy)]
+pub(super) enum RunnerChange { Update, Repair, Older }
+
+impl RunnerChange {
+    pub(super) fn matches(self, target: &str, installed: &str) -> bool {
+        match self {
+            Self::Update => version(target) > version(installed),
+            Self::Repair => target == installed,
+            Self::Older => target == "1.2.1" && installed == "1.2.2",
+        }
     }
+}
+
+pub(super) fn modern_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>, change: RunnerChange) -> Result<(BTreeMap<String, PathBuf>, Vec<(PathBuf, Vec<u8>)>)> {
+    let repair = matches!(change, RunnerChange::Repair);
+    let installed = readiness(root, repair)?;
+    ensure!(change.matches(&release.version, &installed), "VISE release does not match the requested operation");
     let record = ownership(root)?;
     let expected = installed_members(root, &record, repair)?;
     let addons = if repair { Vec::new() } else { bundled_kerosene::transition(root, release, &bytes)? };
@@ -375,9 +403,10 @@ pub(super) fn modern_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>, r
     Ok((expected, entries))
 }
 
-pub(super) fn modern_install(root: &Path, release: &OfficialVise, expected: BTreeMap<String, PathBuf>, entries: Vec<(PathBuf, Vec<u8>)>, repair: bool) -> Result<String> {
+pub(super) fn modern_install(root: &Path, release: &OfficialVise, expected: BTreeMap<String, PathBuf>, entries: Vec<(PathBuf, Vec<u8>)>, change: RunnerChange) -> Result<String> {
+    let repair = matches!(change, RunnerChange::Repair);
     let current = readiness(root, repair)?;
-    let matching_version = if repair { release.version == current } else { version(&release.version) > version(&current) };
+    let matching_version = change.matches(&release.version, &current);
     ensure!(matching_version && installed_members(root, &ownership(root)?, repair)? == expected,
         "VISE files changed during the download. Refresh component status and retry.");
     let backup = crate::updater::replace_components(root, &entries, || {
@@ -424,12 +453,12 @@ mod tests {
         };
         let mut bytes = fs::read(std::env::var_os("STG_TEST_VISE_NEW").context("Missing new fixture ZIP")?)?;
         bytes[100] ^= 1;
-        assert!(modern_plan(root, &release, bytes.clone(), false).unwrap_err().to_string().contains("SHA-256"));
+        assert!(modern_plan(root, &release, bytes.clone(), RunnerChange::Update).unwrap_err().to_string().contains("SHA-256"));
         assert!(!root.join(".stg-vise-pending").exists());
         bytes[100] ^= 1;
-        let (expected, entries) = modern_plan(root, &release, bytes, false)?;
+        let (expected, entries) = modern_plan(root, &release, bytes, RunnerChange::Update)?;
         assert!(!entries.iter().any(|(path, _)| path.ends_with("vise-luau.asi")));
-        let status = modern_install(root, &release, expected, entries, false)?;
+        let status = modern_install(root, &release, expected, entries, RunnerChange::Update)?;
         assert!(status.contains("0.9.10 installed"));
         assert!(off.is_file() && !root.join(BUNDLED_PLUGINS[2]).exists());
         assert!(!root.join(BUNDLED_PLUGINS[0]).exists());
@@ -443,8 +472,8 @@ mod tests {
         assert!(modern_ready(root).is_err());
         assert_eq!(repair_ready(root)?, "0.9.10");
         let archive = || fs::read(std::env::var_os("STG_TEST_VISE_NEW").unwrap());
-        let (expected, entries) = modern_plan(root, &release, archive()?, true)?;
-        assert!(modern_install(root, &release, expected, entries, true)?.contains("repaired"));
+        let (expected, entries) = modern_plan(root, &release, archive()?, RunnerChange::Repair)?;
+        assert!(modern_install(root, &release, expected, entries, RunnerChange::Repair)?.contains("repaired"));
         assert_eq!(modern_ready(root)?, "0.9.10");
         assert!(off.is_file());
         assert!(!root.join(BUNDLED_PLUGINS[0]).exists());
@@ -464,7 +493,7 @@ mod tests {
         assert!(fresh_ready(conflicting.path()).is_err());
         fs::write(root.join(CORE_PATH), b"user-modified core")?;
         assert!(repair_ready(root).is_err());
-        assert!(modern_plan(root, &release, archive()?, true).is_err());
+        assert!(modern_plan(root, &release, archive()?, RunnerChange::Repair).is_err());
         assert_eq!(fs::read(root.join(CORE_PATH))?, b"user-modified core");
         Ok(())
     }

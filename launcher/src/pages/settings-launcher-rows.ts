@@ -20,15 +20,15 @@ export function renderLauncherRows(): string {
   return `
     <div class="setting-row" data-row-key="stg-motion">
       <div class="setting-info"><label class="setting-label" for="stg-motion">Launcher animations</label>
-        <p class="setting-desc">Animations are on unless Windows requests reduced motion. Off pauses rotation and removes decorative transitions.</p></div>
-      <div class="setting-control"><select class="input" id="stg-motion" data-stg-motion>${([["system","System"],["enabled","Enabled"],["reduced","Off"]] as const).map(([v,label]) => `<option value="${v}"${motionPreference()===v?" selected":""}>${label}</option>`).join("")}</select></div>
+        <p class="setting-desc">On plays launcher animations. Off pauses artwork rotation and removes decorative transitions.</p></div>
+      <div class="setting-control"><select class="input" id="stg-motion" data-stg-motion>${([["enabled","On"],["reduced","Off"]] as const).map(([v,label]) => `<option value="${v}"${motionPreference()===v?" selected":""}>${label}</option>`).join("")}</select></div>
     </div>
     <div class="setting-row" data-row-key="rememberWindowState">
       <div class="setting-info">
-        <label class="setting-label" for="launcher-rememberWindowState">${tx('Remember window size and maximized state')}</label>
+        <label class="setting-label" for="launcher-rememberWindowState">Remember restored window size</label>
       </div>
       <div class="setting-control-cell">
-        ${renderSwitch('launcher', 'rememberWindowState', 'Remember window size and maximized state', checked, savingWindowState !== undefined)}
+        ${renderSwitch('launcher', 'rememberWindowState', 'Remember window size', checked, savingWindowState !== undefined)}
       </div>
     </div>
     <div class="setting-row" data-row-key="playtime">

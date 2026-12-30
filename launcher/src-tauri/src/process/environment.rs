@@ -297,6 +297,10 @@ fn build_for_adapter(
     };
     child.env("LARP_SHADER_REPLACE", dir);
     let launch = &config.launch;
+    if config.fresh_install_graphics && write && paths.data_dir.is_absolute() {
+        let data = config::data_dir(&paths.data_dir)?;
+        crate::settings::seed_fresh_graphics(&data)?;
+    }
     if kind == Kind::Shaders {
         // Match the screen effects selected during play without requiring a writable profile.
         if paths.data_dir.is_absolute() {

@@ -1086,10 +1086,13 @@ pub fn open(app: &AppHandle) -> anyhow::Result<()> {
         // Placement is best effort. Some compositors do not allow positioning.
         let _ = window.set_position(PhysicalPosition::new(p.x, p.y));
         let _ = window.set_size(PhysicalSize::new(p.width, p.height));
-        if p.maximized {
+        if !cfg!(windows) && p.maximized {
             let _ = window.maximize();
         }
     }
+    // Keep the normal bounds for Restore, but always start Windows maximized.
+    #[cfg(windows)]
+    window.maximize()?;
     let cache = Arc::new(Mutex::new(Cache {
         enabled,
         last: Placement::capture(&window, restore, false).unwrap_or(restore),

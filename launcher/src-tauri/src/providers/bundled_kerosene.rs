@@ -5,8 +5,20 @@ const ACTIVE: &str = "plugins/Kerosene.asi";
 const PARKED: &str = "plugins/Kerosene.asi.disabled";
 const PREVIOUS: &str = "B494E73BE65BECAD41958E3625811750ADDAA68816007E312DCA3C85BFA19B99";
 const CURRENT: &str = "6DAA7D6BBDC27DEFFC791898D262D6F075C9F659A11D296479FCC9CB03754D95";
+pub(super) const VERSIONS: [(&str, &str); 2] = [(PREVIOUS, "0.14.5-alpha"), (CURRENT, "0.15.0-alpha")];
 const HOOK: &str = "269EAD21C13AC73069191A5B5827A78FFABC15B787DAB1CEC468DAF1E809DC54";
 const TARGET: &str = "1.2.1";
+pub(super) const VISE_122_RUNNER: &str = "06f92c6684e45f3eb51930889db33a2e8033fbecb0dd18bd5c2ab4086c249cdd";
+pub(super) const VISE_122_HOOK: &str = "2A006C2FB1532A7D496FD7C6753493864BA6A39E03C024C3022D40CC6000497A";
+
+fn verified_runner(release: &OfficialVise, runner: &[u8]) -> Result<()> {
+    ensure!(
+        runner.len() as u64 == release.size
+            && format!("{:x}", Sha256::digest(runner)).eq_ignore_ascii_case(&release.digest),
+        "VISE runner verification failed"
+    );
+    Ok(())
+}
 
 fn bundled_slot(root: &Path) -> Result<Option<&'static str>> {
     mods::check_dir(&root.join("plugins"))?;
@@ -36,17 +48,25 @@ pub(super) fn available(root: &Path) -> Result<bool> {
 pub(super) fn transition(root: &Path, release: &OfficialVise, runner: &[u8]) -> Result<Vec<(PathBuf, Vec<u8>)>> {
     let Some(slot) = bundled_slot(root)? else { return Ok(Vec::new()); };
     let active = root.join(slot);
-    if mods::matches_pin(&active, CURRENT) && release.version == TARGET { return Ok(Vec::new()); }
-    ensure!(release.version == TARGET && mods::matches_pin(&active, PREVIOUS),
-        "The installed bundled Kerosene and the requested VISE release are not a reviewed pair");
-    ensure!(runner.len() as u64 == release.size &&
-        format!("{:x}", Sha256::digest(runner)).eq_ignore_ascii_case(&release.digest),
-        "VISE runner verification failed");
+    let already_current = mods::matches_pin(&active, CURRENT);
+    ensure!(already_current || mods::matches_pin(&active, PREVIOUS),
+        "The installed Kerosene file is unmanaged or modified. Keep the current VISE foundation until this installation is reviewed.");
+    let expected_hook = match release.version.as_str() {
+        TARGET => HOOK,
+        "1.2.2" if release.digest.eq_ignore_ascii_case(VISE_122_RUNNER) => VISE_122_HOOK,
+        _ => bail!("VISE {} has no reviewed ViceHook bundle for the installed Kerosene. Keep the current VISE version until this combination is reviewed.", release.version),
+    };
+    verified_runner(release, runner)?;
+    ensure!(mods::metadata(&root.join("ViceHook.dll"))?.is_some(),
+        "Kerosene requires the bundled ViceHook bridge. Restore the managed bridge before updating VISE.");
     let mut zip = zip::ZipArchive::new(Cursor::new(runner))?;
-    let packed = vise::package_member(&mut zip, &format!("{}/optional/kerosene.zip", release.stem), 16 << 20)?;
     let hook = vise::package_member(&mut zip, &format!("{}/ViceHook.dll", release.stem), 16 << 20)?;
-    ensure!(format!("{:X}", Sha256::digest(&hook)) == HOOK,
-        "VISE's bundled ViceHook does not match the reviewed Kerosene foundation");
+    ensure!(format!("{:X}", Sha256::digest(&hook)) == expected_hook,
+        "VISE's bundled ViceHook differs from the reviewed Kerosene bridge");
+    if already_current {
+        return Ok(Vec::new());
+    }
+    let packed = vise::package_member(&mut zip, &format!("{}/optional/kerosene.zip", release.stem), 16 << 20)?;
 
     let mut archive = zip::ZipArchive::new(Cursor::new(packed))?;
     ensure!(archive.len() <= 300, "Unexpected Kerosene package size");
@@ -141,12 +161,12 @@ mod tests {
         let bad = root.join("plugins/Kerosene/banner.png");
         let previous = fs::read(&bad)?;
         fs::write(&bad, b"user change")?;
-        assert!(vise::modern_plan(root, &release, bytes.clone(), false).is_err());
+        assert!(vise::modern_plan(root, &release, bytes.clone(), vise::RunnerChange::Update).is_err());
         assert_eq!(fs::read(&bad)?, b"user change");
         assert!(mods::matches_pin(&root.join(ACTIVE), PREVIOUS));
         fs::write(&bad, previous)?;
-        let (expected, plan) = vise::modern_plan(root, &release, bytes, false)?;
-        let result = vise::modern_install(root, &release, expected, plan, false)?;
+        let (expected, plan) = vise::modern_plan(root, &release, bytes, vise::RunnerChange::Update)?;
+        let result = vise::modern_install(root, &release, expected, plan, vise::RunnerChange::Update)?;
         assert!(result.contains("Kerosene updated together"), "{result}");
         assert_eq!(vise::modern_ready(root)?, "1.2.1");
         assert!(mods::matches_pin(&root.join(ACTIVE), CURRENT));
@@ -154,5 +174,67 @@ mod tests {
         assert_eq!(fs::read(root.join("plugins/user.keep"))?, b"custom");
         Ok(())
     }
-}
 
+    #[test]
+    #[ignore = "Supply a fresh 1.2.1 Recommended installation and the official 1.2.2 archive"]
+    fn official_122_updates_bridge_without_replacing_current_kerosene() -> Result<()> {
+        let baseline = PathBuf::from(std::env::var_os("STG_BUNDLE_PRIOR").context("Missing prior fixture")?);
+        let archive = PathBuf::from(std::env::var_os("STG_BUNDLE_TARGET").context("Missing target fixture")?);
+        let bytes = fs::read(archive)?;
+        let release = OfficialVise {
+            version: "1.2.2".into(),
+            stem: "VISE-Runner-Bundle-1.2.2-windows-x64".into(),
+            size: bytes.len() as u64,
+            digest: VISE_122_RUNNER.into(),
+        };
+        let sandbox = tempfile::tempdir()?;
+        let root = sandbox.path();
+        for file in [ACTIVE, "vicehook.dll", "vise_core.dll", "xinput1_4.dll", "vise-bundle.json",
+            ".stg-vise-managed.json", "profiles/1.0.2.1.json", "profiles/natives.1.0.2.1.json",
+            "plugins/vise-mnk.asi", "plugins/vise-vfs.asi", "plugins/vise-luau.asi"] {
+            let from = baseline.join(file);
+            let dest = root.join(file);
+            fs::create_dir_all(dest.parent().unwrap())?;
+            fs::copy(from, dest)?;
+        }
+        let user = root.join("plugins/Kerosene/config.ini");
+        fs::create_dir_all(user.parent().unwrap())?;
+        fs::write(&user, b"remembered options")?;
+        assert_eq!(vise::modern_ready(root)?, "1.2.1");
+        assert!(mods::matches_pin(&root.join(ACTIVE), CURRENT));
+        let bad = root.join("mods/ViceHook.dll");
+        fs::create_dir_all(bad.parent().unwrap())?;
+        fs::write(&bad, b"conflicting loader")?;
+        assert!(vise::modern_plan(root, &release, bytes.clone(), vise::RunnerChange::Update).is_err());
+        assert_eq!(fs::read(&bad)?, b"conflicting loader");
+        fs::rename(&bad, root.join("conflict-backup"))?;
+        let mut corrupt = bytes.clone();
+        corrupt[0] ^= 1;
+        assert!(vise::modern_plan(root, &release, corrupt, vise::RunnerChange::Update).is_err());
+        let before = fs::read(root.join("vise_core.dll"))?;
+        let (expected, plan) = vise::modern_plan(root, &release, bytes, vise::RunnerChange::Update)?;
+        assert!(!plan.iter().any(|(path, _)| path == Path::new(ACTIVE)));
+        let result = vise::modern_install(root, &release, expected, plan, vise::RunnerChange::Update)?;
+        assert_eq!(vise::modern_ready(root)?, "1.2.2");
+        assert!(mods::matches_pin(&root.join("ViceHook.dll"), VISE_122_HOOK));
+        assert!(mods::matches_pin(&root.join(ACTIVE), CURRENT));
+        assert_eq!(fs::read(&user)?, b"remembered options");
+        let backup = PathBuf::from(result.split_once("Rollback files: ").context("Missing rollback path")?.1.trim());
+        assert!(walk_has_bytes(&backup, &before)?, "previous core missing from rollback");
+        Ok(())
+    }
+
+    fn walk_has_bytes(root: &Path, expected: &[u8]) -> Result<bool> {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() && walk_has_bytes(&entry.path(), expected)? {
+                return Ok(true);
+            }
+            if entry.file_type()?.is_file() && entry.metadata()?.len() == expected.len() as u64
+                && fs::read(entry.path())? == expected {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}

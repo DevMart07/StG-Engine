@@ -588,7 +588,7 @@ test('the FPS cap control offers exactly the runtime frame_rate choices, 120 inc
 })
 
 const writeHandlers = ['applySetupFix', 'applyPresetSettings', 'flushSettingWrites', 'reportSaveFailure',
-  'saveConfig', 'listenForClose', 'closeAfterSaving', 'flushPendingWrites', 'runAction']
+  'saveConfig', 'portableLaunchKey', 'listenForClose', 'closeAfterSaving', 'flushPendingWrites', 'runAction']
 const writesScript = new Script(launcherScript(statements
   .filter(node => ts.isFunctionDeclaration(node) && writeHandlers.includes(node.name?.text))
   .map(node => node.getText().replace(/^export /, '')).join('\n')))

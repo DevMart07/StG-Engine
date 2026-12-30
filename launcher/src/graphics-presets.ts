@@ -1,6 +1,6 @@
 import { allowsNative } from './controls'
 import { t } from './i18n'
-import { flushSettingWrites, forkDefaultProfile, saveConfig } from './persistence'
+import { flushSettingWrites, forkDefaultProfile, forkMartsProfile, saveConfig } from './persistence'
 import { dlssFgStackState, isNvidiaGpu, settingValue } from './render'
 import { state } from './state'
 import type { LaunchOptions, Values } from './types'
@@ -208,6 +208,7 @@ export function needsMoreVram(id: string): boolean {
 }
 
 export function applyPreset({ launch, settings }: GraphicsPreset, label?: string): void {
+  if (state.settingsLoaded && state.config.activeProfile === "Mart's Settings" && forkMartsProfile()) void saveConfig().catch(() => undefined)
   if (Object.keys(launch).length) {
     Object.assign(state.config.launch, launch)
     void saveConfig(Object.keys(settings).length ? undefined : label).catch(() => undefined) // saveConfig reports the error.
@@ -217,6 +218,7 @@ export function applyPreset({ launch, settings }: GraphicsPreset, label?: string
 
 export function applyPresetSettings(settings: Values, label?: string): Promise<void> {
   if (!Object.keys(settings).length) return Promise.resolve()
+  if (state.settingsLoaded && state.config.activeProfile === "Mart's Settings" && forkMartsProfile()) void saveConfig().catch(() => undefined)
   for (const [key, value] of Object.entries(settings)) {
     state.pendingSettingWrites[key] = value
     if (value === 'default') delete state.values[key]
@@ -298,6 +300,7 @@ export function applyWithUndo(edit: GraphicsPreset, label: string, tier?: string
   const id = tier ?? presetHistory()?.id ?? graphicsPresets().find(matchesPreset)?.id
   const leavingCustom = tier && !graphicsPresets().some(matchesPreset)
   if (state.config.activeProfile === 'Default') forkDefaultProfile()
+  else if (state.config.activeProfile === "Mart's Settings" && forkMartsProfile()) void saveConfig().catch(() => undefined)
   if (leavingCustom) rememberCustom(tier === 'max-quality' ? presetUndo(graphicsPresets()[0]) : undo)
   historyEntry = { profile: state.config.activeProfile, dataDir: state.config.paths.dataDir, id, undo }
   applyPreset(edit, label)

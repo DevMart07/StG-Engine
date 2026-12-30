@@ -343,6 +343,10 @@ pub struct Config {
     // Missing on disk means a pre-0.9.0 save, even though new configs start migrated.
     #[serde(default, rename = "rainFixDefaultV090")]
     pub rain_fix_default_v090: bool,
+    #[serde(default, rename = "freshInstallGraphics")]
+    pub fresh_install_graphics: bool,
+    #[serde(default, rename = "setupDefaultsOnly")]
+    pub setup_defaults_only: bool,
     // The active profile lives in launch + settings.ini. Only inactive copies go in profiles.
     #[serde(rename = "activeProfile", alias = "active_profile")]
     pub active_profile: String,
@@ -362,6 +366,8 @@ impl Default for Config {
             paths: Paths::default(),
             launch: LaunchOptions::default(),
             rain_fix_default_v090: true,
+            fresh_install_graphics: false,
+            setup_defaults_only: false,
             active_profile: "Default".into(),
             profiles: BTreeMap::new(),
             theme: Theme::default(),
@@ -372,29 +378,44 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn factory_launch() -> LaunchOptions {
+        LaunchOptions {
+            skip_intro: false,
+            ultimate_edition: true,
+            vice_city_pack: true,
+            ..LaunchOptions::default()
+        }
+    }
+
     pub fn initial(base: &Path) -> Self {
         let mut config = crate::platform::initial(base);
+        config.fresh_install_graphics = true;
+        let factory = Self::factory_launch();
+        config.launch.skip_intro = factory.skip_intro;
+        config.launch.ultimate_edition = factory.ultimate_edition;
+        config.launch.vice_city_pack = factory.vice_city_pack;
         config.migrate_profiles();
         #[cfg(windows)]
-        config.profiles.entry("Mart's Settings".into()).or_insert_with(|| {
-            // Reviewed portable snapshot of the owner's full-quality settings.
-            // Device-specific memory limits, paths, DLC and recording are local.
-            let mut profile = SettingsProfile {
-                launch: LaunchOptions {
-                    console: "series-x".into(),
-                    resolution: "1920x1080".into(),
-                    skip_intro: false,
-                    no_letterbox: true,
-                    weather_fix: true,
-                    use_mfg_unlocker: false,
-                    ..LaunchOptions::default()
-                },
-                settings: settings::parse(include_str!("stg/mart-settings.ini")),
-            };
-            profile.store_defaults();
-            profile
-        });
+        config.profiles.entry("Mart's Settings".into()).or_insert_with(Self::mart_profile);
         config
+    }
+
+    pub(crate) fn mart_profile() -> SettingsProfile {
+        // Device-specific memory limits, paths, DLC and recording are local.
+        let mut profile = SettingsProfile {
+            launch: LaunchOptions {
+                console: "series-s".into(),
+                resolution: "1920x1080".into(),
+                skip_intro: false,
+                no_letterbox: true,
+                weather_fix: true,
+                use_mfg_unlocker: false,
+                ..LaunchOptions::default()
+            },
+            settings: settings::parse(include_str!("stg/mart-settings.ini")),
+        };
+        profile.store_defaults();
+        profile
     }
 
     // Recover old GB-as-MB entries even in inactive profiles, before a
@@ -441,6 +462,15 @@ impl Config {
         dirty
     }
 
+    pub(crate) fn default_profile(&self) -> SettingsProfile {
+        let mut profile = SettingsProfile::default();
+        if self.fresh_install_graphics {
+            profile.launch.skip_intro = false;
+            profile.settings = settings::fresh_graphics_defaults();
+        }
+        profile
+    }
+
     pub(crate) fn migrate_profiles(&mut self) -> bool {
         if self.active_profile != "Default" {
             return false;
@@ -449,10 +479,12 @@ impl Config {
         // Settings that no profile carries do not make one either: Default
         // stays chosen beside them.
         let data = &self.paths.data_dir;
-        let customized = self.launch.portable() != LaunchOptions::default()
+        let baseline = self.default_profile();
+        let customized = self.launch.portable() != baseline.launch
             || (!data.as_os_str().is_empty()
                 && settings::load(data)
-                    .map_or(true, |values| values.keys().any(|key| settings::in_profiles(key))));
+                    .map_or(true, |values| values.iter().any(|(key, value)|
+                        settings::in_profiles(key) && baseline.settings.get(key) != Some(value))));
         if customized {
             self.active_profile = (1..)
                 .map(|index| format!("Profile {index}"))
@@ -1202,6 +1234,21 @@ mod tests {
     }
 
     #[test]
+    fn fresh_settings_do_not_create_an_automatic_profile() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut cfg = Config::initial(root.path());
+        cfg.paths.data_dir = root.path().join("data");
+        crate::settings::seed_fresh_graphics(&cfg.paths.data_dir)?;
+        assert!(!cfg.migrate_profiles());
+        assert_eq!(cfg.active_profile, "Default");
+        assert!(!cfg.default_profile().launch.skip_intro);
+        cfg.save(root.path())?;
+        let loaded = Config::load(root.path())?;
+        assert_eq!(loaded.active_profile, "Default");
+        assert!(loaded.launch.ultimate_edition && loaded.launch.vice_city_pack);
+        Ok(())
+    }
+    #[test]
     fn seeds_default_for_new_users_and_preserves_legacy_settings_in_profile_one() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(Config::load(dir.path()).unwrap().active_profile, "Default");
@@ -1634,16 +1681,18 @@ mod stg_profile_tests {
         let root = tempfile::tempdir()?;
         let initial = Config::initial(root.path());
         assert_eq!(initial.active_profile, "Default");
-        assert_eq!(initial.launch.portable(), LaunchOptions::default().portable());
+        assert_eq!(initial.launch.portable(), Config::factory_launch().portable());
         let snapshot = &initial.profiles["Mart's Settings"];
-        assert_eq!(snapshot.launch.console, "series-x");
+        assert_eq!(snapshot.launch.console, "series-s");
+        assert_eq!(snapshot.settings["reflex"], "on");
+        assert_eq!(snapshot.settings["ray_reconstruction"], "off");
         assert_eq!(snapshot.settings.get("traffic_density").map(String::as_str), Some("100%"));
         assert!(!snapshot.launch.performance_recording);
         let mut existing = initial;
         let edited = existing.profiles.get_mut("Mart's Settings").unwrap();
-        edited.launch.console = "series-s".into();
+        edited.launch.console = "series-x".into();
         existing.save(root.path())?;
-        assert_eq!(Config::load(root.path())?.profiles["Mart's Settings"].launch.console, "series-s");
+        assert_eq!(Config::load(root.path())?.profiles["Mart's Settings"].launch.console, "series-x");
         Ok(())
     }
 }

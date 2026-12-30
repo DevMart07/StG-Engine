@@ -23,6 +23,11 @@ fn files() -> Vec<Item> {
         })
         .collect()
 }
+pub(super) fn verified_version(file: &Path) -> Option<&'static str> {
+    let binary = &files()[0];
+    [(binary.sha, CURRENT), (binary.previous, "0.14.2-alpha"), (binary.old, "0.13.5-alpha")]
+        .into_iter().find_map(|(pin, release)| mods::matches_pin(file, pin).then_some(release))
+}
 fn base(root: &Path) -> PathBuf {
     root.join(".stg-kerosene")
 }

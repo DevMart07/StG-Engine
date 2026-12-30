@@ -29,7 +29,7 @@ function actionbar(): string {
     <div class="key-hints" id="key-hints"></div>
     <div class="launch-group">
       <button type="button" class="btn primary btn-launch" id="topbar-launch" data-action="topbar-launch" disabled>
-        ${icons.play}<span>${tx('Play')}</span>
+        ${icons.play}<span>Prepare and Play</span>
       </button>
       <button type="button" class="btn primary" id="launch-more" popovertarget="launch-menu" aria-label="${tx('More launch options')}" title="${tx('More launch options')}">${icons.chevron}</button>
       <div class="action-menu" popover id="launch-menu" role="group" aria-label="${tx('More launch options')}">
@@ -101,23 +101,25 @@ function updateActionbar(): void {
   const preparing = active && state.process?.kind === 'shaders'
   // The Play handler joins an automatic download. Manual installs own the files exclusively.
   const joining = state.starting && !!state.runtimeAuto?.active && !state.runtimeAuto.canceling
-  const blocked = state.editingProfile || state.stopping || (!joining && (state.starting || state.runtimeBusy)) ||
+  const needsPreparation = !shadersReady()
+  const blocked = state.editingProfile || state.stopping || state.starting || state.runtimeBusy ||
     state.updateInstalling || !!state.setupBusy
   const label = active
     ? state.stopping ? (playing ? t('Stopping…') : t('Canceling…')) : playing ? t('Stop game') : t('Cancel')
-    : joining ? t('Play now') : state.starting ? t('Starting…') : t('Play')
+    : state.starting ? t('Starting…') : needsPreparation ? 'Prepare and Play' : t('Play')
   main.innerHTML = `${active ? icons.stop : icons.play}<span>${esc(label)}</span>`
   main.classList.toggle('is-running', active)
-  main.disabled = !!state.stopping || (active ? !!state.starting : !!blocked || !firstRunReady())
+  main.disabled = !!state.stopping || (active ? !!state.starting : !!blocked || !firstRunReady() ||
+    (needsPreparation && (!!state.runtimeAuto?.active || !pathsReady('shaders', state.pathStates))))
   main.title = !active && !firstRunReady() ? firstRunPlayHint() : ''
 
   const more = el<HTMLButtonElement>('launch-more')!
   more.hidden = active
-  more.disabled = blocked
+  more.disabled = blocked && !joining
   more.classList.toggle('primary', !main.disabled)
   if (active) el('launch-menu')?.hidePopover()
   const now = el('launch-now')
-  if (now) now.textContent = joining ? t('Play now') : shadersReady() ? t('Play') : t('Play now (may stutter)')
+  if (now) now.textContent = joining || !needsPreparation ? t('Play now') : t('Play now (may stutter)')
   el<HTMLButtonElement>('prepare-play')!.disabled = !!state.runtimeBusy || !!state.runtimeAuto?.active || blocked || active || !firstRunReady() || !pathsReady('shaders', state.pathStates)
   el('shader-progress')!.hidden = !preparing
   el('play-after-label')!.hidden = !preparing

@@ -18,7 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, ipc::Channel};
-const VERSION: &str = "0.1.0-dev.14.4";
+pub(crate) const VERSION: &str = "0.1.0-rc.1";
 const NAMES: &[&str] = &[
     "vise-mnk.asi",
     "vise-vfs.asi",
@@ -428,7 +428,7 @@ fn retain_previous(dir: &Path, dest: &Path, pin: &str) -> Result<()> {
 fn approved(name: &str) -> Option<&'static str> {
     match name {
         "Vise_RPC_V2.asi" => {
-            Some("B42758615C97BFAF7E3F3A76CA23CB4C73CBC0FEDE89AF8DAB19EA335961B460")
+            Some("CAC86950D3CDB6E54C78BF1A5D461165F07C1BDC87FF0B64845DEFBF5E82F5E1")
         }
         "vise-mnk.asi" => Some("6D7583FD1A0A08C03E0DAEC527CE0602C2EFA8E8C0F5BF5330ABE7D695F384FA"),
         "vise-vfs.asi" => Some("55E9961450505F916E128784D9560AF049788755EEBCCCBAED1DE0C4409EADF7"),
@@ -543,6 +543,8 @@ pub(crate) async fn catalog_inventory(config: Config) -> Reply<Vec<Installed>> {
                     root.join(name)
                 } else if NAMES.contains(&name) || name == mods::REC {
                     plugins.join(name)
+                } else if name == "ViceHook.dll" && mods::metadata(&root.join(name)).is_ok_and(|entry| entry.is_some()) {
+                    root.join(name)
                 } else {
                     root.join("mods").join(name)
                 };
@@ -564,18 +566,28 @@ pub(crate) async fn catalog_inventory(config: Config) -> Reply<Vec<Installed>> {
                     )
                 {
                     "0.15.0"
+                } else if name == "ViceHook.dll" && path == root.join(name)
+                    && ["269EAD21C13AC73069191A5B5827A78FFABC15B787DAB1CEC468DAF1E809DC54",
+                        "2A006C2FB1532A7D496FD7C6753493864BA6A39E03C024C3022D40CC6000497A"]
+                        .iter().any(|digest| mods::matches_pin(&path, digest))
+                {
+                    "0.34.0 (VISE bridge)"
                 } else if found.is_some() || path.is_file() {
                     "Installed · version unknown"
-                } else if name == mods::REC
-                    && (root.join("diagnostics").join(name).is_file()
-                        || plugins.join(format!("{name}.stg-off")).is_file())
+                } else if name == mods::REC && mods::metadata(&plugins.join(format!("{name}.stg-off"))).is_ok_and(|entry| entry.is_some())
                 {
-                    "Available in Tools"
+                    "Installed · disabled"
+                } else if name == mods::REC && root.join("diagnostics").join(name).is_file() {
+                    "Available to enable in Tools"
                 } else {
                     "Not detected"
                 };
                 let mut status = if NAMES.contains(&name) && approved(name).is_some_and(|pin| mods::matches_pin(&path, pin)) {
                     "Reviewed local build • no signed update selected"
+                } else if name == mods::REC && version == "Installed · disabled" {
+                    "Enable Performance Recording in Tools. The launcher verifies it before play."
+                } else if version == "0.34.0 (VISE bridge)" {
+                    "Verified in the StG installation folder. Managed with VISE."
                 } else {
                     "Manual management • compatibility unverified"
                 };

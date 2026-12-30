@@ -27,7 +27,6 @@ function renderProfileSelect(id: string): string {
   return `<div class="select-wrap">
     <select id="${id}" class="select-native" data-profile-select aria-label="${tx('Settings profile')}">
       ${ordered.map(name => `<option value="${esc(name)}"${name === state.config.activeProfile ? ' selected' : ''}>${esc(profileLabel(name))}</option>`).join('')}
-      <option value="">${tx('New profile')}</option>
     </select>
     <span class="select-chevron" aria-hidden="true">${icons.chevron}</span>
   </div>`
@@ -73,7 +72,7 @@ function showProfileEditor(kind: 'create' | 'rename'): void {
   input.select()
 }
 
-type ProfileAction = { kind: 'create' | 'import' | 'rename' | 'select'; name: string } | { kind: 'delete' }
+type ProfileAction = { kind: 'create' | 'import' | 'rename' | 'select'; name: string } | { kind: 'delete' | 'restore_mart' }
 
 function profileError(error: unknown): string {
   if (typeof error === 'string' && error.startsWith('profile-field:')) {
@@ -189,7 +188,8 @@ function renderProfileControls(): string {
           <button type="submit" class="btn sm icon-only primary" aria-label="${tx('Save profile')}" title="${tx('Save profile')}">${icons.check}</button>
         </form>
         ${renderProfileSelect('settings-profile')}
-        <button type="button" class="btn sm" data-action="profile-create">New profile</button>
+        <button type="button" class="btn sm" data-action="profile-create">${tx('New profile')}</button>
+        <button type="button" class="btn sm" data-action="profile-restore-mart">Restore Mart’s Settings</button>
         <button type="button" class="btn sm icon-only" data-action="profile-import"
           aria-label="${tx('Import profile')}" title="${tx('Import profile')}">${icons.download}</button>
         <button type="button" class="btn sm icon-only" data-action="profile-export"
@@ -225,6 +225,13 @@ async function runProfileAction(name: string): Promise<void> {
       }
       case 'profile-create':
         showProfileEditor('create')
+        break
+      case 'profile-restore-mart':
+        if (await confirmAction('Restore Mart’s Settings',
+          'Create and select a fresh copy with Series S, Ray Reconstruction off and Reflex on? Your existing profiles will be kept.',
+          'Create and select') && selected === state.config.activeProfile) {
+          await editProfile({ kind: 'restore_mart' })
+        }
         break
       case 'profile-rename':
         showProfileEditor('rename')

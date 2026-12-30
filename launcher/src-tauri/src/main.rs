@@ -140,6 +140,7 @@ struct Bootstrap {
     config: Config,
     config_path: PathBuf,
     default_launch: LaunchOptions,
+    default_title: Values,
     single_key_actions: &'static [&'static str],
     definitions: Vec<settings::Definition>,
     notice: Option<String>,
@@ -177,13 +178,14 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
     };
     Ok(Bootstrap {
         platform: platform::capabilities(&state.base, &config),
-        first_run: first_run && notice.is_none(),
+        first_run: (first_run || config.setup_defaults_only) && notice.is_none(),
         app_version: updater::CURRENT_VERSION.to_owned(),
         stg_build: env!("VODKA_BUILD_ID").into(),
         system_language: config::system_language(),
+        default_launch: Config::factory_launch(),
+        default_title: settings::fresh_graphics_defaults(),
         config,
         config_path,
-        default_launch: LaunchOptions::default(),
         single_key_actions: bindings::SINGLE_KEY_ACTIONS,
         definitions: settings::definitions(),
         notice,
@@ -385,9 +387,10 @@ fn save_config(
     app: AppHandle,
     state: State<'_, Launcher>,
     memory: State<'_, window_state::Memory>,
-    config: Config,
+    mut config: Config,
 ) -> Reply<()> {
     let _lock = settings_write(&state.settings_io)?;
+    config.setup_defaults_only = false;
     reply(platform::ready(&state.base).and_then(|_| config.save(&state.base)))?;
     memory.set_enabled(config.remember_window_state);
     window_state::sync_windows_chrome(&app, &config.theme);
@@ -417,7 +420,26 @@ fn export_profile(state: State<'_, Launcher>, config: Config, path: PathBuf) -> 
 #[tauri::command]
 fn load_settings(state: State<'_, Launcher>, data_dir: PathBuf) -> Reply<Values> {
     let _lock = state.settings_io.lock().unwrap();
-    reply(config::data_dir(&data_dir).and_then(|dir| settings::load(&dir)))
+    reply(config::data_dir(&data_dir).and_then(|dir| {
+        let saved = Config::read_saved(&state.base)?;
+        let mut config = saved.clone().unwrap_or_else(|| Config::initial(&state.base));
+        if config.fresh_install_graphics && dir == config.paths.data_dir {
+            settings::seed_fresh_graphics(&dir)?;
+            if saved.is_none() && cfg!(windows) && crate::portable_directory(&state.base)
+                && dir == state.base.join("data")
+            {
+                config.setup_defaults_only = true;
+                let path = state.base.join("launcher-config.json");
+                let json = serde_json::to_vec_pretty(&config)?;
+                match settings::stage_write(&path, &json)?.persist_noclobber(&path) {
+                    Ok(_) => {},
+                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {},
+                    Err(error) => return Err(error.error.into()),
+                }
+            }
+        }
+        settings::load(&dir)
+    }))
 }
 
 #[tauri::command]
@@ -526,9 +548,7 @@ fn guarded_start(
     if state.runner.busy() {
         return Err("An operation is already running".into());
     }
-    if reply(mods::profiles::summary(&state.base))?.pending {
-        return Err("Restore the interrupted mod profile in Mods before playing.".into());
-    }
+    reply(mods::profiles::check_interrupted(&state.base))?;
     // Only the owner may load (and potentially migrate) saved settings. Hold
     // the same guards for that read and the entire Play preflight.
     let config = match config {
@@ -938,28 +958,6 @@ fn change_mod<T>(state: &Launcher, change: impl FnOnce() -> Result<T>) -> Reply<
 }
 
 #[tauri::command]
-fn list_mod_profiles(state: State<'_, Launcher>) -> Reply<mods::profiles::Summary> {
-    reply(mods::profiles::summary(&state.base))
-}
-
-#[tauri::command]
-fn edit_mod_profile(
-    state: State<'_, Launcher>,
-    config: Config,
-    action: mods::profiles::Action,
-    active: String,
-) -> Reply<Config> {
-    change_mod(&state, || {
-        platform::ready(&state.base)?;
-        let exe = std::env::current_exe()?;
-        let runner = process::runtime_dir(&config.paths.larp_exe)?;
-        let _files = updater::begin_file_transaction()?;
-        let _installation = instance::lock_install_pair(&runner, &exe)?;
-        mods::profiles::edit_checked(&state.base, config, action, &active)
-    })
-}
-
-#[tauri::command]
 fn check_mods_dir(config: Config, path: PathBuf) -> Reply<PathBuf> {
     reply(mods::validate_extra_dir(&config, &path))
 }
@@ -971,7 +969,11 @@ fn toggle_mod(state: State<'_, Launcher>, config: Config, path: PathBuf, enabled
 
 #[tauri::command]
 fn toggle_vise(state: State<'_, Launcher>, config: Config, enabled: bool) -> Reply<()> {
-    change_mod(&state, || mods::set_vise_enabled(&config, enabled))
+    change_mod(&state, || {
+        let root = mods::vise_root(&config)?.context("VISE is not installed")?;
+        let _lease = instance::lock_install(root)?;
+        mods::set_vise_enabled(&config, enabled)
+    })
 }
 
 #[tauri::command]
@@ -1057,6 +1059,17 @@ fn main() {
     // Before any DLL load: never pick up game mod proxies beside the launcher.
     #[cfg(windows)]
     platform::dll_search::restrict();
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some("--setup-dlss".as_ref()) {
+        match runtimes::setup_dlss() {
+            Ok(true) => std::process::exit(0),
+            Ok(false) => std::process::exit(3),
+            Err(error) => {
+                eprintln!("{error:#}");
+                std::process::exit(1)
+            }
+        }
+    }
     // The narrow elevated helper of PC Setup, before any window or
     // single-instance forwarding.
     #[cfg(windows)]
@@ -1189,8 +1202,6 @@ fn main() {
             open_logs,
             open_cache,
             list_mods,
-            list_mod_profiles,
-            edit_mod_profile,
             check_mods_dir,
             toggle_mod,
             open_mods_folder,

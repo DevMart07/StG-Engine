@@ -10,7 +10,7 @@ import { startup, modTitle, eventName, preferences, savePreferences, blocked, up
 type Meter = {received:number, remaining:number, speed:number, eta:number|null, verifying:boolean}
 const descriptions:Record<string,string> = {
  'vise_core.dll':'Required for VISE plugins · requires a matching xinput proxy',
- 'ViceHook.dll':'Optional loader for the existing Kerosene menu',
+ 'ViceHook.dll':'Compatibility bridge for Kerosene',
  'Kerosene.asi':'Gameplay menu hosted by ViceHook · keep its data folder',
  'Achievements.dll':'Achievement integration · native loader',
  'Vise_RPC_V2.asi':'Discord presence · VISE',
@@ -103,9 +103,15 @@ export function downloads(manage=false){
  function providerUpdate(p:Provider){
    return p.actions.includes('update') ? p.update_version : ''
  }
+ function providerTarget(p:Provider,action:string){
+   if(action==='update')return providerUpdate(p)
+   if(p.id==='vise'&&action==='repair')return p.installed
+   if(p.id==='vise'&&action==='install 1.2.1')return '1.2.1'
+   return p.latest
+ }
  async function installProvider(p:Provider,action:string){
    ensureIdle()
-   const version=action==='update'?providerUpdate(p):action==='repair'&&p.id==='vise'?p.installed:p.latest
+   const version=providerTarget(p,action)
    if(!p.actions.includes(action)||(action==='update'&&!version)) throw Error('Check compatibility again.')
    const progress=new Channel<string>()
    progress.onmessage=m=>{
@@ -208,7 +214,7 @@ export function downloads(manage=false){
      }else if(op==='provider'){
        const p=providers[Number(button?.dataset.index)]
        const action=button!.dataset.action!
-       const target=action==='update'?providerUpdate(p):action==='repair'&&p.id==='vise'?p.installed:p.latest
+       const target=providerTarget(p,action)
        if(!window.confirm(action.toUpperCase()+' · '+modTitle(p.id)+' '+target+'?'+(p.manual?' This adopts a manual installation. StG will back up the affected originals for restoration on removal.':'')+' Review the release and close the game before proceeding.'))return
        try{
          say(await installProvider(p,action))
@@ -248,29 +254,25 @@ export function downloads(manage=false){
        ]
        if(!window.confirm('Verify and apply these updates in order?\n'+plan.join('\n')+'\nEach change is separate. Setup closes the launcher if included.'))return
        const results:string[]=[]
-       let viseFailed=false
-       let failure=false
        let cancelled=false
        try{
          for(const p of external){
            const label=modTitle(p.id)+' '+providerUpdate(p)
-           if(cancelled || blocked() || (viseFailed && p.id==='kerosene')){
-             results.push(label+' · Skipped. '+(viseFailed && p.id==='kerosene'?'Resolve VISE first.':'Resume when ready.'))
+           if(cancelled || blocked()){
+             results.push(label+' · Skipped. Resume when ready.')
              continue
            }
            try{
              results.push(label+' · '+await installProvider(p,'update'))
            }catch(error){
-             failure=true
              cancelled=/cancelled/i.test(String(error))
-             if(p.id==='vise')viseFailed=true
              results.push(label+' · Failed. '+String(error))
            }
          }
          for(const p of batch){
            const label=modTitle(p.id)+' '+p.version
-           if(cancelled || blocked() || (failure && p.id==='engine') || (viseFailed && p.id!=='engine')){
-             results.push(label+' · Skipped. Resolve the earlier update or resume when ready.')
+           if(cancelled || blocked()){
+             results.push(label+' · Skipped. Resume when ready.')
              continue
            }
            try{
@@ -281,7 +283,6 @@ export function downloads(manage=false){
              results.push(label+' · '+(message||'Applied'))
              if(p.id==='engine')break
            }catch(error){
-             failure=true
              cancelled=/cancelled/i.test(String(error))
              results.push(label+' · Failed. '+String(error))
            }

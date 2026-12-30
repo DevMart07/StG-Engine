@@ -134,7 +134,7 @@ const PACKAGES: &[Package] = &[
         detail: "DLSS upscaling for GeForce RTX.",
         folder: "dlss",
         source: Source::Files {
-            base: "https://github.com/NVIDIA/DLSS/raw/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel",
+            base: "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel",
         },
         members: &[Member::new(
             "nvngx_dlss.dll",
@@ -148,7 +148,7 @@ const PACKAGES: &[Package] = &[
         detail: "Reduces noise in reflections and lighting on RTX cards.",
         folder: "dlss",
         source: Source::Files {
-            base: "https://github.com/NVIDIA/DLSS/raw/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel",
+            base: "https://raw.githubusercontent.com/NVIDIA/DLSS/9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel",
         },
         members: &[Member::new(
             "nvngx_dlssd.dll",
@@ -837,7 +837,7 @@ fn prepare_dir(root: &Path, package: &Package) -> Result<(PathBuf, Option<File>)
 }
 
 fn install_one(
-    app: &AppHandle,
+    report: impl Fn(&str, u64, Option<u64>),
     client: &Client,
     root: &Path,
     package: &Package,
@@ -845,12 +845,11 @@ fn install_one(
     batch: &InstallBatch,
 ) -> Result<()> {
     let (dir, _guard) = prepare_dir(root, package)?;
-    let report = |message: &str, bytes, total| progress(app, package, message, bytes, total);
     let missing = batch.automatic.then_some(current.missing.as_slice());
     let staged = match package.source {
         Source::Archive { url, .. } => {
             let file = download(
-                report,
+                &report,
                 client,
                 package,
                 &dir,
@@ -862,14 +861,14 @@ fn install_one(
                 },
                 batch,
             )?;
-            progress(app, package, "Verifying archive files", 0, None);
+            report("Verifying archive files", 0, None);
             extract(file, &dir, package, missing)?
         }
         Source::Files { base } => {
             let mut staged = Vec::new();
             for member in package.members.iter().filter(|member| current.needs_file(member, batch.automatic)) {
                 let file = download(
-                    report,
+                    &report,
                     client,
                     package,
                     &dir,
@@ -882,7 +881,7 @@ fn install_one(
             staged
         }
     };
-    progress(app, package, "Installing verified files", 0, None);
+    report("Installing verified files", 0, None);
     guarded_commit(&dir, staged, Some(batch))
 }
 
@@ -892,17 +891,53 @@ fn bulk_packages() -> impl Iterator<Item = &'static Package> {
         .filter(|p| !p.is_nr() && crate::platform::runtime_allowed(p.id))
 }
 
-pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBatch) -> Result<()> {
-    let automatic = batch.automatic;
-    batch.remaining()?;
-    let client = Client::builder()
+fn client(automatic: bool) -> Result<Client> {
+    Ok(Client::builder()
         .https_only(true)
         // Play waits for the DLL writer to release the install lock. These limit
         // connecting and each stalled read; `deadline` bounds the whole transfer.
         .connect_timeout(Duration::from_secs(if automatic { 5 } else { 15 }))
         .read_timeout(Duration::from_secs(if automatic { 45 } else { 900 }))
         .user_agent("VODKA Launcher/0.7.8")
-        .build()?;
+        .build()?)
+}
+
+#[cfg(windows)]
+pub(crate) fn setup_dlss() -> Result<bool> {
+    let exe = std::env::current_exe()?;
+    let root = exe.parent().context("Missing StG installation folder")?;
+    ensure!(crate::mods::check_dir(root)? && crate::mods::metadata(&root.join(".stg-owner"))?.is_some_and(|file| file.is_file()), "Expected an installed StG launcher");
+    let _lease = crate::instance::lock_install(root)?;
+    let gpu = crate::hardware::detect();
+    if gpu.vendor_id != Some(0x10de) || !matches!(gpu.arch.as_str(), "turing" | "ampere" | "ada" | "blackwell") {
+        return Ok(false);
+    }
+    let package = lookup("dlss")?;
+    let dir = root.join(package.folder);
+    crate::mods::check_dir(&dir)?;
+    crate::mods::metadata(&dir.join("nvngx_dlss.dll"))?;
+    let current = status(root, package);
+    if current.status == State::Verified { return Ok(true); }
+    ensure!(current.status == State::Missing, "Existing DLSS file preserved. Review it in System > Runtimes.");
+    let batch = InstallBatch::new(true);
+    let report = |message: &str, bytes: u64, total: Option<u64>| {
+        if let Some(size) = total.filter(|size| *size > 0) {
+            println!("NVIDIA DLSS download: {}%", bytes * 100 / size);
+        } else if bytes > 0 {
+            println!("NVIDIA DLSS download: {} MiB", bytes >> 20);
+        } else {
+            println!("NVIDIA DLSS: {message}");
+        }
+    };
+    install_one(report, &client(true)?, root, package, &current, &batch)?;
+    ensure!(status(root, package).status == State::Verified, "DLSS failed verification after installation");
+    Ok(true)
+}
+
+pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBatch) -> Result<()> {
+    let automatic = batch.automatic;
+    batch.remaining()?;
+    let client = client(automatic)?;
     if let Some(id) = id {
         let package = lookup(id)?;
         let current = status(root, package);
@@ -912,7 +947,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBa
             current.status.needs_explicit_install()
         };
         if needed {
-            install_one(app, &client, root, package, &current, batch)?;
+            install_one(|msg, bytes, total| progress(app, package, msg, bytes, total), &client, root, package, &current, batch)?;
         }
         return Ok(());
     }
@@ -920,7 +955,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBa
     for package in bulk_packages() {
         let current = status(root, package);
         if current.status.needs_bulk_install()
-            && let Err(error) = install_one(app, &client, root, package, &current, batch)
+            && let Err(error) = install_one(|msg, bytes, total| progress(app, package, msg, bytes, total), &client, root, package, &current, batch)
         {
             if error.is::<InstallCancelled>() {
                 return Err(error);

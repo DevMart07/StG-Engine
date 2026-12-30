@@ -11,29 +11,31 @@ InstType "Custom"
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-dev.14.4"
-VIProductVersion "0.1.0.144"
+Name "StG Engine 0.1.0-rc.1"
+VIProductVersion "0.1.0.1"
 VIAddVersionKey /LANG=1033 "ProductName" "StG Engine"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-dev.14.4"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-rc.1"
 VIAddVersionKey /LANG=1033 "FileDescription" "StG Engine Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-dev.14.4"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-rc.1"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "StG and upstream contributors. GPL-3.0-or-later."
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+ShowInstDetails show
 !define MUI_ICON "..\launcher\src-tauri\icons\icon.ico"
 !define MUI_UNICON "${MUI_ICON}"
 !define MUI_ABORTWARNING
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_RIGHT
 !define MUI_HEADERIMAGE_BITMAP "..\branding\StG-Setup-Header.bmp"
+!define MUI_WELCOMEPAGE_TEXT "Install StG Engine and choose the components you want.$\r$\n$\r$\nRecommended setup downloads DLSS directly from NVIDIA for supported RTX GPUs. Review the NVIDIA RTX SDK license before installing that component.$\r$\n$\r$\nhttps://github.com/NVIDIA/DLSS$\r$\nSee LICENSE.txt in the NVIDIA repository."
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_DIRECTORYPAGE_TEXT_TOP "Choose a writable StG folder beside your existing game folder. Setup adds the launcher and runtime. Game files, saves and personal mods are separate. Register the existing game in Game Library after installation."
 !insertmacro MUI_PAGE_DIRECTORY
 !define MUI_PAGE_HEADER_TEXT "Review installation"
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Choose Recommended or Custom. VISE is required for its optional mods and recording. Recording stays off until you enable it. Microsoft runtimes are installed if missing."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Choose Recommended or Custom. Recording stays off until enabled. DLSS downloads from NVIDIA on supported RTX PCs. You can retry in System > Runtimes."
 !define MUI_COMPONENTSPAGE_NODESC
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
@@ -93,12 +95,31 @@ Section "StG Engine (required)"
   ${EndIf}
   !insertmacro apply install
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-dev.14.4"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-rc.1"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${KEY}" "Publisher" "StG Community"
   SetOutPath "$INSTDIR"
+SectionEnd
+Section "NVIDIA DLSS (download for supported RTX GPUs)" SEC_DLSS
+  SectionIn 1
+  ${If} $CoreOnly == 1
+    Return
+  ${EndIf}
+  retryDlss:
+  DetailPrint "Checking RTX support and the installed NVIDIA DLSS runtime..."
+  nsExec::ExecToLog '"$INSTDIR\stg-launcher.exe" --setup-dlss'
+  Pop $0
+  ${If} $0 == 0
+    DetailPrint "NVIDIA DLSS installed and verified."
+  ${ElseIf} $0 == 3
+    DetailPrint "DLSS skipped. No supported RTX adapter detected."
+  ${Else}
+    DetailPrint "DLSS could not be verified. Retry in System > Runtimes."
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "StG is installed. NVIDIA DLSS could not be verified. Check your connection and retry, or use System > Runtimes in the launcher." /SD IDCANCEL IDRETRY retryDlss
+    SetErrorLevel 2
+  ${EndIf}
 SectionEnd
 !ifdef WITH_VISE
 Section "VISE and ViceHook compatibility" SEC_VISE

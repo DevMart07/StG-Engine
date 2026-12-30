@@ -124,14 +124,14 @@ static class StGSetup {
         Safe(legacyPortable);
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-dev.14.4";
+        const string owner = "StG Engine 0.1.0-rc.1";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
 
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1" || installed == "StG Engine 0.1.0-dev.14.2") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1" || installed == "StG Engine 0.1.0-dev.14.2" || installed == "StG Engine 0.1.0-dev.14.4") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
@@ -206,8 +206,26 @@ static class StGSetup {
             (!files.ContainsKey(parkedRecorder) || Hash(activeRecorder) != files[parkedRecorder] ||
              File.Exists(Path.Combine(root, parkedRecorder))))
             throw new IOException("An active recording plugin already exists. Use Custom setup without Recording to preserve your recorder.");
+        // Keep the active loader choices across repair and upgrades. A parked
+        // file may only stand in for the exact same reviewed payload member.
+        var parkedChoices = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!remove && installed != null) {
+            foreach (var name in groups.Keys.Where(name => chosen.Contains(groups[name], StringComparer.Ordinal) &&
+                (name == "xinput1_4.dll" || name.EndsWith(".asi", StringComparison.OrdinalIgnoreCase) || name == @"mods\Achievements.dll"))) {
+                string dest = Path.Combine(root, name);
+                var candidates = new[]{dest + ".off", dest + ".disabled",
+                    Path.Combine(Path.GetDirectoryName(dest), ".disabled", Path.GetFileName(dest))};
+                foreach (string candidate in candidates) {
+                    Safe(candidate);
+                    if (!File.Exists(candidate)) continue;
+                    if (File.Exists(dest) || !parkedChoices.Add(name) || Hash(candidate) != files[name])
+                        throw new IOException("Resolve the changed or duplicate disabled component before setup: " + name);
+                }
+            }
+        }
         Func<string,bool> wants = name => remove || ((!groups.ContainsKey(name) ||
             chosen.Contains(groups[name], StringComparer.Ordinal)) &&
+            !parkedChoices.Contains(name) &&
             !(hasActiveRecorder && StringComparer.OrdinalIgnoreCase.Equals(name, parkedRecorder)) &&
             !(hasStationList && StringComparer.OrdinalIgnoreCase.Equals(name, radioStations)));
         if (!remove && chosen.Contains("kerosene", StringComparer.Ordinal) &&
@@ -368,6 +386,10 @@ static class StGSetup {
                         Dev14Vise.TryGetValue(name, out previous) && current == previous;
                     bool reviewedRecorderUpgrade = installed == "StG Engine 0.1.0-dev.14.2"
                         && previousRecorder.TryGetValue(name, out previous) && current == previous;
+                    bool reviewedRpcUpgrade = installed == "StG Engine 0.1.0-dev.14.4" &&
+                        name == @"plugins\Vise_RPC_V2.asi" &&
+                        current == "B42758615C97BFAF7E3F3A76CA23CB4C73CBC0FEDE89AF8DAB19EA335961B460" &&
+                        files[name] == "CAC86950D3CDB6E54C78BF1A5D461165F07C1BDC87FF0B64845DEFBF5E82F5E1";
                     bool reviewedSaveHelper = installed == "StG Engine 0.1.0-dev.14.4" &&
                         name == @"diagnostics\Start-SessionCapture.ps1" &&
                         current == "36E5580E14D571119AEFC9C58BA4DDEF3B84E27269B88ED7FECE3D10FF8C0227" &&
@@ -376,7 +398,7 @@ static class StGSetup {
                     bool reviewedViseReceipt = installed != null && chosen.Contains("vise", StringComparer.Ordinal)
                         && previousVise.TryGetValue(name, out allowed) && allowed.Contains(current);
                     if (groups.ContainsKey(name) && !remove && current != files[name] &&
-                        !reviewedMigration && !reviewedRecorderUpgrade && !reviewedSaveHelper && !reviewedViseReceipt)
+                        !reviewedMigration && !reviewedRecorderUpgrade && !reviewedRpcUpgrade && !reviewedSaveHelper && !reviewedViseReceipt)
                         throw new IOException("A different optional component already owns " + name + ". Keep it with Custom setup, or use the launcher component manager to reconcile it.");
                     if (remove && current != files[name]) continue;
                     if (!remove && current == files[name]) continue;

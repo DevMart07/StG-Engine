@@ -153,9 +153,26 @@
 .workspace-heading h1 { font: 750 29px/1.1 var(--font-sans); margin: 0 0 5px; letter-spacing: -.025em }
 .workspace-heading p { color: var(--fg-muted); margin: 0; font-size: 13px }
 .app-frame .stg-tools {
-  grid-template-columns: minmax(0, 2.2fr) minmax(225px, 1fr);
-  gap: 16px;
-  max-width: 1180px;
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+  gap: clamp(16px, 1.4vw, 30px);
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  align-content: start;
+}
+.app-frame .stg-tools > section, .app-frame .stg-tools .tool-utilities > section {
+  min-width: 0;
+  padding: clamp(16px, 2vw, 34px);
+}
+.app-frame .stg-tools .tool-action-list { gap: 12px }
+.app-frame .stg-tools .tool-action-list button { min-height: 42px; white-space: normal }
+.app-frame .stg-tools .tool-recording { align-self: stretch }
+.app-frame .stg-tools .tool-recording details { margin-block: clamp(10px, 1.6vh, 20px) }
+.app-frame .stg-tools .tool-recording p { max-width: 80ch }
+@media (min-width: 1500px) {
+  .app-frame .stg-tools .tool-action-list { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .app-frame .stg-tools .tool-utilities { align-self: stretch; grid-template-rows: 1fr 1fr }
+  .app-frame .stg-tools .tool-utilities section { display: grid; align-content: center; gap: 16px }
 }
 .stg-tools .tool-utilities { display: grid; gap: 12px; align-self: start }
 .stg-tools .tool-action-list { display: grid; gap: 6px }

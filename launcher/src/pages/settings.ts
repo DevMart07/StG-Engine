@@ -9,7 +9,7 @@ import { currentFit, renderFitBar } from '../vram-fit'
 import { chosenDisplay, gameDisplayOptions, refreshDisplays } from '../displays'
 import { setNotice, updateSyncPill } from '../feedback'
 import { t } from '../i18n'
-import { saveConfig, saveTitleSetting } from '../persistence'
+import { forkMartsProfile, portableLaunchKey, saveConfig, saveTitleSetting } from '../persistence'
 import {
   el, focusPath, formatChoiceLabel, formatSliderReadout, launchChoiceLabel, neuralRenderingWarning,
   replaceContent, runtimeNote, selectedFrameGenProvider, settingValue, tx,
@@ -79,6 +79,7 @@ function saveSegmentedSetting(key: string, value: string): void {
 
 function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean | number | null): void {
   const before = key === 'dlssInt8' ? selectedFrameGenProvider() : undefined
+  if (state.config.activeProfile === "Mart's Settings" && portableLaunchKey(key) && state.settingsLoaded && state.config.launch[key] !== value) forkMartsProfile()
   Object.assign(state.config.launch, { [key]: value })
   if (before) {
     const after = selectedFrameGenProvider()

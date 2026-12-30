@@ -214,8 +214,12 @@
 }
 .app-frame .hub-credits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
 .app-frame .credit-column { display: grid; align-content: start; gap: 18px }
+.app-frame #pane > .workspace-heading { flex: 0 0 auto; width: 100%; max-width: none }
+.app-frame #pane > :is(.achievement-page,.saves-page,.stg-tools) { flex: 0 0 auto }
+.app-frame .achievement-page section:not(.hub-card) p { margin: 0; color: var(--fg-muted); max-width: 80ch }
 .app-frame .saves-page {
   display: grid;
+  align-content: start;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
   max-width: none;

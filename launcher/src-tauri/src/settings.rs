@@ -150,6 +150,27 @@ pub fn path(data_dir: &Path) -> std::path::PathBuf {
     data_dir.join("7952987A").join("settings.ini")
 }
 
+pub(crate) fn fresh_graphics_defaults() -> Values {
+    Values::from_iter(
+        ["motion_blur", "depth_of_field", "vignette", "aim_vignette", "dark_edges"]
+            .map(|key| (key.to_owned(), "off".to_owned())),
+    )
+}
+
+pub(crate) fn seed_fresh_graphics(data_dir: &Path) -> Result<()> {
+    let path = path(data_dir);
+    if path.try_exists()? {
+        return Ok(());
+    }
+    let defaults = fresh_graphics_defaults();
+    let text = rewrite("", &defaults)?;
+    match stage_write(&path, text.as_bytes())?.persist_noclobber(&path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error.error).with_context(|| format!("Creating {}", path.display())),
+    }
+}
+
 pub fn load(data_dir: &Path) -> Result<Values> {
     Ok(parse(&read_optional(&path(data_dir))?))
 }
@@ -444,6 +465,19 @@ mod tests {
         assert_eq!(fs::read_to_string(path(dir)).unwrap(), original.replace("30", "40"));
     }
 
+    #[test]
+    fn fresh_graphics_seed_never_replaces_saved_values() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        seed_fresh_graphics(root.path())?;
+        let actual = load(root.path())?;
+        assert_eq!(actual.len(), 5);
+        assert!(actual.values().all(|value| value == "off"));
+        let prior = b"[render]\nmotion_blur=on\n# custom\n";
+        fs::write(path(root.path()), prior)?;
+        seed_fresh_graphics(root.path())?;
+        assert_eq!(fs::read(path(root.path()))?, prior);
+        Ok(())
+    }
     #[test]
     fn persist_retries_only_permission_denied_and_keeps_the_staged_file() {
         use std::io::ErrorKind;

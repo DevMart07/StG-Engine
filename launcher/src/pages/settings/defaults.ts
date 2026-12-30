@@ -5,7 +5,7 @@ import { activeConsoleProfile, consoleProfileEdit } from '../../graphics-presets
 import { clearTrimUndo } from '../../vram-fit'
 import { t } from '../../i18n'
 import { applyThemeToDocument, buildThemeForPreset, detectActivePreset, hasCustomTokenOverrides } from '../../palette'
-import { flushSettingWrites, saveConfig } from '../../persistence'
+import { flushSettingWrites, forkMartsProfile, portableLaunchKey, saveConfig } from '../../persistence'
 import { isFieldModified, tx } from '../../render'
 import { applyUiScale, readUiScale, writeUiScale } from '../../scale'
 import { state } from '../../state'
@@ -99,7 +99,8 @@ export async function resetActiveSettingsTab(hooks: ResetHooks): Promise<void> {
   const keys = section.keys.filter(key => changed.has(key) && !key.startsWith('runner-'))
   const overrides = section.keys.filter(key => changed.has(key) && key.startsWith('runner-'))
   if (overrides.length) await resetOverrides(overrides)
-  let launchChanged = false
+  let launchChanged = state.config.activeProfile === "Mart's Settings" && keys.some(key => state.definitions.get(key)?.inProfiles
+    || (Object.hasOwn(state.boot.defaultLaunch, key) && portableLaunchKey(key))) && forkMartsProfile()
   let bindingsChanged = false
   if (section.id === 'graphics') {
     clearTrimUndo(true)
@@ -124,8 +125,10 @@ export async function resetActiveSettingsTab(hooks: ResetHooks): Promise<void> {
       Object.assign(state.config.launch, { [key]: state.boot.defaultLaunch[key as keyof typeof state.boot.defaultLaunch] })
       launchChanged = true
     } else if (state.definitions.has(key)) {
-      delete state.values[key]
-      state.pendingSettingWrites[key] = 'default'
+      const value = state.boot.defaultTitle?.[key] ?? 'default'
+      if (value === 'default') delete state.values[key]
+      else state.values[key] = value
+      state.pendingSettingWrites[key] = value
     }
   }
   const label = t('{0} reset', t(section.label))

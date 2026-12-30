@@ -9,6 +9,11 @@ const CURRENT: &str = "6C5E386FE6D20D7D93411F0E4E4FA3E1E5BE2BE3148BBF46F53E1A508
 const PREVIOUS: &str = "94C71B8AF22D12E646711D6F0393858861DB40CE66957F572EEABF21513E64D1";
 const NAME: &str = "Achievements.dll";
 
+pub(super) fn verified_version(file: &Path) -> Option<&'static str> {
+    [(CURRENT, VERSION), (PREVIOUS, "3.2.0")].into_iter()
+        .find_map(|(pin, version)| mods::matches_pin(file, pin).then_some(version))
+}
+
 fn installed(root: &Path) -> Result<Option<&'static str>> {
     let dir = root.join("mods");
     mods::check_dir(&dir)?;
@@ -25,8 +30,7 @@ fn installed(root: &Path) -> Result<Option<&'static str>> {
     if mods::metadata(&file)?.is_none() {
         return Ok(None);
     }
-    if mods::matches_pin(&file, CURRENT) { return Ok(Some(VERSION)); }
-    if mods::matches_pin(&file, PREVIOUS) { return Ok(Some("3.2.0")); }
+    if let Some(version) = verified_version(&file) { return Ok(Some(version)); }
     bail!("This copy has an unrecognized hash. Use the existing mod or review it before installing another.")
 }
 

@@ -59,12 +59,12 @@ test('Mods shows check-only reason and sends the reviewed tag for an individual 
   assert.deepEqual(seen, [['vise', 'update', '0.9.7']])
 })
 
-test('Update All uses the same transaction and identifies the failed and skipped components', async () => {
+test('Update All checks the next transaction after an unrelated failure', async () => {
   const { dialog, seen, click } = fixture([vise, kerosene], 'vise')
   await click({ do: 'all' })
-  assert.deepEqual(seen, [['vise', 'update', '0.9.7']])
+  assert.deepEqual(seen, [['vise', 'update', '0.9.7'], ['kerosene', 'update', '0.14.5-alpha']])
   assert.match(dialog.querySelector('output').textContent, /VISE 0\.9\.7 · Failed.*SHA-256/)
-  assert.match(dialog.querySelector('output').textContent, /Kerosene 0\.14\.5-alpha · Skipped/)
+  assert.match(dialog.querySelector('output').textContent, /Kerosene 0\.14\.5-alpha · Verified/)
   assert.equal(dialog.querySelector('[data-do="all"]').disabled, false)
 })
 

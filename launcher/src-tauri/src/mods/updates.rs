@@ -45,7 +45,7 @@ fn save(base: &Path, records: &Registry) -> Result<()> {
 fn managed(list: &ModList) -> BTreeMap<PathBuf, PathBuf> {
     let mut paths = BTreeMap::new();
     for file in &list.mods {
-        if !file.conflict && !file.shadowed && !runtime_file(&file.name) {
+        if !file.conflict && !file.shadowed && !runtime_file(&file.name) && !official_component(&file.name) {
             paths.insert(file.path.clone(), file.folder.join(&file.name));
         }
     }
@@ -54,7 +54,7 @@ fn managed(list: &ModList) -> BTreeMap<PathBuf, PathBuf> {
             (&vise.plugins_dir, &vise.plugins),
             (&vise.scripts_dir, &vise.scripts),
         ] {
-            for item in items.iter().filter(|f| !f.conflict) {
+            for item in items.iter().filter(|f| !f.conflict && !official_component(&f.name)) {
                 paths.insert(item.path.clone(), folder.join(&item.name));
             }
         }
@@ -62,8 +62,17 @@ fn managed(list: &ModList) -> BTreeMap<PathBuf, PathBuf> {
     paths
 }
 
+fn official_component(name: &str) -> bool {
+    [
+        "ViceHook.dll", "Kerosene.asi", "Achievements.dll", "Vise_RPC_V2.asi",
+        "vise-luau.asi", "vise-vfs.asi", "vise-mnk.asi", "vise-menu.asi",
+        "vise-textures.asi", "vise-console.asi", super::REC,
+    ].iter().any(|official| official.eq_ignore_ascii_case(name))
+}
+
 pub fn list_with_sources(base: &Path, config: &Config) -> ModList {
     let mut list = list(config);
+    super::describe_installed(config, &mut list);
     match load(base) {
         Ok(records) => {
             for (path, key) in managed(&list) {

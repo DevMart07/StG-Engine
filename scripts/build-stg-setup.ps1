@@ -22,13 +22,13 @@ $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
-StG Engine 0.1.0-dev.14.4 • private development build $BuildId
+StG Engine 0.1.0-rc.1 • release candidate • engine build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
 Includes selected VODKA 0.9.0 changes by SKUZA and contributors (e71f45ab581e2a6e4562e3dd4413ee72a29add5b), with VODKA 0.9.1 and 0.9.2 changes and replacement shaders by SKUZA and contributors (330ec3044bb28214297d22537148ecd81efd78fd).
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
-For matching source and build instructions contact the distributor of this copy.
+Matching source and build instructions: https://github.com/DevMart07/StG-Engine/tree/v0.1.0-rc.1
 No game content or graphics drivers included. See optional component notices for bundled dependencies.
-Do not redistribute this preview without matching source and a complete rights review.
+Redistribution must comply with the applicable source and component licenses.
 "@
 $files=[ordered]@{
     'stg-engine.exe'=if ($VerifiedEngine) { $VerifiedEngine } else { "$runtime\vodka.exe" }
@@ -87,7 +87,12 @@ if (!(Test-Path -LiteralPath "$Out\components.txt") -or $groups.Count -eq 0) { [
 $groups.Values | Sort-Object -Unique | ForEach-Object { "!define WITH_$($_.ToUpperInvariant())" } | Set-Content "$Out\component-options.nsh" -Encoding ascii
 if ($groups.Count -eq 0) { [IO.File]::WriteAllText("$Out\component-options.nsh", '') }
 $files.Keys|ForEach-Object {(Get-FileHash -LiteralPath $files[$_]).Hash+' '+$_}|Set-Content "$Out\payload.txt" -Encoding ascii
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/resource:$Out\components.txt,components" "/resource:$PSScriptRoot\stg-setup-previous-vise.sha256,previous-vise" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
+$previousVise = @(
+    Get-Content -LiteralPath "$PSScriptRoot\stg-setup-previous-vise.sha256"
+    Get-Content -LiteralPath "$PSScriptRoot\stg-setup-vise-121.sha256"
+)
+[IO.File]::WriteAllLines("$Out\previous-vise.sha256", $previousVise, [Text.Encoding]::ASCII)
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 "/resource:$Out\payload.txt,payload" "/resource:$Out\components.txt,components" "/resource:$Out\previous-vise.sha256,previous-vise" "/out:$Out\StGSetup.exe" "$PSScriptRoot\StGSetup.cs"
 if($LASTEXITCODE){throw 'Setup helper failed'}
 & $Compiler /V2 "/DOUT=$Out" "$PSScriptRoot\stg-setup.nsi"
 if($LASTEXITCODE){throw 'Setup compilation failed'}

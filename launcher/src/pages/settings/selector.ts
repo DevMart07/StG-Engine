@@ -192,6 +192,8 @@ export function stepRow(row: HTMLElement, dir: number): void {
 }
 
 function defaultText(row: HTMLElement, key: string): string {
+  const titleDefault = state.boot.defaultTitle?.[key]
+  if (titleDefault === 'off') return t('Off')
   if (Object.hasOwn(defaultKeys, key)) return defaultKeys[key].join(' / ') || t('Off')
   const launch = state.boot.defaultLaunch
   const value = Object.hasOwn(launch, key)

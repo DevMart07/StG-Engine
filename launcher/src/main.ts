@@ -61,7 +61,7 @@ import { applyConsoleProfile, applyPreset, smartFrameGeneration } from './graphi
 import { clearTrimUndo } from './vram-fit'
 import { refreshSettings, saveConfig, saveTitleSetting } from './persistence'
 import { el, formatTimestamp, settingValue, shaderFolderIssue } from './render'
-import { beginPreparation, finishPreparation } from './preparation'
+import { finishPreparation, playWhenDone } from './preparation'
 import { applyUiScale, writeUiScale } from './scale'
 import {
   app,
@@ -70,6 +70,7 @@ import {
   drawPaletteDrawer,
   drawUpdateUi,
   getTopbarSubtitle,
+  launchPreparedGame,
   launchProcess,
   mountShell,
   playBrandIntro,
@@ -224,7 +225,7 @@ function wireEvents(): void {
         const kind = button.dataset.revertKind
         const key = button.dataset.revertKey
         if (kind === 'setting') {
-          saveSegmentedSetting(key, 'default')
+          saveSegmentedSetting(key, state.boot.defaultTitle?.[key] ?? 'default')
           refreshSettingsViewPreservingFocus()
         } else if (kind === 'remap') {
           resetRemapAction(key)
@@ -504,6 +505,10 @@ function wireEvents(): void {
   // whichever control appears under the pointer after the row is redrawn.
   for (const type of ['click', 'auxclick', 'contextmenu'] as const) {
     document.addEventListener(type, event => {
+      if (type === 'contextmenu' && event.target instanceof Element &&
+          event.target.closest('.stg-hero') && !event.target.closest('button, input, textarea, select, dialog, a, [contenteditable]')) {
+        event.preventDefault()
+      }
       if (state.capturedButton === event.button && (event.detail > 0 || type === 'contextmenu')) {
         event.preventDefault()
         event.stopPropagation()
@@ -571,14 +576,15 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
   if (state.tab === 'Mods' && wasActive !== state.process.active) renderPane()
   if (state.process.active && !wasActive) {
     resetLiveMetrics(state.process.kind)
-    if (state.process.kind === 'shaders') beginPreparation()
   }
-  const autoPlay = wasActive && !state.process.active && state.process.kind === 'shaders' && finishPreparation()
+  const finishedPreparation = wasActive && !state.process.active && state.process.kind === 'shaders'
+  const wantedPlay = finishedPreparation && playWhenDone()
+  const autoPlay = finishedPreparation && finishPreparation()
   if (!state.process.active) {
     state.stopping = false
     // Run an automatic runtime install that waited for the game to exit.
     if (wasActive) {
-      state.runtimeAuto?.settled()
+      if (!autoPlay) state.runtimeAuto?.settled()
       if (state.process.kind === 'play') {
         void import('./startup-updates').then(m=>m.resumeStartupUpdates()).catch(error=>console.error('Could not resume updates', error))
       }
@@ -591,6 +597,9 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
     const hasSummary = state.process.kind === 'shaders' && state.tab === 'Play' &&
       !state.process.failed && !state.process.cancelled && state.shaderStats.newlyTranslated != null
     if (!hasSummary) showProcessResult(state.process)
+    if (wantedPlay && !autoPlay && !state.process.failed && !state.process.cancelled) {
+      setNotice('Preparation could not be confirmed for the current settings. Use Prepare and Play to try again.', true)
+    }
     if (state.process.kind === 'play') {
       if (state.tab === 'Saves') void refreshSaveSources()
       void refreshSettings()
@@ -599,7 +608,7 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
   }
   if (state.firstRunPending && wasActive !== state.process.active) firstRunProcessChanged()
   updateChrome()
-  if (autoPlay) void launchProcess('play')
+  if (autoPlay) launchPreparedGame()
 }
 
 async function main(): Promise<void> {

@@ -29,6 +29,26 @@ const V: &str = "letilav0/VISE";
 const CURRENT: &str = "0.14.5-alpha";
 const ARCHIVE: &str = "499CDBD3E5A0D3D32EBA5689A3531C4BDC996DBF641D42320F0DE3C4D23463EA";
 const SIZE: u64 = 11870655;
+pub(crate) const BUNDLED_VICEHOOK: [&str; 2] = [
+    "269EAD21C13AC73069191A5B5827A78FFABC15B787DAB1CEC468DAF1E809DC54",
+    bundled_kerosene::VISE_122_HOOK,
+];
+
+pub(crate) fn installed_mod_version(name: &str, path: &Path) -> Option<&'static str> {
+    match name.to_ascii_lowercase().as_str() {
+        "kerosene.asi" => bundled_kerosene::VERSIONS.into_iter()
+            .find_map(|(hash, version)| mods::matches_pin(path, hash).then_some(version))
+            .or_else(|| managed::verified_version(path)),
+        "achievements.dll" => achievements::verified_version(path),
+        "vicehook.dll" => BUNDLED_VICEHOOK.into_iter()
+            .any(|hash| mods::matches_pin(path, hash)).then_some("0.34.0"),
+        #[cfg(windows)]
+        "vise_rpc_v2.asi" => stg_plugins::verified_version(path, false),
+        #[cfg(windows)]
+        "vise_performance_diagnostics.asi" => stg_plugins::verified_version(path, true),
+        _ => None,
+    }
+}
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static RUN: Mutex<()> = Mutex::new(());
 #[derive(Serialize, Default)]
@@ -205,15 +225,20 @@ struct OfficialVise {
     digest: String,
 }
 
-const REVIEWED_RUNNER: &str = "1.2.1";
+const REVIEWED_RUNNER: &str = "1.2.2";
 
 fn official_vise(tag: &str) -> Result<OfficialVise> {
-    if tag == REVIEWED_RUNNER {
+    let reviewed = match tag {
+        "1.2.1" => Some((19_389_362, "b874dc72a866b4664751e998f58dc87a9cf3fdd95afe233f6984e1f7f20348aa")),
+        REVIEWED_RUNNER => Some((19_569_618, bundled_kerosene::VISE_122_RUNNER)),
+        _ => None,
+    };
+    if let Some((size, digest)) = reviewed {
         return Ok(OfficialVise {
             version: tag.into(),
             stem: format!("VISE-Runner-Bundle-{tag}-windows-x64"),
-            size: 19389362,
-            digest: "b874dc72a866b4664751e998f58dc87a9cf3fdd95afe233f6984e1f7f20348aa".into(),
+            size,
+            digest: digest.into(),
         });
     }
     let v = version(tag).context("Invalid VISE release version")?;
@@ -305,6 +330,9 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
                     r.installed = installed;
                     r.status.push_str("Official VISE runner. Custom plugins are managed separately. ");
                     r.actions.push("repair".into());
+                    if vise::RunnerChange::Older.matches("1.2.1", &r.installed) {
+                        r.actions.push("install 1.2.1".into());
+                    }
                     let target = if r.latest.is_empty() && online { REVIEWED_RUNNER } else { &r.latest };
                     if version(target) > version(&r.installed) {
                         match official_vise(target) {
@@ -358,15 +386,11 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
     // transaction would conflict with the already-installed root ViceHook.
     if mods::check_dir(&root.join("plugins")).unwrap_or(false)
         && ["56ADBC3049CD710E0D89271B681FF76AC324AB35DB83F56A9BA964A218690F17",
-            "269EAD21C13AC73069191A5B5827A78FFABC15B787DAB1CEC468DAF1E809DC54"]
+            "269EAD21C13AC73069191A5B5827A78FFABC15B787DAB1CEC468DAF1E809DC54", bundled_kerosene::VISE_122_HOOK]
             .iter().any(|pin| mods::matches_pin(&root.join("ViceHook.dll"), pin))
         && mods::metadata(&root.join("mods/ViceHook.dll")).is_ok_and(|entry| entry.is_none())
         && mods::metadata(&root.join("mods/Kerosene.asi")).is_ok_and(|entry| entry.is_none())
     {
-        const BUNDLED: [(&str, &str); 2] = [
-            ("B494E73BE65BECAD41958E3625811750ADDAA68816007E312DCA3C85BFA19B99", "0.14.5-alpha"),
-            ("6DAA7D6BBDC27DEFFC791898D262D6F075C9F659A11D296479FCC9CB03754D95", "0.15.0-alpha"),
-        ];
         let active = root.join("plugins/Kerosene.asi");
         let parked = root.join("plugins/Kerosene.asi.disabled");
         let state = match (mods::metadata(&active), mods::metadata(&parked)) {
@@ -375,7 +399,7 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
             _ => None,
         };
         if let Some((file, state)) = state
-            && let Some((_, version)) = BUNDLED.iter().find(|(hash, _)| mods::matches_pin(file, hash))
+            && let Some((_, version)) = bundled_kerosene::VERSIONS.iter().find(|(hash, _)| mods::matches_pin(file, hash))
         {
             r.installed = (*version).into();
             r.manual = true;
@@ -387,7 +411,7 @@ fn row(root: &Path, repo: &str, online: bool) -> Row {
                     r.actions.push("update".into());
                     r.status.push_str(" A verified update is available for this VISE foundation.");
                 } else {
-                    r.status.push_str(" Update VISE first. The reviewed VISE 1.2.1 transition includes the bundled Kerosene update.");
+                    r.status.push_str(" Update VISE first. The reviewed VISE transition includes the bundled Kerosene update.");
                 }
             }
             return r;
@@ -527,11 +551,16 @@ fn apply(
         return achievements::apply(&root, &state, &action, &version, &progress);
     }
     if id == "vise" {
-        ensure!(matches!(action.as_str(), "update" | "auto_update" | "repair" | "install"), "Unsupported VISE action");
+        ensure!(matches!(action.as_str(), "update" | "auto_update" | "repair" | "install" | "install 1.2.1"), "Unsupported VISE action");
         let repair = action == "repair";
         let fresh = action == "install";
+        let change = match action.as_str() {
+            "repair" => vise::RunnerChange::Repair,
+            "install 1.2.1" => vise::RunnerChange::Older,
+            _ => vise::RunnerChange::Update,
+        };
         let legacy = version == vise::VERSION && mods::matches_pin(&root.join("vise_core.dll"), mods::CORE);
-        if !legacy || repair || fresh {
+        if !legacy || repair || fresh || matches!(change, vise::RunnerChange::Older) {
             ensure!(!state.runner.busy(), "Stop gameplay before updating");
             let _ = progress.send("Checking official VISE asset and local ownership".into());
             let release = official_vise(&version)?;
@@ -539,7 +568,7 @@ fn apply(
                 vise::fresh_ready(&root)?;
             } else {
                 let installed = if repair { vise::repair_ready(&root)? } else { vise::modern_ready(&root)? };
-                ensure!(if repair { version == installed } else { self::version(&version) > self::version(&installed) },
+                ensure!(change.matches(&version, &installed),
                     "VISE release does not match the requested operation");
             }
             cancelled()?;
@@ -563,8 +592,8 @@ fn apply(
             return crate::change_mod(&state, || {
                 let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
                 ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
-                let (expected, entries) = vise::modern_plan(&root, &release, bytes, repair)?;
-                vise::modern_install(&root, &release, expected, entries, repair)
+                let (expected, entries) = vise::modern_plan(&root, &release, bytes, change)?;
+                vise::modern_install(&root, &release, expected, entries, change)
             }).map_err(anyhow::Error::msg);
         }
         ensure!(action == "update", "Legacy VISE migration needs your approval");

@@ -12,7 +12,6 @@ type Vise = {
   watch: boolean; plugins: ModFile[]; scripts: ModFile[]
 }
 export interface ModList {
-  profiles?: ModProfiles | null
   folders: { path: string; exists: boolean; default: boolean; fromEnv: boolean }[]
   mods: NativeMod[]
   noMods: boolean
@@ -21,6 +20,8 @@ export interface ModList {
   warnings: string[]
   vise: Vise | null
   updates: Record<string, ModSource | null>
+  installedVersions?: Record<string, string>
+  managedComponents?: {name: string; path: string; version: string | null; status: string; recording: boolean}[]
 }
 
 // Each row is bound to the exact file shown. A rescan or reordering never
@@ -73,6 +74,14 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
   }
   const paused = t('Inactive')
   const conflict = t('File conflict')
+  const managed = list.managedComponents ?? []
+  const installedVersions = list.installedVersions ?? {}
+  const bundled = ['vise-luau.asi', 'vise-mnk.asi', 'vise-vfs.asi']
+  function fileNote(file: ModFile, status: string) {
+    const version = installedVersions[file.path]
+    return [version || 'Installed version unverified', status || (file.enabled ? 'Enabled' : 'Disabled')]
+      .filter(Boolean).join(' · ')
+  }
   const native = list.folders.map(dir => {
     const kind = dir.default ? 'default' : 'extra'
     const title = dir.fromEnv ? 'LARP_MODS_DIR' : dir.default ? t('Mods folder') : t('Extra mods folder')
@@ -80,28 +89,51 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
     // The side panel opens the default folder, so its files need no heading.
     return (dir.default ? '' : folder(kind, dir.path, title)) + files.map(file => {
       const note = file.conflict ? conflict : file.shadowed ? t('Duplicate name') : disabled ? paused : file.viaViceHook ? 'ViceHook' : ''
-      return entry(file, row(file.name, { kind: 'file', path: file.path }, file.enabled, note, file.conflict))
+      return entry(file, row(file.name, { kind: 'file', path: file.path }, file.enabled, fileNote(file, note), file.conflict))
     }).join('')
   }).join('')
   const vise = list.vise
   function group(kind: 'plugin' | 'script', path: string, files: ModFile[]) {
     const title = kind === 'plugin' ? t('Plugins') : t('Scripts')
-    const inactive = !vise?.enabled || (kind === 'script' &&
+    const inactive = disabled || !vise?.enabled || (kind === 'script' &&
       !vise.plugins.some(file => file.enabled && file.name.toLowerCase() === 'vise-luau.asi'))
-    return folder(kind + 's', path, title) + files.map(file =>
-      entry(file, row(file.name, { kind, name: file.name }, file.enabled, file.conflict ? conflict : inactive ? paused : '', file.conflict)),
+    return folder(kind + 's', path, title) + files.filter(file =>
+      !bundled.includes(file.name.toLowerCase()) &&
+      !managed.some(item => item.recording && file.name.toLowerCase() === 'vise_performance_diagnostics.asi')
+    ).map(file =>
+      entry(file, row(file.name, { kind, name: file.name }, file.enabled, fileNote(file, file.conflict ? conflict : inactive && file.enabled ? paused : ''), file.conflict)),
     ).join('')
+  }
+  const bundleNote = () => {
+    if (!vise?.canToggle) return t('Check the VISE installation.')
+    const state = !vise.enabled ? 'Disabled' : disabled ? paused : 'Enabled'
+    const components = ['Luau', 'Keyboard and mouse', 'VFS'].map((name, index) => {
+      const file = vise.plugins.find(item => item.name.toLowerCase() === bundled[index])
+      if (!file) return name + ' missing'
+      if (file.conflict) return name + ' · ' + conflict
+      const version = installedVersions[file.path]
+      return name + (version ? '' : ' (unverified)') + (file.enabled ? '' : ' (disabled)')
+    })
+    const versions = new Set(vise.plugins.filter(file => bundled.includes(file.name.toLowerCase()))
+      .map(file => installedVersions[file.path]).filter(Boolean))
+    const version = versions.size === 1 ? [...versions][0] : ''
+    return [version, state, components.join(' · ')].filter(Boolean).join(' · ')
   }
   const visePanel = vise ? `
     <section class="mod-group">
-      ${row('VISE', { kind: 'vise' }, vise.enabled, vise.canToggle ? '' : t('Check the VISE installation.'), !vise.canToggle)}
+      ${row('VISE', { kind: 'vise' }, vise.enabled, bundleNote(), !vise.canToggle)}
+      <p class="mod-note">Turning VISE off pauses all its plugins and scripts. Their individual choices are kept.</p>
+      ${managed.map(item => `<div class="mod-row" data-managed-mod="${item.recording ? 'recording' : 'vicehook'}" title="${esc(item.path)}">
+        <span><bdi>${esc(item.name)}</bdi><small>${esc([item.version, item.status].filter(Boolean).join(' · '))}</small>
+        <small>${item.recording ? 'Records only when enabled in Tools.' : 'Kerosene uses this bridge. Managed with VISE.'}</small></span>
+        ${item.recording ? `<button type="button" class="btn sm" data-tab="Tools">Recording settings</button>` : ''}
+      </div>`).join('')}
       ${group('plugin', vise.pluginsDir, vise.plugins)}
       ${group('script', vise.scriptsDir, vise.scripts)}
       ${vise.scripts.length ? `<p class="mod-note">${esc(t('Scripts require vise-luau.asi.'))} ${vise.watch ? '' : esc(t('Live reload is off.'))}</p>` : ''}
     </section>` : ''
   const on = list.mods.filter(file => file.enabled && !file.conflict && !file.shadowed).length
   return `<div class="mods-page">
-    ${profileBar(list.profiles, busy)}
     <div class="page-head">
       <p>${esc(!list.mods.length ? t('No native mods found.') : disabled ? t('Mods are off') : t('{0} of {1} mods are on', on, list.mods.length))}</p>
       ${row(t('Native mods'), { kind: 'native' }, !disabled, list.noMods ? 'LARP_NO_MODS=1' : '', list.noMods)}
@@ -148,33 +180,5 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
         <p>${esc(t('Only add mods you trust. Copy .dll or .asi files directly into the mods folder.'))}</p>
       </details>
     </aside></div>
-  </div>`
-}
-
-export type ModProfiles = { active: string; saved: string[]; pending: boolean }
-
-function profileBar(profiles: ModProfiles | null | undefined, busy: boolean) {
-  const active = profiles?.active ?? 'Default'
-  const names = [...new Set([active, ...(profiles?.saved ?? [])])]
-  const disabled = busy ? 'disabled' : ''
-  if (profiles === null) return `<p role="alert">${esc(t('Could not open the profile.'))} (mod-profiles.json)</p>`
-  if (profiles?.pending) return `<div role="alert">
-    <p>${esc(t('A mod profile switch was interrupted. Restore the previous selection.'))}</p>
-    <button type="button" class="btn" data-action="mods-restore" ${disabled}>${esc(t('Restore mod profile'))}</button></div>`
-  const buttons = ['Default', ...names.filter(n => n !== 'Default').sort((a, b) => a.localeCompare(b))]
-    .map((name, index) => `<button type="button" class="btn" id="mod-profile-${index}" data-action="mods-select"
-      data-name="${esc(name)}" aria-pressed="${name === active}" ${disabled}><bdi>${esc(name === 'Default' ? t('Default') : name)}</bdi></button>`)
-  const manage = active === 'Default' ? '' : ['rename', 'delete'].map(kind => {
-    const label = esc(kind === 'rename' ? t('Rename profile') : t('Delete profile'))
-    return `<button type="button" class="btn ghost" data-action="mods-${kind}" aria-label="${label}" title="${label}" ${disabled}>
-      ${kind === 'rename' ? icons.edit : icons.trash}</button>`
-  }).join('')
-  return `<div class="mod-profiles">
-    <h1 id="mod-profile-title">${esc(t('Mod profiles'))}</h1>
-    <div class="mod-profile-buttons" role="group" aria-labelledby="mod-profile-title">
-      ${buttons.join('')}
-      <button type="button" class="btn" id="mods-new" data-action="mods-new" ${disabled}>+ ${esc(t('New profile'))}</button>${manage}
-    </div>
-    <p>${esc(t('Toggles save to this profile automatically. Changes apply next launch.'))}</p>
   </div>`
 }

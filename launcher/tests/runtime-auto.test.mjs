@@ -10,7 +10,7 @@ import { launcherScript, statements } from './launcher-source.mjs'
 // No launcher, network, file writes or wall-clock timers are used.
 const names = ['eligible', 'candidates', 'automaticRuntimeIds', 'createRuntimeAuto', 'selectedRuntimes', 'settingValue',
   'isNvidiaGpu', 'vendor', 'installRuntimeIds', 'finishRuntimeInstall', 'refreshRuntimes', 'runRuntimeAction',
-  'launchProcess', 'isBusyProcess', 'requiredSetupFailure', 'saveConfig', 'isLaunchModified']
+  'launchProcess', 'launchPreparedGame', 'isBusyProcess', 'requiredSetupFailure', 'saveConfig', 'portableLaunchKey', 'isLaunchModified']
 const functions = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
 assert.equal(functions.length, names.length)
 const script = new Script(launcherScript(functions.map(node => node.getText().replace(/^export /, '')).join('\n')))
@@ -30,6 +30,7 @@ function fixture(missing = ['streamline']) {
       'fsr', 'xess', 'streamline', 'mfg'].map(id => ({ id, title: id, status: missing.includes(id) ? 'Missing' : 'Verified' })),
     values: { frame_generation: '2x' }, pendingSettingWrites: {}, configQueue: Promise.resolve(), savingCount: 0,
     structuredClone, updateSyncPill() {}, pathsReady: () => true, flushPendingWrites: async () => {}, telemetry: {},
+    pendingPreparedPlay: false, shadersReady: () => false, beginPreparation() {}, setPlayWhenDone() {},
     updateChrome() { s.progress.push(s.runtimeProgress?.id) },
     drawRuntimeProgress() {}, updateQuickGraphics() {}, updateFactsBar() {},
     t: (key, value) => key.replace('{0}', value),
@@ -511,4 +512,26 @@ test('StG applies session choices before Play and Prepare, and fails closed on a
     assert.equal(calls[2][0],'stg_set_options')
     assert.match(String(s.notice.text),/options rejected/)
   }
+})
+
+test('a preparation that exits before the start reply only starts Play after the reply', async () => {
+  const s = fixture([])
+  const reply = Promise.withResolvers()
+  const kinds = []
+  s.invoke = async (command, args) => {
+    assert.equal(command, 'start_process')
+    kinds.push(args.kind)
+    if (args.kind === 'shaders') {
+      s.shadersReady = () => true
+      s.launchPreparedGame()
+      assert.deepEqual(kinds, ['shaders'])
+      await reply.promise
+    }
+  }
+  const preparation = s.launchProcess('shaders', true)
+  await tick()
+  reply.resolve()
+  await preparation
+  await tick()
+  assert.deepEqual(kinds, ['shaders', 'play'])
 })

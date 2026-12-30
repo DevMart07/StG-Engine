@@ -9,7 +9,7 @@ import { requiredSetupFailure, syncRunnerControls } from './runner-settings'
 import { actionbar, requestPlayAfterFocus, updateActionbar, updateTopbarLiveChip } from './actionbar'
 import { applyGraphicsPreset, resetExperimental, undoGraphicsPreset } from './graphics-presets'
 import { clearTrimUndo, handleFitAction } from './vram-fit'
-import { setPlayWhenDone } from './preparation'
+import { beginPreparation, setPlayWhenDone, shadersReady } from './preparation'
 import { checkForUpdates, dismissUpdate, drawUpdateUi, guardRepeat, positionUpdateMenu, showPreviousVersions, showUpdate, updateLocksClose } from './updates'
 import { icons, pathsReady } from './controls'
 import { refreshDisplays } from './displays'
@@ -567,7 +567,15 @@ function renderPane(): void {
   updateChrome()
 }
 
-async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void> {
+let pendingPreparedPlay = false
+
+export function launchPreparedGame(): void {
+  // A fast child can exit before the start command replies.
+  if (state.starting) pendingPreparedPlay = true
+  else if (shadersReady()) void launchProcess('play', false, true)
+}
+
+async function launchProcess(kind: ProcessKind, playAfter = false, requirePrepared = false): Promise<void> {
   const installing = kind === 'play' ? state.runtimeAuto?.active : undefined
   if (state.starting && installing) {
     const stopped = state.runtimeAuto!.stop(true)
@@ -611,7 +619,11 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
           edit !== state.cacheEdit || revision !== state.updateRevision || !pathsReady(kind, state.pathStates)) return
     }
     if (kind !== 'profile' && isTauri()) await invoke<void>('stg_set_options', { ...session })
-    if (kind === 'shaders') setPlayWhenDone(playAfter)
+    if (requirePrepared && !shadersReady()) return
+    if (kind === 'shaders') {
+      beginPreparation()
+      setPlayWhenDone(playAfter)
+    }
     await invoke<void>('start_process', { config: state.config, kind, changes: {} })
   } catch (error) {
     if (kind === 'shaders') setPlayWhenDone(false)
@@ -619,6 +631,10 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
     setNotice(error, true)
   } finally {
     state.starting = false
+    if (pendingPreparedPlay) {
+      pendingPreparedPlay = false
+      launchPreparedGame()
+    }
     updateChrome()
     state.runtimeAuto?.settled()
   }
@@ -759,11 +775,6 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'mods-open':
     case 'mods-clear':
     case 'mods-browse':
-    case 'mods-select':
-    case 'mods-new':
-    case 'mods-rename':
-    case 'mods-delete':
-    case 'mods-restore':
       await runModAction(name, triggerBtn)
       break
     case 'dismiss-shader-result':
@@ -804,7 +815,10 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'hero-play':
     case 'topbar-launch':
       if (state.process?.active) await stopProcess()
-      else await launchProcess('play')
+      else if (!state.starting) {
+        if (shadersReady()) await launchProcess('play', false, true)
+        else await launchProcess('shaders', true)
+      }
       break
     case 'stop-process':
       await stopProcess()

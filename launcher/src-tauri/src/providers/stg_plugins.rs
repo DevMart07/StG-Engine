@@ -3,6 +3,7 @@
 use super::*;
 
 const RPC: &str = "rpc";
+const PRIOR_RPC: &str = "B42758615C97BFAF7E3F3A76CA23CB4C73CBC0FEDE89AF8DAB19EA335961B460";
 const PERF: &str = "recording";
 const HELPER: &str = "diagnostics/Start-SessionCapture.ps1";
 const PRIOR_HELPER: &str = "36E5580E14D571119AEFC9C58BA4DDEF3B84E27269B88ED7FECE3D10FF8C0227";
@@ -21,10 +22,10 @@ struct Plugin {
 const PRESENCE: Plugin = Plugin {
     id: RPC,
     repo: "DevMart07/STGZ-VISE-Rich-Presence",
-    version: "0.4.0",
-    asset: "STGZ-VISE-Rich-Presence-v0.4.0-windows-x64.zip",
-    size: 55584,
-    sha: "1C860E35209746D7E1F02C4D4B55D7885306A600B8D1BE33A973AEB18AC8328E",
+    version: "0.4.1",
+    asset: "STGZ-VISE-Rich-Presence-v0.4.1-windows-x64.zip",
+    size: 55284,
+    sha: "917623DCD1D898D07DFCBF73B0C503F741F791473678B0386C6BF90DA1D63BAC",
     files: include_str!("presence.sha256"),
 };
 
@@ -43,6 +44,16 @@ fn members(plugin: &Plugin) -> impl Iterator<Item = (&'static str, &'static str)
         .files
         .lines()
         .map(|line| line.split_once("  ").expect("compiled member pin"))
+}
+
+pub(super) fn verified_version(file: &Path, recorder: bool) -> Option<&'static str> {
+    if !recorder && mods::matches_pin(file, PRIOR_RPC) {
+        return Some("0.4.0");
+    }
+    let plugin = if recorder { &PERFORMANCE } else { &PRESENCE };
+    members(plugin).find(|(_, name)| name.ends_with(".asi"))
+        .filter(|(pin, _)| mods::matches_pin(file, pin))
+        .map(|_| plugin.version)
 }
 
 fn release(plugin: &Plugin, releases: Vec<Release>) -> Result<Version> {
@@ -173,6 +184,9 @@ fn inspect(root: &Path, plugin: &Plugin) -> Result<Installed> {
         if !enabled {
             return Ok(Installed::Missing);
         }
+        if mods::matches_pin(&active, PRIOR_RPC) {
+            return Ok(Installed::Previous);
+        }
         ensure!(
             mods::matches_pin(
                 &active,
@@ -240,15 +254,20 @@ fn foundation(root: &Path) -> Result<()> {
         "Enable VISE first"
     );
     vise::recorder_foundation(root)?;
-    ensure!(
-        mods::matches_pin(
-            &root.join("vise_core.dll"),
-            "EF2056659FEAB5996BB1C9841CC847735BAA4422E0E71F9A4D4E041B7D3DF818"
-        ) && mods::matches_pin(
-            &root.join("xinput1_4.dll"),
-            "35D8B07A2C3988A7C90058E85D6E73F832BAA1CFC1848C6C02FDF75596CC400F"
+    const FOUNDATIONS: [(&str, &str); 2] = [
+        (
+            "EF2056659FEAB5996BB1C9841CC847735BAA4422E0E71F9A4D4E041B7D3DF818",
+            "35D8B07A2C3988A7C90058E85D6E73F832BAA1CFC1848C6C02FDF75596CC400F",
         ),
-        "This plugin package requires the reviewed VISE 1.2.1 foundation"
+        (
+            "A6651556D28A47E885C646D39A0126F80BF26DF468030CBD034B14EC56A455A9",
+            "F8A26120AE1C9B181015F38B3100DB9C3CAEF97576C24A3360761A4E44A3A9E6",
+        ),
+    ];
+    ensure!(
+        FOUNDATIONS.iter().any(|(core, proxy)| mods::matches_pin(&root.join("vise_core.dll"), core)
+            && mods::matches_pin(&root.join("xinput1_4.dll"), proxy)),
+        "This plugin package requires a reviewed VISE 1.2.1 or 1.2.2 core and proxy"
     );
     Ok(())
 }
@@ -270,6 +289,7 @@ pub(super) fn inventory(root: &Path, online: bool, rpc: bool) -> Row {
     };
     row.installed = match installed {
         Installed::Current => plugin.version,
+        Installed::Previous if rpc => "0.4.0",
         Installed::Previous => "0.3.0 (previous helper)",
         Installed::Incomplete => "Incomplete",
         Installed::Missing => "Missing",
@@ -277,8 +297,14 @@ pub(super) fn inventory(root: &Path, online: bool, rpc: bool) -> Row {
     .into();
     row.status = if rpc {
         "Discord application ID required for activity."
+    } else if matches!(installed, Installed::Current | Installed::Previous) {
+        if mods::metadata(&root.join("plugins").join(format!("{REC}.stg-off"))).is_ok_and(|entry| entry.is_some()) {
+            "Installed · disabled. Enable Performance Recording in Tools."
+        } else {
+            "Installed · plugin active. Manage recording in Tools."
+        }
     } else {
-        "Recording is optional. Enable it in Tools."
+        "Recording is optional. Install or repair the plugin before enabling it in Tools."
     }
     .into();
     if !online {
@@ -287,7 +313,7 @@ pub(super) fn inventory(root: &Path, online: bool, rpc: bool) -> Row {
     let latest = match official(plugin) {
         Ok(v) => v.to_string(),
         Err(e) => {
-            row.status = format!("Release check failed. {e}");
+            row.status.push_str(&format!(" Release check failed. {e}"));
             return row;
         }
     };
@@ -315,7 +341,12 @@ pub(super) fn inventory(root: &Path, online: bool, rpc: bool) -> Row {
 }
 
 fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Result<String> {
-    inspect(root, plugin)?;
+    let installed = inspect(root, plugin)?;
+    let (replace, prior_hash) = if plugin.id == RPC {
+        ("plugins/Vise_RPC_V2.asi", PRIOR_RPC)
+    } else {
+        (HELPER, PRIOR_HELPER)
+    };
     let mut changes = Vec::new();
     let mut files = entries;
     if plugin.id == PERF {
@@ -347,7 +378,7 @@ fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Resul
                 continue;
             }
             ensure!(
-                name == HELPER && mods::matches_pin(&path, PRIOR_HELPER),
+                installed == Installed::Previous && name == replace && mods::matches_pin(&path, prior_hash),
                 "Refusing to overwrite {name}"
             );
         }
@@ -355,8 +386,8 @@ fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Resul
     }
     ensure!(!changes.is_empty(), "No changes needed");
     // All executable and script inputs are fully checked before staging. Only the
-    // old helper can be replaced. Install missing files before that last swap.
-    changes.sort_by_key(|(path, _)| path.ends_with(HELPER));
+    // reviewed predecessor can be replaced. Install missing files before that last swap.
+    changes.sort_by_key(|(path, _)| path == &root.join(replace));
     let backup = tempfile::Builder::new()
         .prefix("stg-component-")
         .tempdir_in(root)?
@@ -373,10 +404,10 @@ fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Resul
             "Staging verification failed"
         );
         let previous = if path.exists() {
-            let item = backup.join("Start-SessionCapture.ps1");
+            let item = backup.join(path.file_name().context("Missing component filename")?);
             fs::copy(&path, &item)?;
             ensure!(
-                mods::matches_pin(&item, PRIOR_HELPER),
+                mods::matches_pin(&item, prior_hash),
                 "Rollback verification failed"
             );
             Some(item)
@@ -391,8 +422,8 @@ fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Resul
             cancelled()?;
             if prior.is_some() {
                 ensure!(
-                    mods::matches_pin(&path, PRIOR_HELPER),
-                    "Helper changed before install"
+                    mods::matches_pin(&path, prior_hash),
+                    "Component changed before install"
                 );
                 temp.persist(&path)?;
             } else {
@@ -413,7 +444,7 @@ fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Resul
                 std::io::copy(&mut File::open(old)?, temp.as_file_mut())?;
                 temp.persist(&path)?;
                 ensure!(
-                    mods::matches_pin(&path, PRIOR_HELPER),
+                    mods::matches_pin(&path, prior_hash),
                     "Rollback verification failed"
                 );
             } else {
@@ -533,6 +564,25 @@ mod tests {
             duplicate[0]["assets"].as_array_mut().unwrap().push(entry);
             assert!(release(plugin, serde_json::from_value(duplicate).unwrap()).is_err());
         }
+    }
+
+    #[test]
+    fn rpc_upgrade_retains_custom_radio_and_verified_rollback() -> Result<()> {
+        let Some(dir) = std::env::var_os("STG_PLUGIN_FIXTURES") else { return Ok(()) };
+        let root = tempfile::tempdir()?;
+        let plugins = root.path().join("plugins");
+        fs::create_dir(&plugins)?;
+        let rpc = plugins.join("Vise_RPC_V2.asi");
+        let radio = plugins.join("Vise_RPC_V2_RadioStations.txt");
+        let mut old = zip::ZipArchive::new(File::open(Path::new(&dir).join("STGZ-VISE-Rich-Presence-v0.4.0-windows-x64.zip"))?)?;
+        std::io::copy(&mut old.by_name("plugins/Vise_RPC_V2.asi")?, &mut File::create(&rpc)?)?;
+        fs::write(&radio, b"custom mapping")?;
+        assert_eq!(inspect(root.path(), &PRESENCE)?, Installed::Previous);
+        install(root.path(), &PRESENCE, unpack(&PRESENCE, archive(&PRESENCE))?)?;
+        assert_eq!(inspect(root.path(), &PRESENCE)?, Installed::Current);
+        assert_eq!(fs::read(&radio)?, b"custom mapping");
+        assert!(fs::read_dir(root.path())?.flatten().any(|entry| mods::matches_pin(&entry.path().join("Vise_RPC_V2.asi"), PRIOR_RPC)));
+        Ok(())
     }
 
     #[test]

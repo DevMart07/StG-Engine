@@ -196,6 +196,8 @@ function settingValue(key: string, source: 'effective' | 'saved' = 'effective'):
 function isTitleModified(key: string): boolean {
   if (state.config?.linux?.pins && Object.hasOwn(state.config.linux.pins, key)) return false
   const saved = settingValue(key, 'saved')
+  const factory = state.boot?.defaultTitle?.[key]
+  if (factory !== undefined) return saved !== factory
   // These switches save an explicit Off at their default position.
   if (saved === 'off' && ['first_person', 'ray_reconstruction', 'raw_reflections', 'neural_rendering', 'frame_warp'].includes(key)) return false
   const same = segmentedTitleControls[key]?.find(option => option.value === 'default')?.matches
