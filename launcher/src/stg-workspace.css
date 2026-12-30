@@ -1,0 +1,455 @@
+/* Persistent shell with one scrollable content area. */
+.app-frame .canvas {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--bg-elevated) 64%, var(--bg)), var(--bg) 75%);
+}
+.app-frame .titlebar {
+  position: relative;
+  height: 40px;
+  min-height: 40px;
+  padding-inline-start: var(--gutter);
+  align-items: center;
+  background: var(--bg-elevated);
+}
+.app-frame .workspace-brand {
+  margin-inline: 0 auto;
+  height: 100%;
+  gap: 7px;
+  color: var(--fg);
+}
+.app-frame .workspace-brand .brand-mark {
+  width: 57px;
+  height: 38px;
+  object-fit: contain;
+  transform: none;
+  pointer-events: none;
+}
+.app-frame .workspace-brand b {
+  display: block;
+  font: 750 13px/1 var(--font-sans);
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.about-brand { display: flex; align-items: center; gap: 10px; color: var(--fg); font-size: 19px }
+.about-brand img { width: 68px; height: auto }
+.app-frame .stg-shortcuts { margin-inline-end: 10px; gap: 4px }
+.app-frame .stg-shortcuts button {
+  padding: 3px 9px;
+  border-radius: 7px;
+  color: var(--fg-muted);
+  text-decoration: none;
+}
+.app-frame .top {
+  justify-content: center;
+  height: 54px;
+  padding: 4px var(--gutter) 8px;
+  border-bottom: 1px solid var(--border);
+}
+.app-frame .top .nav {
+  box-sizing: border-box;
+  width: min(100%, 730px);
+  height: 42px;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.app-frame .top .nav .nv {
+  flex: 1 0 auto;
+  min-width: 0;
+  justify-content: center;
+  padding-inline: clamp(7px, 1.4vw, 18px);
+  border-radius: 8px;
+}
+.app-frame .top .nav .slab {
+  inset-block: 3px;
+  width: var(--w, 0px);
+  transform: translateX(var(--x, 0px));
+  border-radius: 8px;
+}
+.app-frame .top .nav .slab:not(.placed) { transition: none }
+.app-frame .top .nav .nv:focus-visible { outline-offset: -2px }
+.app-frame .canvas { min-height: 0; scrollbar-gutter: stable; overscroll-behavior: contain }
+.app-frame .canvas-inner { width: min(100%, 1450px); margin-inline: auto }
+
+.app-frame .stg-home {
+  grid-template: auto / minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: clamp(14px, 1.7vw, 25px);
+  align-items: stretch;
+}
+.app-frame .stg-hero {
+  height: auto;
+  min-height: clamp(340px, 48vh, 530px);
+  overflow: hidden;
+  border-radius: 19px;
+}
+.app-frame .stg-hero img { inset: -10% 0 auto; height: 104%; max-height: none }
+.app-frame .stg-emblem { bottom: 17%; font-size: clamp(16px, 2.45vw, 32px) }
+.app-frame .stg-hero .stg-version { max-width: none }
+.app-frame .stg-hero .stg-hardware { max-width: 70%; bottom: 48px; right: 12px }
+.app-frame .stg-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  background: var(--bg-elevated);
+  overflow: clip;
+}
+.app-frame .stg-panels section {
+  grid-area: auto;
+  padding: 15px clamp(13px, 1.7vw, 21px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  min-width: 0;
+}
+.app-frame .stg-panels section + section { border-top: 1px solid var(--border) }
+.app-frame .stg-panels h2 { margin: 0 0 10px }
+.app-frame .stg-panels small { margin-top: 7px }
+.app-frame .stg-workers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+}
+.app-frame .stg-workers button {
+  min-width: 0;
+  width: 100%;
+  min-height: 47px;
+  height: auto;
+  display: grid;
+  place-content: center;
+  gap: 4px;
+  padding: 5px 2px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transform: none;
+  filter: none;
+}
+.app-frame .stg-workers button[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--accent) 80%, transparent);
+}
+.stg-workers button b { font-size: 15px; line-height: 1 }
+.stg-workers button span { font-size: 11px; font-weight: 550; line-height: 1.2 }
+.app-frame :is(.nv:not([aria-selected=true]), .seg-btn:not([aria-checked=true]), .stg-workers button:not([aria-pressed=true]), .stg-shortcuts button):is(:hover,:focus-visible) {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+.app-frame :is(.nv,.seg-btn,.stg-workers button,.stg-shortcuts button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.app-frame #topbar-launch {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-shadow: 0 1px 2px #071123a6;
+}
+.app-frame #topbar-launch svg { width: 22px; height: 22px }
+
+.workspace-heading { max-width: 1180px; margin: 5px auto 17px }
+.workspace-heading h1 { font: 750 29px/1.1 var(--font-sans); margin: 0 0 5px; letter-spacing: -.025em }
+.workspace-heading p { color: var(--fg-muted); margin: 0; font-size: 13px }
+.app-frame .stg-tools {
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+  gap: clamp(16px, 1.4vw, 30px);
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  align-content: start;
+}
+.app-frame .stg-tools > section, .app-frame .stg-tools .tool-utilities > section {
+  min-width: 0;
+  padding: clamp(16px, 2vw, 34px);
+}
+.app-frame .stg-tools .tool-action-list { gap: 12px }
+.app-frame .stg-tools .tool-action-list button { min-height: 42px; white-space: normal }
+.app-frame .stg-tools .tool-recording { align-self: stretch }
+.app-frame .stg-tools .tool-recording details { margin-block: clamp(10px, 1.6vh, 20px) }
+.app-frame .stg-tools .tool-recording p { max-width: 80ch }
+@media (min-width: 1500px) {
+  .app-frame .stg-tools .tool-action-list { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .app-frame .stg-tools .tool-utilities { align-self: stretch; grid-template-rows: 1fr 1fr }
+  .app-frame .stg-tools .tool-utilities section { display: grid; align-content: center; gap: 16px }
+}
+.stg-tools .tool-utilities { display: grid; gap: 12px; align-self: start }
+.stg-tools .tool-action-list { display: grid; gap: 6px }
+.stg-tools .tool-action-list button { justify-content: flex-start }
+.stg-tools .tool-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 12px;
+}
+.stg-tools .tool-heading h2 { margin-bottom: 6px }
+.stg-tools #stg-status { color: var(--fg-muted); font-size: 12px }
+.stg-tools .tool-advanced { border-top: 1px solid var(--border); padding-top: 8px }
+.stg-tools #stg-feedback:empty { display: none }
+
+.stg-hero .art-strip { width: min(76%, 310px); padding: 1px 8px; background: #101f36eb }
+.stg-hero .art-strip button[data-scene] { position: relative; min-width: 14px; padding: 0 }
+.stg-hero .art-strip button[aria-pressed=true] { flex-grow: 3 }
+.stg-hero .art-strip button[data-scene]::before,
+.stg-hero .art-strip b { position: absolute; inset: 0 2px; width: auto; height: 4px; margin-block: auto }
+.stg-hero .art-strip button[aria-pressed=true]::before { background: color-mix(in srgb, var(--accent) 56%, #162237); height: 7px }
+.stg-hero .art-strip b {
+  z-index: 1;
+  height: 7px;
+  background: var(--beam);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.art-location { overflow-wrap: anywhere; color: var(--fg-muted); font-size: 12px }
+.art-location:empty { display: none }
+
+@scope (:root[data-motion=allow]) {
+  :root:not(.stg-running,.stg-hidden) .app-frame .top .nav .slab.placed {
+    transition: transform 370ms cubic-bezier(.22,.74,.24,1), width 370ms cubic-bezier(.22,.74,.24,1);
+  }
+  .app-frame :is(.nv,.seg-btn,.stg-workers button,.stg-shortcuts button) {
+    transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease;
+  }
+  :root:not(.stg-running,.stg-hidden) #pane > :is(.stg-home,.stg-tools,.workspace-heading) {
+    animation: studio-in 260ms cubic-bezier(.21,.7,.25,1);
+  }
+}
+@keyframes studio-in { from { opacity: .68; transform: translateY(4px) } }
+@media (max-width: 900px) {
+  .app-frame .stg-home { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) }
+}
+@media (max-width: 700px) {
+  .app-frame .stg-home, .app-frame .stg-tools { grid-template-columns: minmax(0, 1fr) }
+  .app-frame .stg-hero { min-height: 270px }
+}
+@scope (:root[data-motion=reduce]) {
+  .app-frame .top .nav .slab, .app-frame :is(.nv,.seg-btn,.stg-workers button,.stg-shortcuts button) { transition: none }
+}
+
+/* Consistent selected and primary controls follow the current theme's edge colours. */
+.app-frame, .stg-downloads, .stg-library, .save-confirm {
+  --control-edge: var(--beam);
+  --control-fill: var(--play-fill, linear-gradient(115deg,#113656,#282552 52%,#4b1746));
+  --control-hover: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.app-frame :is(.nav .slab,.launch-group,.seg-btn[aria-checked=true],.stg-workers button[aria-pressed=true],.looks .look[aria-checked=true]),
+.app-frame #row-console .seg-btn[aria-checked=true],
+.app-frame .looks button.look[aria-checked=true]:enabled,
+.app-frame :is(.btn.primary,.btn.sm.primary):enabled,
+:is(.stg-downloads,.stg-library,.save-confirm) .btn.primary:enabled {
+  border: 1px solid transparent;
+  background: var(--control-fill) padding-box,var(--control-edge) border-box;
+  color: var(--fg);
+}
+.app-frame #row-console .seg-btn[aria-checked=true]:hover:enabled,
+.app-frame .looks button.look[aria-checked=true]:hover:enabled,
+.app-frame :is(.btn.primary,.seg-btn[aria-checked=true],.stg-workers [aria-pressed=true],.looks .look[aria-checked=true]):hover:enabled {
+  background: linear-gradient(var(--control-hover),var(--control-hover)) padding-box,var(--control-fill) padding-box,var(--control-edge) border-box;
+  color: var(--fg);
+}
+.app-frame .actionbar .launch-group :is(#topbar-launch,#launch-more) {color:#f5f2ee;text-shadow:0 1px 2px #0004}
+.app-frame :is(.switch input:checked + .switch-track,.toggle[aria-checked=true],.stg-tools [aria-checked=true] i) {
+  border:1px solid transparent;
+  background:var(--control-fill) padding-box,var(--control-edge) border-box;
+}
+.app-frame input[type=range]::-webkit-slider-thumb {
+  border:1px solid var(--accent);
+  background:var(--fg);
+}
+.app-frame .slider-input:not(.is-default)::-webkit-slider-runnable-track,
+.app-frame #settings-content .slider-input:not(.is-default)::-webkit-slider-runnable-track {
+  background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 64%,var(--surface)),color-mix(in srgb,var(--beam-end) 64%,var(--surface))) left/var(--fill,0%) 100% no-repeat,var(--border-strong);
+}
+.app-frame .stg-home {grid-template:auto auto / minmax(0,1fr)}
+.app-frame .stg-hero {height:clamp(285px,min(53vh,32vw),555px);min-height:0}
+.app-frame .stg-hero img {inset:-6.9% 0 auto;height:99%}
+.app-frame .stg-hero .stg-hardware {bottom:13px}
+.app-frame .stg-panels {
+  grid-template: auto / minmax(0,1fr) minmax(0,1.52fr) minmax(0,.92fr);
+}
+.app-frame .stg-panels section + section {border-top:0;border-left:1px solid var(--border)}
+.app-frame .settings-navigation {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:'categories categories' 'search profiles';
+  height:auto;
+  gap:8px;
+  padding-block:5px 9px;
+}
+.app-frame .settings-navigation .tab-track {grid-area:categories;justify-self:center;max-width:100%;margin-inline:0}
+.app-frame .settings-navigation .search-wrap {grid-area:search;justify-self:end;width:min(100%,260px)}
+.app-frame .settings-navigation .pf {grid-area:profiles;min-width:0}
+.app-frame .settings-navigation [role=tab] {min-height:38px}
+.app-frame .saves-page {
+  display:grid;
+  grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  gap:12px;
+  max-width:900px;
+  margin:12px auto 28px;
+  align-items:start;
+}
+.app-frame .saves-page .save-current {grid-column:1 / -1}
+.app-frame .saves-page :is(.page-main,.side-card) {
+  min-width:0;border:1px solid var(--border);border-radius:14px;padding:12px 16px;background:var(--bg-elevated)
+}
+.app-frame .saves-page .side-card .runtime-row {display:grid;gap:8px}
+.app-frame .saves-page .card-head {margin-block:0 6px}
+@media (max-width:920px) {
+  .app-frame .stg-panels {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .app-frame .stg-panels .loading-panel {grid-column:1/-1;grid-row:2;border-top:1px solid var(--border);border-left:0}
+}
+@media (max-width:680px) {
+  .app-frame .saves-page {grid-template-columns:minmax(0,1fr)}
+}
+
+:root:not([data-signature=false]) :is(.app-frame,.stg-downloads,.stg-library,.save-confirm) {
+  --control-fill: linear-gradient(115deg,#113656,#282552 52%,#4b1746);
+}
+.app-frame .system-tab-track {margin-inline:auto;max-width:100%}
+.app-frame :is(.switch-track,.stg-tools [role=switch] i) {
+  box-sizing:border-box;
+  width:46px;
+  height:26px;
+  border:1px solid transparent;
+}
+.app-frame .switch-track::after {top:2px;inset-inline-start:2px}
+.app-frame .stg-tools [role=switch] i {padding:2px}
+.app-frame .stg-tools [role=switch] i::before {width:20px;height:20px}
+.app-frame .stg-tools [role=switch][aria-checked=true] i::before {transform:translateX(calc(var(--inline-sign) * 20px))}
+.stg-project-credits {display:grid;gap:8px;margin-block:12px 20px}
+.stg-project-credits dt {color:var(--fg-muted)}
+.stg-project-credits dd {margin:0;font-weight:650}
+
+/* The same theme tokens drive the three states, even on a light palette. */
+.stg-hero .art-strip { background: color-mix(in srgb, var(--bg-elevated) 92%, transparent); }
+.stg-hero .art-strip button { color: var(--fg); }
+.stg-hero .art-strip button[data-scene]::before { background: color-mix(in srgb, var(--accent) 25%, var(--border-strong)); }
+.stg-hero .art-strip button[data-scene].past::before { background: var(--accent); }
+.stg-hero .art-strip button[data-scene][aria-pressed=true]::before { background: color-mix(in srgb, var(--accent) 52%, var(--surface)); }
+.stg-hero .art-strip button[data-scene]:hover::before { background: var(--fg); }
+.app-frame .progress-track { background: color-mix(in srgb, var(--accent) 15%, var(--surface)); }
+.app-frame .progress-track .progress-fill { background: var(--beam); }
+.app-frame progress { accent-color: var(--accent); }
+.app-frame progress::-webkit-progress-value { background: var(--beam); }
+:root[data-motion=allow] .stg-scene > i { transition: opacity .65s ease; }
+:root[data-motion=allow] .stg-hero .art-strip button[data-scene] { transition: flex-grow .32s ease; }
+:root[data-motion=reduce] .stg-hero .art-strip b { display: none; }
+
+:root[data-signature=true] .app-frame .canvas {
+  background: linear-gradient(155deg, #101b2c, #0d1421 70%);
+}
+.app-frame .settings-shell .settings-navigation { padding-block: 8px; }
+.app-frame .settings-shell .settings-scroll { padding-block-start: 16px; }
+.app-frame .settings-shell #graphics-top .verdict { align-items: center; gap: 12px; }
+.app-frame .settings-shell #graphics-top .verdict h1 { font-size: clamp(17px, 1.8vw, 23px); }
+.app-frame .settings-shell #graphics-top .verdict small { line-height: 1.45; }
+.app-frame .settings-shell .looks {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  padding: 0;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.app-frame .looks button.look, .app-frame .looks button.look.custom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  min-height: 102px;
+  padding: 10px 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  transform: none;
+  background: linear-gradient(165deg, var(--surface-hover), var(--surface));
+  box-shadow: none;
+}
+.app-frame .looks button.look.custom { align-items: center; }
+.app-frame .looks button.look span { font: 700 14px/1.2 var(--font-sans); transform: none; }
+.app-frame .looks button.look canvas {
+  inset: 4px 4px auto;
+  width: calc(100% - 8px);
+  height: 65px;
+  border-radius: 8px;
+  object-fit: cover;
+  transform: none;
+  opacity: 1;
+}
+.app-frame .looks .recommended-badge {
+  position: absolute;
+  inset: 5px 5px auto auto;
+  max-width: calc(100% - 10px);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 650 10px/1.4 var(--font-sans);
+  padding: 1px 5px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.app-frame .looks button.look:hover:enabled { border-color: var(--accent); }
+.app-frame .looks button.look[aria-checked=true]:enabled {
+  background: var(--control-fill) padding-box,var(--control-edge) border-box;
+  border-color: transparent;
+  color: var(--fg);
+}
+.app-frame .settings-shell .adv-section {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  padding: 12px 16px;
+  margin-block: 0 12px;
+  background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+}
+.app-frame .settings-shell .adv-section-title {
+  color: var(--fg);
+  font: 750 15px/1.35 var(--font-sans);
+  margin: 0 0 6px;
+  padding: 0 0 0 10px;
+  border-inline-start: 3px solid var(--accent);
+}
+.app-frame .settings-shell .setting-row { border-radius: 8px; }
+.app-frame .settings-shell .setting-row:hover, .app-frame .settings-shell .setting-row.focused {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.app-frame .settings-shell .setting-row .setting-desc { line-height: 1.45; }
+.app-frame .stg-credits > span { flex-basis: 100%; color: var(--fg-muted); }
+.app-frame .stg-credits .btn { border-color: var(--border); }
+@media (max-width: 800px) {
+  .app-frame .settings-shell .looks { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+:root[data-motion=allow] .app-frame :is(.looks button.look,.settings-shell .setting-row,.dropdown,.action-menu) {
+  transition: background-color .22s ease, border-color .22s ease, box-shadow .22s ease;
+}
+.achievement-view {
+  width: min(620px, 90vw);
+  max-height: 80vh;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 22px;
+  color: var(--fg);
+  overflow: auto;
+}
+.achievement-view::backdrop { background: #05111dc9; }
+.achievement-view header, .achievement-view li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.achievement-view header { position: sticky; top: -22px; background: var(--bg-elevated); padding: 12px 0; }
+.achievement-view header h2 { margin: 0; }
+.achievement-view small { display: block; color: var(--fg-muted); margin-bottom: 8px; }
+.achievement-view progress { width: 100%; margin-top: 12px; }
+.achievement-view ul { padding: 0; }
+.achievement-view li { padding: 12px 0; border-top: 1px solid var(--border); }
+.achievement-view li p { margin: 4px 0 0; color: var(--fg-muted); }
+.achievement-view li span { white-space: nowrap; color: var(--accent); }
+.app-frame .version-view { display: block; max-width: 760px; }
+.app-frame .version-view h3 { margin: 20px 0 8px; }
+.app-frame .stg-project-credits { margin: 0; }
+.app-frame .stg-project-credits > div { display: grid; grid-template-columns: minmax(110px, 185px) 1fr; gap: 12px; padding: 5px 0; }
+.app-frame .stg-project-credits dd { margin: 0; }
+/* Gradient-filled controls stay dark in the Light theme. */
+:root[data-theme=light] :is(#row-console .seg-btn[aria-checked=true],
+  .looks button.look[aria-checked=true], .stg-workers button[aria-pressed=true],
+  .btn.primary):enabled {
+  color: #fff;
+}

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 520" preserveAspectRatio="xMidYMid slice">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#071237"/><stop offset=".62" stop-color="#6151bc"/><stop offset="1" stop-color="#ef6298"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#ffc482"/><stop offset="1" stop-color="#ffc482" stop-opacity="0"/></radialGradient>
+ <pattern id="lights" width="21" height="31" patternUnits="userSpaceOnUse"><path fill="#ffc482" d="M1 1h6v4H1zM10 19h8v4h-8z"/></pattern>
+</defs>
+<path fill="url(#sky)" d="M0 0h1600v520H0z"/>
+<circle cx="1320" cy="235" r="290" fill="url(#halo)"/><circle cx="1320" cy="235" r="70" fill="#ffc482"/>
+
+<path fill="#2b2350" d="M0 235l234 52 254-103 340 142 267-9 350-90 155 73v110H0Z"/>
+<path fill="#28134d" d="M0 335h1600v185H0z"/><path stroke="#fc83ba" stroke-width="3" d="M940 340h630m-334 10h211m-250 20h223m-161 15h159m-188 20h176m-241 18h299"/>
+<defs><g id="tree" fill="#060b20"><path d="M-15 390Q28 85 0 0Q42 95 14 390Z"/><path id="leaf" d="M0 0Q95-102 181 34Q140 1 124 1L110-15L112-4L75-12L70-22L67-12Q35-12 0 0"/><use href="#leaf" transform="rotate(42) scale(.8)"/><use href="#leaf" transform="rotate(-27) scale(.72)"/><use href="#leaf" transform="scale(-1 1) rotate(12)"/><use href="#leaf" transform="scale(-.8 .8) rotate(51)"/></g></defs>
+<use href="#tree" transform="translate(135 152) rotate(6)"/><use href="#tree" transform="translate(275 236) scale(.72) rotate(-8)"/><use href="#tree" transform="translate(1500 112) scale(1.2) rotate(-4)"/>
+<path fill="#060b20" d="M0 355l400 92 800 17 400-67v123H0Z"/></svg>

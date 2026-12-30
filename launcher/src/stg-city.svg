@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" preserveAspectRatio="none">
+ <defs>
+  <pattern id="a" width="17" height="23" patternUnits="userSpaceOnUse"><path stroke="#bce9ff" opacity=".35" stroke-width="1.6" d="M2 3h4m4 0h3m-9 5h3m-5 8h4m3 4h3"/></pattern>
+  <path id="blocks" d="M0 260V165h22v20h6v-52h3v-6h13v6h6v61h10v-39h17v45h8V94l5-3v-5h7V65h2v21h9v6h6v117h10v-36h19v51h11v-84h5v-6h10v-4h14v78h14v-26h21v18h12v-46h17v75h23v-42h12v6h8v20h38v-43h29v39h14v-24h25v75Zm1200 0V125h-18v51h-7v-27h-25v51h-14v-40h-21v-56h-9v-6h-18v6h-8v112h-15v-38h-26v17h-10v-69l-11-8v-9h-3v10l-18 7v79h-6v-55h-14v65h-21v-28h-15v35h-14v-53h-24v38h-8v-69h-18v59h-22v-21h-25v42h-25v42Z"/>
+ </defs>
+ <use href="#blocks" fill="#060e21" opacity=".81"/>
+ <use href="#blocks" fill="url(#a)"/>
+ <path fill="#060b17" d="M0 260v-54h14v12h17v-44h13v45h22v-24h9v31h34v-15h25v25h32v-54h10v40h40v15h27v-32h10v41h43v14zm1200 0v-64h-11v-14h-9v40h-25v-35h-24v50h-19v-68h-18v73h-49v-15h-35v-45h-7v49h-22v-14h-37v21h-35v-29h-26v51z"/>
+ <path stroke="#49cfff" d="M0 259h340M85 95h29M154 141h29M28 134h22"/>
+ <path stroke="#ff589d" d="M870 259h330m-120-153h35m-118 21h32m121 23h25"/>
+</svg>
