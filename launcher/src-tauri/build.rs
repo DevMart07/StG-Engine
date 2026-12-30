@@ -68,7 +68,41 @@ fn limit_imports_to_system32() {
     }
 }
 
+fn verify_release_frontend() {
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    if env::var("PROFILE").as_deref() != Ok("release") {
+        return;
+    }
+
+    let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let config_file = root.join("tauri.conf.json");
+    println!("cargo:rerun-if-changed={}", config_file.display());
+    let config: serde_json::Value =
+        serde_json::from_slice(&fs::read(config_file).expect("read Tauri configuration"))
+            .expect("parse Tauri configuration");
+    let config_patch = env::var("TAURI_CONFIG").ok().map(|value| {
+        serde_json::from_str::<serde_json::Value>(&value).expect("parse TAURI_CONFIG")
+    });
+    let directory = config_patch
+        .as_ref()
+        .and_then(|patch| patch.pointer("/build/frontendDist"))
+        .or_else(|| config.pointer("/build/frontendDist"))
+        .and_then(serde_json::Value::as_str)
+        .expect("release frontendDist must be an embedded directory");
+    let path = std::path::Path::new(directory);
+    // Tauri tries URL deserialization before PathBuf. Even E:/dist is a URL
+    // and causes release asset embedding to be silently skipped.
+    assert!(
+        !directory.contains(':') && !directory.starts_with(['/', '\\']) && path.is_relative(),
+        "release frontendDist must be a relative directory without a URL or drive prefix"
+    );
+    let index = root.join(path).join("index.html");
+    println!("cargo:rerun-if-changed={}", index.display());
+    assert!(index.is_file(), "build the launcher frontend before packaging");
+}
+
 fn main() {
+    verify_release_frontend();
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/icon.png");
     // Release identity checked by scripts/build-release.ps1 (see apps/larp/build.rs).

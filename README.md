@@ -1,12 +1,12 @@
 # StG Engine
 
-**dev.14.4 preview** · Windows x64 · Project Lead Mart
+**dev.14.4 launcher hotfix** · Windows x64 · Project Lead Mart
 
 StG Engine is a GPL-3.0-or-later compatibility layer based on larp and VODKA, with changes from VODKA Continued and other projects credited below. Use a legally obtained, compatible Xbox Series game installation. StG does not supply game files, saves or caches.
 
 ## Installation
 
-Download StG-Engine-Setup.exe and its .sha256 file from the [release](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-dev.14.4). Check the file with Get-FileHash in PowerShell. Install in a separate writable folder and register your game in Game Library. Keep the launcher and engine together. Back up your settings and saves before upgrading. An existing standalone ViceHook installation needs separate review. Do not mix it with the bundled VISE bridge.
+Download StG-Engine-Setup.exe and its .sha256 file from the [release](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-dev.14.4.1). Check the file with Get-FileHash in PowerShell. Install in a separate writable folder and register your game in Game Library. Keep the launcher and engine together. Back up your settings and saves before upgrading. To replace the original dev.14.4 preview, close StG, run the launcher hotfix installer and select the existing StG install folder. Keep your optional component choices. The launcher fix uses the same engine and shader pack, so it does not require shader preparation. An existing standalone ViceHook installation needs separate review. Do not mix it with the bundled VISE bridge.
 
 Recommended installs VISE 1.2.1, the VISE input, VFS and Luau plugins, Kerosene, SumoNoir Achievements, SDL3, [STGZ Rich Presence](https://github.com/DevMart07/STGZ-VISE-Rich-Presence) and [VISE Performance](https://github.com/DevMart07/VISE-Performance). Use Custom to choose components. Performance Recording is parked until explicitly enabled in Tools. Rich Presence requires Discord desktop and a valid GTA6_RPC_APP_ID in the game environment. It can share game activity. Review the plugin documentation before enabling these features.
 

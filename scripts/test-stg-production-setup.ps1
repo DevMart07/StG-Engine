@@ -41,12 +41,14 @@ $fresh=Join-Path $root 'Recommended StG'
 $core=Join-Path $root 'Custom core only'
 Run-Setup $app $fresh
 Verify-Payload $fresh
+& "$PSScriptRoot\test-stg-launcher-ui.ps1" -Destination $fresh
 Run-Setup $app $core -CoreOnly
 Verify-Payload $core -CoreOnly
 if (Test-Path -LiteralPath (Join-Path $fresh 'plugins\Vise_Performance_Diagnostics.asi')) { throw 'Recording was activated during setup' }
 [IO.File]::WriteAllText((Join-Path $core 'stg-launcher.exe'),'needs repair')
 Run-Setup $app $core -CoreOnly
 Verify-Payload $core -CoreOnly
+& "$PSScriptRoot\test-stg-launcher-ui.ps1" -Destination $core
 if ($components.Values -contains 'recording') {
     foreach ($leaf in 'plugins\Vise_Performance_Diagnostics.asi.stg-off','diagnostics\tools\PresentMon-2.5.1-x64.exe') {
         if (!(Test-Path -LiteralPath (Join-Path $fresh $leaf))) {throw "Missing recording dependency $leaf"}
@@ -78,6 +80,7 @@ if ($PreviousRecommended) {
     [IO.File]::WriteAllBytes($receipt,$originalReceipt)
     Run-Setup $app $previousFull
     Verify-Payload $previousFull
+    & "$PSScriptRoot\test-stg-launcher-ui.ps1" -Destination $previousFull
     if ((Get-FileHash -LiteralPath $sentinelPath).Hash -ne $sentinelPin){throw 'Recommended upgrade changed VISE settings'}
 }
 if ($Previous) {
