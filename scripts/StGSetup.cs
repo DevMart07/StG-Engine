@@ -190,6 +190,17 @@ static class StGSetup {
             {@"diagnostics\Vise_Performance_Diagnostics.asi", "35C7BAD761EC9782E952C2F465A1EE9E3BA43AA1A8AD180A527C912C14F67026"},
             {@"plugins\Vise_Performance_Diagnostics.asi.stg-off", "35C7BAD761EC9782E952C2F465A1EE9E3BA43AA1A8AD180A527C912C14F67026"},
         };
+        const string radioStations = @"plugins\Vise_RPC_V2_RadioStations.txt";
+        string stations = Path.Combine(root, radioStations);
+        Safe(stations);
+        bool hasStationList = File.Exists(stations);
+        if (!remove && chosen.Contains("rpc", StringComparer.Ordinal)) {
+            foreach (string name in new[]{@"Vise_RPC_V2.asi", @"mods\Vise_RPC_V2.asi", @"plugins\Vise_RPC_V2.asi.stg-off"}) {
+                string other = Path.Combine(root, name);
+                Safe(other);
+                if (File.Exists(other)) throw new IOException("Resolve the extra or parked Rich Presence plugin before setup.");
+            }
+        }
         bool hasActiveRecorder = File.Exists(activeRecorder);
         if (!remove && chosen.Contains("recording", StringComparer.Ordinal) && hasActiveRecorder &&
             (!files.ContainsKey(parkedRecorder) || Hash(activeRecorder) != files[parkedRecorder] ||
@@ -197,7 +208,8 @@ static class StGSetup {
             throw new IOException("An active recording plugin already exists. Use Custom setup without Recording to preserve your recorder.");
         Func<string,bool> wants = name => remove || ((!groups.ContainsKey(name) ||
             chosen.Contains(groups[name], StringComparer.Ordinal)) &&
-            !(hasActiveRecorder && StringComparer.OrdinalIgnoreCase.Equals(name, parkedRecorder)));
+            !(hasActiveRecorder && StringComparer.OrdinalIgnoreCase.Equals(name, parkedRecorder)) &&
+            !(hasStationList && StringComparer.OrdinalIgnoreCase.Equals(name, radioStations)));
         if (!remove && chosen.Contains("kerosene", StringComparer.Ordinal) &&
             new[]{@"mods\Kerosene.asi", @"mods\Kerosene.asi.disabled", @"mods\Kerosene.asi.off"}
                 .Any(name => File.Exists(Path.Combine(root, name))))
@@ -356,11 +368,15 @@ static class StGSetup {
                         Dev14Vise.TryGetValue(name, out previous) && current == previous;
                     bool reviewedRecorderUpgrade = installed == "StG Engine 0.1.0-dev.14.2"
                         && previousRecorder.TryGetValue(name, out previous) && current == previous;
+                    bool reviewedSaveHelper = installed == "StG Engine 0.1.0-dev.14.4" &&
+                        name == @"diagnostics\Start-SessionCapture.ps1" &&
+                        current == "36E5580E14D571119AEFC9C58BA4DDEF3B84E27269B88ED7FECE3D10FF8C0227" &&
+                        files[name] == "DB6E4A7A906996F516EFC12EFB3832112A6533BB8B5201B20C7C0623F6C3B710";
                     System.Collections.Generic.HashSet<string> allowed;
                     bool reviewedViseReceipt = installed != null && chosen.Contains("vise", StringComparer.Ordinal)
                         && previousVise.TryGetValue(name, out allowed) && allowed.Contains(current);
                     if (groups.ContainsKey(name) && !remove && current != files[name] &&
-                        !reviewedMigration && !reviewedRecorderUpgrade && !reviewedViseReceipt)
+                        !reviewedMigration && !reviewedRecorderUpgrade && !reviewedSaveHelper && !reviewedViseReceipt)
                         throw new IOException("A different optional component already owns " + name + ". Keep it with Custom setup, or use the launcher component manager to reconcile it.");
                     if (remove && current != files[name]) continue;
                     if (!remove && current == files[name]) continue;

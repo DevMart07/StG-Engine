@@ -21,6 +21,8 @@ use tauri::{Manager, ipc::Channel};
 mod achievements;
 mod bundled_kerosene;
 mod managed;
+#[cfg(windows)]
+mod stg_plugins;
 pub(crate) mod vise;
 const K: &str = "ACDevkit/Kerosene";
 const V: &str = "letilav0/VISE";
@@ -444,6 +446,10 @@ pub(crate) async fn provider_check(online: bool) -> Reply<Vec<Row>> {
             row(&root, K, online),
             row(&root, V, online),
             achievements::inventory(&root, online),
+            #[cfg(windows)]
+            stg_plugins::inventory(&root, online, true),
+            #[cfg(windows)]
+            stg_plugins::inventory(&root, online, false),
         ]))
     })
     .await
@@ -512,6 +518,10 @@ fn apply(
         let _installation = crate::instance::lock_install(&root)?;
         return crate::change_mod(&state, || bundled_kerosene::apply(&root, &release, &bytes))
             .map_err(anyhow::Error::msg);
+    }
+    #[cfg(windows)]
+    if matches!(id.as_str(), "rpc" | "recording") {
+        return stg_plugins::apply(&root, &state, &id, &action, &version, &progress);
     }
     if id == "achievements" {
         return achievements::apply(&root, &state, &action, &version, &progress);

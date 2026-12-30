@@ -1,3 +1,26 @@
+# StG Engine
+
+**dev.14.4 preview** · Windows x64 · Project Lead Mart
+
+StG Engine is a GPL-3.0-or-later compatibility layer based on larp and VODKA, with changes from VODKA Continued and other projects credited below. Use a legally obtained, compatible Xbox Series game installation. StG does not supply game files, saves or caches.
+
+## Installation
+
+Download StG-Engine-Setup.exe and its .sha256 file from the [release](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-dev.14.4). Check the file with Get-FileHash in PowerShell. Install in a separate writable folder and register your game in Game Library. Keep the launcher and engine together. Back up your settings and saves before upgrading. An existing standalone ViceHook installation needs separate review. Do not mix it with the bundled VISE bridge.
+
+Recommended installs VISE 1.2.1, the VISE input, VFS and Luau plugins, Kerosene, SumoNoir Achievements, SDL3, [STGZ Rich Presence](https://github.com/DevMart07/STGZ-VISE-Rich-Presence) and [VISE Performance](https://github.com/DevMart07/VISE-Performance). Use Custom to choose components. Performance Recording is parked until explicitly enabled in Tools. Rich Presence requires Discord desktop and a valid GTA6_RPC_APP_ID in the game environment. It can share game activity. Review the plugin documentation before enabling these features.
+
+Auto selects the supported Direct reader layout according to the host. The 4+2 layout is subject to CPU and memory checks. Keep your existing compatible shader cache. The first launch can require preparation. The selected engine and replacement pack must match.
+
+## Updates and support
+
+The component manager checks official GitHub releases. It installs only reviewed versions and validates archive and file hashes. Preserve custom radio station lists and recording data. A newer release without compatible pins requires a matching launcher or setup. The signed engine feed is separate. This preview does not configure a public engine signing key. Use verified setup releases for engine upgrades.
+
+The approved gameplay trials used standalone ViceHook. Menu visibility with the bundled VISE bridge and live recording with the new save-confirmation helper still need testing. Report issues without attaching personal logs or game content.
+
+## Build and provenance
+
+The engine comes from the accepted Phase 14.3 source revision af09939a17e4bb3e8b82e732ba4c9fbfbd06ae68. The launcher and setup use the dev.14.4 source in this release. Both use the build identity phase143-combined-20261229123259. See [build instructions](BUILD-STG.md) and [license](LICENSE). The following upstream documentation is retained for technical reference and attribution. Its VODKA release instructions apply to upstream builds.
 # VODKA
 
 **[💬 Join VODKA on Fluxer](https://fluxer.gg/KWtkSeP9)** · **[☕ Support on Ko-fi](https://ko-fi.com/skuza)**

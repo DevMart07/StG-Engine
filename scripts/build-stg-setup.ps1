@@ -13,6 +13,7 @@ param(
     [string]$RecorderDirectory,
     [string]$PresentMon,
     [string]$PresentMonNotice,
+    [string]$PluginReleaseDirectory,
     [string]$Rpc,
     [ValidatePattern('^[0-9A-Fa-f]{64}$')][string]$RpcSha256
 )

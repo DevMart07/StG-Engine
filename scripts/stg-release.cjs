@@ -14,7 +14,7 @@ function build(key,pin,origin,channel,version,minimum,notes,installer){
  const sha256=crypto.createHash('sha256').update(installer).digest('hex')
  const item={id:'engine',version,date:new Date().toISOString().slice(0,10),notes,
  url:origin+'/v'+version+'/StG-Engine-Setup.exe',size:installer.length,sha256,minimum,
- runtime:'0.8.1',source:'https://github.com/DevMart07/StG_Engine/tree/v'+version,license:'GPL-3.0-or-later',
+ runtime:'0.8.1',source:'https://github.com/DevMart07/StG-Engine/tree/v'+version,license:'GPL-3.0-or-later',
  architecture:'windows-x64',game:'1.0.2.1',dependencies:[],mods:'preserve',abi:'',previous:null}
  const payload=JSON.stringify({schema:1,channel,expires:Math.floor(Date.now()/1000)+604800,items:[item]})
  const signature=crypto.sign(null,Buffer.from(payload),key)

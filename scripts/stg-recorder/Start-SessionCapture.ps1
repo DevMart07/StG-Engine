@@ -301,18 +301,33 @@ try {
     if ($manifest.PresentMonLostEvents -gt 0) {
         Log "PresentMon reported $($manifest.PresentMonLostEvents) lost ETW events. Timing results are partial."
     }
-    $finalStatus = Get-StgCaptureStatus $manifest $earlyExit
+    # Capture validation ends with the primary analysis. The detailed freeze
+    # report only reads saved session data, and has its own completion state.
+    $manifest.Status = Get-StgCaptureStatus $manifest $earlyExit
+    $manifest.AnalysisCompletedUtc = [DateTime]::UtcNow.ToString('o')
+    $manifest.FinalDiagnosticsStatus = 'pending'
+    Save-Manifest
     try {
+        Log ('Capture validation complete. Status: ' + $manifest.Status)
         & (Join-Path $root 'Analyze-FinalDiagnostics.ps1') -SessionDirectory $SessionDirectory -GamePid $GamePid -QpcFrequency $QpcFrequency -TelemetryFile $analysisTelemetry
+        if (!(Test-Path -LiteralPath (Join-Path $SessionDirectory 'final-investigation.md') -PathType Leaf)) {
+            throw 'Detailed investigation report missing.'
+        }
         $manifest.FinalDiagnosticsReport = 'final-investigation.md'
+        $manifest.FinalDiagnosticsStatus = 'complete'
     } catch {
         $manifest.FinalDiagnosticsError = $_.Exception.Message
-        Log ('Detailed investigation report failed: ' + $_.Exception.Message)
+        $manifest.FinalDiagnosticsStatus = 'failed'
     }
-    $manifest.Status = $finalStatus
-    $manifest.AnalysisCompletedUtc = [DateTime]::UtcNow.ToString('o')
-    Save-Manifest
-    Log ('Analysis complete. Status: ' + $manifest.Status)
+    $manifest.FinalDiagnosticsCompletedUtc = [DateTime]::UtcNow.ToString('o')
+    try {
+        Save-Manifest
+        Log ('Detailed investigation status: ' + $manifest.FinalDiagnosticsStatus)
+    } catch {
+        # The primary manifest was already committed. Keep that saved result
+        # if a later log or optional status write fails.
+        try { Log ('Could not publish detailed investigation status: ' + $_.Exception.Message) } catch {}
+    }
 } catch {
     $manifest.Status = 'failed-or-incomplete'
     if ($pm -and !$pm.HasExited -and $stop) {

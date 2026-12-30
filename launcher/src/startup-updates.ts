@@ -33,7 +33,7 @@ function status(text:string){
  startup.progress=text
  window.dispatchEvent(new Event(eventName))
 }
-export const modTitle=(id:string)=>id==='engine'?'StG Engine':id==='vise'?'VISE':id==='kerosene'?'Kerosene':id.replace(/\.asi$/i,'').replaceAll('_',' ')
+export const modTitle=(id:string)=>id==='engine'?'StG Engine':id==='vise'?'VISE':id==='kerosene'?'Kerosene':id==='rpc'?'STGZ Rich Presence':id==='recording'?'Performance Recording':id.replace(/\.asi$/i,'').replaceAll('_',' ')
 const discoveryInterval = 30 * 60 * 1000
 let nextDiscovery = 0
 let discoveryTimer: number | undefined

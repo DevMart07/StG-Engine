@@ -93,6 +93,29 @@ if ($ViseArchive) {
     } finally { $bundle.Dispose() }
 }
 
+if ($PluginReleaseDirectory) {
+    if (!$ViseArchive -or $Rpc -or $RpcSha256 -or $RecorderDirectory -or $PresentMon -or $PresentMonNotice) {
+        throw 'Use the two reviewed plugin archives with VISE, without mixing individual runtime files.'
+    }
+    $reviewed = @(
+        @{ Name='STGZ-VISE-Rich-Presence-v0.4.0-windows-x64.zip'; Sha='1C860E35209746D7E1F02C4D4B55D7885306A600B8D1BE33A973AEB18AC8328E'; Group='rpc' },
+        @{ Name='VISE-Performance-v0.3.0-windows-x64.zip'; Sha='AE7FCBEAF158FF2CDFDCBACB0DCD342E500ED6E2A6911075253B5B67EAF80C97'; Group='recording' }
+    )
+    foreach ($release in $reviewed) {
+        $path = Join-Path $PluginReleaseDirectory $release.Name
+        if ((Get-FileHash -LiteralPath $path).Hash -ne $release.Sha) { throw "Unverified plugin release: $($release.Name)" }
+        $zip = [IO.Compression.ZipFile]::OpenRead($path)
+        try {
+            foreach ($member in $zip.Entries) {
+                if ($member.FullName -notmatch '^(plugins/|diagnostics/|licenses/PresentMon\.txt$)') { continue }
+                $destination = $member.FullName.Replace('/','\')
+                Add-ViseSetupMember $member $release.Group $destination
+            }
+        } finally { $zip.Dispose() }
+    }
+    Add-SetupComponentFile recording 'plugins\Vise_Performance_Diagnostics.asi.stg-off' $files['diagnostics\Vise_Performance_Diagnostics.asi']
+}
+
 if ($PresentMon -or $PresentMonNotice) {
     if (!$PresentMon -or !$PresentMonNotice -or !$ViseArchive) {
         throw 'Performance Recording requires the reviewed VISE package, PresentMon executable and its license notice.'
