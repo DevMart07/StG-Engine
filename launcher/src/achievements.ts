@@ -7,6 +7,7 @@ import { esc } from './ui'
 import type { Page } from './views'
 
 interface Entry {
+  id: number
   name: string | null
   description: string
   percent: number
@@ -32,22 +33,22 @@ function overview(data: Progress | null, home: boolean): string {
     (progress === null ? '' : '<strong>' + progress + '%</strong><span>Complete</span>') + '</div>' + time + '</div>' +
     (total ? '<progress value="' + data.unlocked + '" max="' + total + '" aria-label="Achievements unlocked"></progress>' :
       '<p>Overall completion and points need a matching achievement catalog.</p>') +
-    (data.available === null ? '' : '<p><strong>' + data.earned + ' / ' + data.available + '</strong> points</p>')
+    (data.available === null ? (total ? '<p>Points are unavailable for this catalog.</p>' : '') : '<p><strong>' + data.earned + ' / ' + data.available + '</strong> points</p>')
 }
 
 function details(data: Progress): string {
   const unknown = data.entries.filter(entry => !entry.name)
-  const named = data.entries.filter(entry => entry.name).sort((a, b) => b.percent - a.percent)
-  const list = named.length ? '<ul class="achievement-list">' + named.map(entry =>
+  const filled = [...data.entries].sort((a, b) => b.percent - a.percent)
+  const list = filled.length ? '<ul class="achievement-list">' + filled.map(entry =>
     '<li><span class="achievement-medal" aria-hidden="true">' + (entry.percent === 100 ? icons.check : icons.info) +
-    '</span><div><strong>' + esc(entry.name ?? '') + '</strong>' +
+    '</span><div><strong>' + esc(entry.name ?? 'Achievement #' + entry.id) + '</strong>' +
     (entry.description ? '<p>' + esc(entry.description) + '</p>' : '') + '</div><span class="achievement-state">' +
     (entry.percent === 100 ? 'Unlocked' : entry.percent ? entry.percent + '%' : 'Locked') +
     (entry.points === null ? '' : ' · ' + entry.points + ' pts') + '</span></li>').join('') + '</ul>' : ''
   const partial = unknown.length ? '<section class="hub-card achievement-partial"><h2>Progress without a catalog</h2>' +
     '<p>' + unknown.filter(entry => entry.percent === 100).length + ' unlocked · ' +
       unknown.filter(entry => entry.percent > 0 && entry.percent < 100).length + ' in progress' +
-    '</p><p>The local records report unlock and progress states. Names, descriptions, icons and point values are unavailable for these records.</p></section>' : ''
+    '</p><p>The local records report unlock and progress states. Some details are unavailable for these records.</p></section>' : ''
   return '<p class="achievement-source">Source · ' + esc(data.source) + '</p>' + list + partial
 }
 

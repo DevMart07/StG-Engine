@@ -124,14 +124,14 @@ static class StGSetup {
         Safe(legacyPortable);
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-rc.6";
+        const string owner = "StG Engine 0.1.0-rc.7";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
 
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1" || installed == "StG Engine 0.1.0-dev.14.2" || installed == "StG Engine 0.1.0-dev.14.4" || installed == "StG Engine 0.1.0-rc.1" || installed == "StG Engine 0.1.0-rc.2" || installed == "StG Engine 0.1.0-rc.3" || installed == "StG Engine 0.1.0-rc.4" || installed == "StG Engine 0.1.0-rc.5") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1" || installed == "StG Engine 0.1.0-dev.14.2" || installed == "StG Engine 0.1.0-dev.14.4" || installed == "StG Engine 0.1.0-rc.1" || installed == "StG Engine 0.1.0-rc.2" || installed == "StG Engine 0.1.0-rc.3" || installed == "StG Engine 0.1.0-rc.4" || installed == "StG Engine 0.1.0-rc.5" || installed == "StG Engine 0.1.0-rc.6") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
@@ -208,6 +208,24 @@ static class StGSetup {
             throw new IOException("An active recording plugin already exists. Use Custom setup without Recording to preserve your recorder.");
         // Keep the active loader choices across repair and upgrades. A parked
         // file may only stand in for the exact same reviewed payload member.
+        // Setup must preserve a newer or manually installed achievement mod.
+        // Component updates belong to the launcher, and parked copies stay parked.
+        const string achievementsDll = @"mods\Achievements.dll";
+        if (!remove && installed != null && chosen.Contains("achievements", StringComparer.Ordinal)) {
+            string target = Path.Combine(root, achievementsDll);
+            var locations = new[]{target, target + ".off", target + ".disabled",
+                Path.Combine(root, "mods", ".disabled", "Achievements.dll")};
+            bool preservePack = false;
+            foreach (string location in locations) {
+                Safe(location);
+                if (File.Exists(location) && (location != target || Hash(location) != files[achievementsDll]))
+                    preservePack = true;
+            }
+            if (preservePack) {
+                Console.WriteLine("Keeping the installed Achievements mod and its license.");
+                chosen = chosen.Where(group => group != "achievements").ToArray();
+            }
+        }
         var parkedChoices = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!remove && installed != null) {
             foreach (var name in groups.Keys.Where(name => chosen.Contains(groups[name], StringComparer.Ordinal) &&

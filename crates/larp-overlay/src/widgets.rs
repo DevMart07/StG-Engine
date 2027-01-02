@@ -18,24 +18,6 @@ fn centered(canvas: &mut Canvas, rect: Rect, label: &str, style: TextStyle, colo
     canvas.text(Point::new(x, y), &label, style, colour);
 }
 
-/// Transparent 128px raster of branding/StG Logo NOBG.png, including its original padding.
-pub fn logo(canvas: &mut Canvas, _theme: &Theme, at: Point, size: f32) {
-    const LOGO: &[u8; 65536] = include_bytes!("../assets/stg.rgba");
-    let scale = canvas.scale();
-    let side = (size * 1.86 * scale).round() as i32;
-    let origin = |v: f32| ((v + size * 0.5) * scale - side as f32 * 0.5).round() as i32;
-    let (left, top) = (origin(at.x), origin(at.y));
-    for y in 0..side {
-        for x in 0..side {
-            let index = |v: i32| ((v * 128 + 64) / side) as usize;
-            let i = (index(y) * 128 + index(x)) * 4;
-            if LOGO[i + 3] != 0 {
-                canvas.blend(left + x, top + y, Rgb([LOGO[i], LOGO[i + 1], LOGO[i + 2]]), LOGO[i + 3] as f32 / 255.0);
-            }
-        }
-    }
-}
-
 /// Tight new StG mark, vertically centred in a header slot.
 pub fn brand_mark(canvas: &mut Canvas, at: Point, width: f32) {
     const WIDTH: usize = 128;
@@ -48,10 +30,26 @@ pub fn brand_mark(canvas: &mut Canvas, at: Point, width: f32) {
     let top = (at.y * scale - h as f32 / 2.0).round() as i32;
     for y in 0..h {
         for x in 0..w {
-            let i = (y * HEIGHT / h * WIDTH + x * WIDTH / w) * 4;
-            if MARK[i + 3] != 0 {
-                canvas.blend(left + x as i32, top + y as i32,
-                    Rgb([MARK[i], MARK[i + 1], MARK[i + 2]]), f32::from(MARK[i + 3]) / 255.0);
+            // Average source pixels in premultiplied colour. Nearest-neighbor
+            // sampling made the outlines uneven at small HUD scales.
+            let (x0, x1) = (x * WIDTH / w, ((x + 1) * WIDTH / w).max(x * WIDTH / w + 1));
+            let (y0, y1) = (y * HEIGHT / h, ((y + 1) * HEIGHT / h).max(y * HEIGHT / h + 1));
+            let mut rgb = [0u32; 3];
+            let mut alpha = 0u32;
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let i = (sy * WIDTH + sx) * 4;
+                    let a = u32::from(MARK[i + 3]);
+                    for c in 0..3 {
+                        rgb[c] += u32::from(MARK[i + c]) * a;
+                    }
+                    alpha += a;
+                }
+            }
+            if alpha > 0 {
+                let colour = Rgb(rgb.map(|c| ((c + alpha / 2) / alpha) as u8));
+                let cover = alpha as f32 / (255.0 * ((x1 - x0) * (y1 - y0)) as f32);
+                canvas.blend(left + x as i32, top + y as i32, colour, cover);
             }
         }
     }

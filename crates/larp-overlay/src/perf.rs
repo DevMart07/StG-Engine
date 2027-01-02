@@ -140,14 +140,14 @@ mod tests {
             lows: Some(Lows { one_percent_ms: 19.6, tenth_percent_ms: 26.3, longest_ms: 41.7 }),
             ..PerfView::default()
         };
-        assert_eq!(v.size(), Size::new(280.0, 119.0));
+        assert_eq!(v.size(), Size::new(280.0, 127.0));
         check_size(&v, 1.23);
         v.frame_generation = Some(FrameGeneration { backend: "DLSS".into(), ratio: 2.0, fps: 124.0 });
-        assert_eq!(v.size(), Size::new(280.0, 119.0));
+        assert_eq!(v.size(), Size::new(280.0, 127.0));
         v.limiter = Some(Limiter {
             headline: "VRAM nearly full".into(), figure: None, tip: Some("Lower texture quality".into()), urgent: true,
         });
-        assert!(v.size().height > 119.0);
+        assert!(v.size().height > 127.0);
         check_size(&v, 0.82);
         v.full = Some(Box::default());
         let sparse = Layout::new(&v);
@@ -181,9 +181,9 @@ mod tests {
                     backend: "DLSS".into(), ratio, fps: 62.0 * ratio,
                 });
                 let layout = Layout::new(&v);
-                assert_eq!(layout.size, Size::new(280.0, 180.0));
+                assert_eq!(layout.size, Size::new(280.0, 188.0));
                 let (r, Block::Graph(_)) = layout.blocks.last().unwrap() else { panic!() };
-                assert_eq!((r.x, r.y, r.width, r.height), (0.0, 117.0, 280.0, 63.0));
+                assert_eq!((r.x, r.y, r.width, r.height), (0.0, 125.0, 280.0, 63.0));
                 let picture = v.draw(&Theme::EMBER, 1.0);
                 assert!(!picture.span(picture.height - 1).contains(&0));
             }
@@ -219,7 +219,7 @@ mod tests {
         ]));
         v.full = Some(Box::default());
         let full = Layout::new(&v);
-        assert!(matches!(&full.blocks[2], (r, Block::Graph(_)) if r.height == 105.0 && r.y == 89.0));
+        assert!(matches!(&full.blocks[2], (r, Block::Graph(_)) if r.height == 105.0 && r.y == 97.0));
     }
 
     #[test]

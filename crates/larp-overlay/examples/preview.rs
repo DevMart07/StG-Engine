@@ -10,7 +10,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
-const VERSION: &str = "0.1.0-rc.6";
+const VERSION: &str = "0.1.0-rc.7";
 const TABS: [&str; 5] = ["Graphics", "Display", "Controls", "Key bindings", "Advanced"];
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -50,6 +50,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         warning: None,
     };
     save("progress-checking", checking.draw(&theme, scale, 1280.0))?;
+    let finishing = Notice::Progress {
+        headline: "Finishing up".into(),
+        detail: None,
+        done: Some((120, 120)),
+        warning: None,
+    };
+    save("progress-finishing", finishing.draw(&theme, scale, 1280.0))?;
+    save("progress-finishing-narrow", finishing.draw(&theme, scale, 380.0))?;
     let compiling = Notice::Progress {
         headline: "Loading shaders from the cache".into(),
         detail: Some("Compiling missing shaders".into()),

@@ -13,12 +13,12 @@ InstType "Custom"
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-rc.6"
-VIProductVersion "0.1.0.6"
+Name "StG Engine 0.1.0-rc.7"
+VIProductVersion "0.1.0.7"
 VIAddVersionKey /LANG=1033 "ProductName" "StG Engine"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-rc.6"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-rc.7"
 VIAddVersionKey /LANG=1033 "FileDescription" "StG Engine Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-rc.6"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-rc.7"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "StG and upstream contributors. GPL-3.0-or-later."
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
@@ -129,7 +129,7 @@ Section "StG Engine (required)"
     ${EndIf}
   ${EndIf}
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-rc.6"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-rc.7"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

@@ -1,4 +1,4 @@
-# Building StG Engine 0.1.0-rc.6
+# Building StG Engine 0.1.0-rc.7
 
 Use Windows x64, Visual Studio 2026 Build Tools with C++ and Windows SDK, Rust as pinned in rust-toolchain.toml, Node.js with the launcher dependencies, Windows PowerShell 5.1 and NSIS 3.13. Build in an isolated workspace. Do not add a game installation to this checkout.
 
