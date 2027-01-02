@@ -25,10 +25,25 @@ export function updateError(error:unknown){
  if(/verification|digest|signatur|sha-?256|integrity|invalid distribution|tamper|expired|signing key/i.test(text))return 'Security verification failed. Check the release source before retrying.'
  return 'Update source unavailable. Retry when connected. '+text
 }
+const retryTag = /GitHub rate limit reached\. \[retry-until=(\d+)\]/g
+export function updateStatus(text: string, now = Date.now()){
+ return text.replace(retryTag, (_, seconds) => {
+   const remaining = Number(seconds) * 1000 - now
+   return remaining > 0
+     ? 'GitHub rate limit reached. Retry in about ' + Math.ceil(remaining / 60000) + ' min.'
+     : 'Retry available. Check GitHub again.'
+ })
+}
+export function updateStatusRefresh(texts: string[], now = Date.now()){
+ const upcoming = texts.flatMap(text => Array.from(text.matchAll(retryTag), m => Number(m[1]) * 1000 - now))
+   .filter(delay => delay > 0)
+ return upcoming.length ? Math.min(60000, ...upcoming) : undefined
+}
+
 export function blocked(){
  return !!(state.process?.active||state.starting||state.savingCount||state.runtimeBusy||state.modsBusy||state.stopping||state.updateInstalling||state.setupBusy||state.editingProfile)
 }
-export const startup={busy:false,channel:'',message:'',items:[] as Item[],providers:[] as Provider[],feed:'',progress:''}
+export const startup={busy:false,channel:'',message:'',messageSource:'' as ''|'engine'|'components',items:[] as Item[],providers:[] as Provider[],feed:'',progress:''}
 export const eventName='stg:update-status'
 function status(text:string){
  startup.progress=text
@@ -75,6 +90,7 @@ async function applyDiscovered(plan: NonNullable<typeof pending>) {
    if(!preferences().mods){plan.providers.length=0;break}
    if(!canApply())return
    try{
+     startup.messageSource='components'
      const progress=new Channel<string>()
      progress.onmessage=m=>status(modTitle(p.id)+' · '+m)
      status('Downloading '+modTitle(p.id)+'…')
@@ -89,7 +105,7 @@ async function applyDiscovered(plan: NonNullable<typeof pending>) {
    plan.providers.shift()
    try {
      const installed=await invoke<Provider[]>('provider_check',{online:false})
-     startup.providers=startup.providers.map(p=>installed.find(r=>r.id===p.id)||p)
+     startup.providers=startup.providers.map(p=>p.status?.startsWith("Check failed:") ? p : installed.find(r=>r.id===p.id)||p)
      for(const p of plan.providers){
        startup.providers=startup.providers.map(row=>row.id===p.id?p:row)
      }
@@ -145,9 +161,10 @@ export async function startupUpdates(){
  startup.channel=selected
  startup.busy=true
  try{
-   startup.message=''
-   startup.feed=''
    if(!pending){
+     startup.message=''
+     startup.messageSource=''
+     startup.feed=''
      nextDiscovery=Date.now()+discoveryInterval
      status('Checking for updates…')
      const [feed,mods]=await Promise.allSettled([
@@ -160,14 +177,17 @@ export async function startupUpdates(){
      startup.feed=feed.status==='rejected'?updateError(feed.reason):
        prefs.engine&&!startup.items.some(i=>i.id==='engine')?'StG · No new release listed.':''
      startup.providers=mods.status==='fulfilled'?(mods.value||[]):[]
-     if(mods.status==='rejected')startup.message=updateError(mods.reason)
+     if(mods.status==='rejected'){
+       startup.message=updateError(mods.reason)
+       startup.messageSource='components'
+     }
      if(!prefs.install)return
      pending={channel:selected,engine:startup.items.find(i=>i.id==='engine'),providers:startup.providers.filter(
        p=>p.manual===false&&p.update_version&&p.actions.includes('update'))}
    }
    await applyDiscovered(pending)
    if(!deferred)pending=undefined
- }catch(e){startup.message=updateError(e);pending=undefined}
+ }catch(e){startup.message=updateError(e);startup.messageSource='engine';pending=undefined}
  finally{
    startup.busy=false
    status('')

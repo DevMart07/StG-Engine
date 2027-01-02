@@ -8,7 +8,6 @@ use std::{
 
 use crate::shortcut::Entry;
 const ARG: &str = "--play";
-#[cfg(test)]
 use ::windows::{Win32::System::Com::STGM_READ, core::HSTRING};
 use ::windows::{
     Win32::{
@@ -160,6 +159,68 @@ pub(crate) fn remove(
     .context("Removing the desktop shortcut")
 }
 
+/// Refresh a setup-owned Desktop link only if it still has the default
+/// launcher target, behavior and implicit icon. Explicit icons are user choices.
+pub(crate) fn refresh_desktop_icon(name: &std::ffi::OsStr) -> Result<()> {
+    let name = Path::new(name);
+    ensure!(
+        matches!(name.components().collect::<Vec<_>>().as_slice(),
+            [std::path::Component::Normal(_)]) && name.extension() == Some("lnk".as_ref()),
+        "Invalid Desktop shortcut name"
+    );
+    let path = desktop()?.join(name);
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    use std::os::windows::fs::MetadataExt;
+    if !meta.is_file() || meta.file_attributes() & 0x400 != 0 || meta.len() > 1024 * 1024 {
+        return Ok(());
+    }
+
+    let exe = std::env::current_exe()?;
+    let folder = exe.parent().context("Launcher folder is missing")?;
+    let icon = folder.join("stg-launcher-icon-rc5.ico");
+    ensure!(icon.is_file(), "The installed shortcut icon is missing");
+    let original = std::fs::read(&path)?;
+    with_link(|link, file| {
+        let mut target = [0; 32768];
+        let mut work = [0; 32768];
+        let mut args = [0; 32768];
+        let mut description = [0; 1024];
+        let mut old_icon = [0; 32768];
+        let mut index = 0;
+        // Parse the bytes we inspected, without resolving or executing the target.
+        unsafe {
+            let stream = SHCreateMemStream(Some(&original)).context("Reading Desktop shortcut")?;
+            if link.cast::<IPersistStream>()?.Load(&stream).is_err() {
+                return Ok(());
+            }
+            link.GetPath(&mut target, std::ptr::null_mut(), 0)?;
+            link.GetWorkingDirectory(&mut work)?;
+            link.GetArguments(&mut args)?;
+            link.GetDescription(&mut description)?;
+            link.GetIconLocation(&mut old_icon, &mut index)?;
+            let flags = link.cast::<IShellLinkDataList>()?.GetFlags()?;
+            if Path::new(&string(&target)) != exe
+                || Path::new(&string(&work)) != folder
+                || args[0] != 0 || description[0] != 0 || old_icon[0] != 0 || index != 0
+                || link.GetHotkey()? != 0 || link.GetShowCmd()? != SW_SHOWNORMAL
+                || flags & SLDF_RUNAS_USER.0 as u32 != 0
+            {
+                return Ok(());
+            }
+            let staged = tempfile::Builder::new().suffix(".lnk").tempfile_in(desktop()?)?;
+            let staged = staged.into_temp_path();
+            link.SetIconLocation(&HSTRING::from(icon.as_path()), 0)?;
+            file.Save(&HSTRING::from(&*staged), false)?;
+            ensure!(std::fs::read(&path)? == original, "The Desktop shortcut changed");
+            staged.persist(&path)?;
+        }
+        Ok(())
+    })
+}
 #[cfg(test)]
 pub(crate) fn write(path: &Path, exe: &Path, entry: Entry) -> Result<()> {
     let dir = HSTRING::from(exe.parent().unwrap());

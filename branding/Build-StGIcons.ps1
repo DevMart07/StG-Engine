@@ -46,4 +46,31 @@ try {
   $pos=$stream.Position;$stream.Position=$offset;$writer.Write($data);$offset+=$data.Length;$stream.Position=$pos
  }
  [io.file]::WriteAllBytes("$dest\icon.ico",$stream.ToArray())
+
+ # The software overlay draws raw, straight-alpha RGBA. Keep its header
+ # mark close to the visible aspect ratio instead of scaling a square.
+ $overlay=[Drawing.Bitmap]::new(128,80)
+ $gfx=[Drawing.Graphics]::FromImage($overlay)
+ try {
+  $gfx.CompositingMode=[Drawing.Drawing2D.CompositingMode]::SourceCopy
+  $gfx.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $gfx.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $factor=[Math]::Min(126.0/$bounds.Width,78.0/$bounds.Height)
+  $width=$bounds.Width*$factor
+  $height=$bounds.Height*$factor
+  $target=[Drawing.RectangleF]::new((128-$width)/2,(80-$height)/2,$width,$height)
+  $gfx.DrawImage($img,$target,[Drawing.RectangleF]$bounds,[Drawing.GraphicsUnit]::Pixel)
+  $rgba=[byte[]]::new(128*80*4)
+  for($y=0;$y -lt 80;$y++){
+   for($x=0;$x -lt 128;$x++){
+    $pixel=$overlay.GetPixel($x,$y)
+    $pos=($y*128+$x)*4
+    $rgba[$pos]=$pixel.R
+    $rgba[$pos+1]=$pixel.G
+    $rgba[$pos+2]=$pixel.B
+    $rgba[$pos+3]=$pixel.A
+   }
+  }
+  [IO.File]::WriteAllBytes("$PSScriptRoot\..\crates\larp-overlay\assets\stg-mark.rgba",$rgba)
+ } finally {$gfx.Dispose();$overlay.Dispose()}
 } finally {$img.Dispose();$writer.Dispose();$stream.Dispose()}

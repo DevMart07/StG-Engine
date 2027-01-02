@@ -290,8 +290,8 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
   :root:not(.stg-running,.stg-hidden) #settings-profile-bar:popover-open {animation:stg-appear .23s ease-out}
   .art-strip button::before {transition:background-color .2s}
 }
-.shader-brand {display:grid;justify-items:center;gap:2px;flex:none;color:var(--fg);font-size:11px}
-.shader-brand img {height:auto;filter:drop-shadow(0 0 5px #17bfff99)}
+.shader-brand {display:inline-flex;align-items:center;gap:3px;flex:none;color:var(--fg);font:750 16px/1 var(--font-sans);white-space:nowrap}
+.shader-brand img {width:52px;height:50px;object-fit:contain;filter:drop-shadow(0 0 5px #17bfff99)}
 .art-files {display:flex;flex-wrap:wrap;gap:6px}
 .art-picker button {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .art-strip button[data-scene] {grid-template-columns:minmax(0,1fr);padding-inline:2px}

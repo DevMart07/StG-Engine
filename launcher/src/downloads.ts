@@ -5,7 +5,7 @@ import { state } from './state'
 import { esc } from './ui'
 import { formatBytes } from './render'
 import { refreshMods } from './pages/mods'
-import { startup, modTitle, eventName, preferences, savePreferences, blocked, updateError, type Item, type Row, type Provider } from './startup-updates'
+import { startup, modTitle, eventName, preferences, savePreferences, blocked, updateError, updateStatus, updateStatusRefresh, type Item, type Row, type Provider } from './startup-updates'
 
 type Meter = {received:number, remaining:number, speed:number, eta:number|null, verifying:boolean}
 const descriptions:Record<string,string> = {
@@ -78,7 +78,7 @@ export function downloads(manage=false){
     const target=providerUpdate(p)
     return `<article><b>${modTitle(p.id)}</b> · ${esc(p.channel)}
     <small>Installed · ${esc(p.installed)} | Latest · ${esc(p.latest||'Unchecked')}</small>
-    <small>${esc(p.status)}</small>
+    <small>${esc(updateStatus(p.status))}</small>
     ${target?`<button class="btn" data-do="provider" data-index="${n}" data-action="update">Update to ${esc(target)}</button>`:''}
     ${target&&p.manual===false?`<label><input type="checkbox" data-batch="${p.id}" ${skip.has(p.id)?'':'checked'}> Include in Update all</label>`:''}
     ${manage?p.actions.filter(action=>action!=='update').map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' '):''}
@@ -97,7 +97,15 @@ export function downloads(manage=false){
    try{
      const result=await invoke<Provider[]>('provider_check',{online:check})
      if(ticket!==providerTicket)return
-     providers=result;startup.providers=result;online=check;showProviders()
+          providers=result
+     if(check){
+       startup.providers=result
+       if(startup.messageSource==='components'){
+         startup.message=''
+         startup.messageSource=''
+       }
+     }
+     online=check;showProviders();renderStatus()
    }catch(e){if(ticket===providerTicket)official.textContent='Unavailable · '+String(e)}
    draw()
  }
@@ -143,7 +151,20 @@ export function downloads(manage=false){
  let rows:Row[]=[]
  let ready=new Set<string>()
  let retry=''
- const say=(text:string)=>{output.textContent=text}
+ let outputText=''
+ let engineStatus=''
+ let statusTimer: number | undefined
+ function renderStatus(){
+   window.clearTimeout(statusTimer)
+   output.textContent=updateStatus(outputText)
+   feedStatus.textContent=updateStatus(engineStatus)
+   const delay=updateStatusRefresh([outputText,engineStatus,...providers.map(p=>p.status)])
+   if(delay!==undefined&&dialog.isConnected)statusTimer=window.setTimeout(()=>{
+     showProviders()
+     renderStatus()
+   },delay)
+ }
+ const say=(text:string)=>{outputText=text;renderStatus()}
  const eligible=()=>items.filter(i=>(!manage||i.id!=='engine')&&rows.some(r=>r.name===i.id && r.status==='Compatible update available'))
    .sort((a,b)=>Number(a.id==='engine')-Number(b.id==='engine'))
  function lock(value:boolean){
@@ -174,7 +195,7 @@ export function downloads(manage=false){
     if(ticket!==epoch)return
     rows=result.filter(r=>!['Kerosene.asi','vise_core.dll'].includes(r.name));draw()
  }
- channel.onchange=()=>{feedStatus.textContent='';localStorage.setItem(pref,channel.value);items=[];startup.items=[];startup.feed='';ready.clear();rows=[];stamp();draw();void inventory().catch(e=>say(String(e)));say('Check the selected channel to refresh compatibility.')}
+ channel.onchange=()=>{engineStatus='';localStorage.setItem(pref,channel.value);items=[];startup.items=[];startup.feed='';ready.clear();rows=[];stamp();draw();void inventory().catch(e=>say(String(e)));say('Check the selected channel to refresh compatibility.')}
  pause.onchange=()=>localStorage.setItem('stg.pause',String(pause.checked))
  dialog.oncancel=e=>{if(busy)e.preventDefault()}
  dialog.onclose=()=>dialog.remove()
@@ -241,7 +262,7 @@ export function downloads(manage=false){
        localStorage.setItem('stg.check.'+channel.value,new Date().toLocaleString());stamp()
        if(feed.status==='fulfilled')items=feed.value.items.filter(p=>p.id!=='game')
        const summary=feed.status==='rejected'?updateError(feed.reason):items.length?'Verified release metadata · review each package':'No packages for this channel.'
-       startup.channel=channel.value;startup.items=items;startup.feed=summary;startup.message='';feedStatus.textContent=summary; say('')
+       startup.channel=channel.value;startup.items=items;startup.feed=summary;startup.message='';startup.messageSource='';engineStatus=summary; say('')
        try{await inventory()}catch(e){say(summary+'\nInventory unavailable · '+String(e))}
      }else if(op==='all'){
        ensureIdle()
@@ -314,14 +335,17 @@ export function downloads(manage=false){
    if(startup.busy){say(startup.progress);return}
    draw()
    stamp()
-   if(startup.channel===channel.value){items=startup.items;feedStatus.textContent=startup.feed;draw()}
+   if(startup.channel===channel.value){items=startup.items;engineStatus=startup.feed;draw()}
    say(startup.message)
-   if(startup.providers.length){providers=startup.providers;online=providers.some(p=>!!p.latest||p.status.includes('Check failed'));showProviders();draw()}
+   if(startup.providers.length){providers=startup.providers;online=providers.some(p=>!!p.latest||p.status.includes('Check failed'));showProviders();draw();renderStatus()}
    else void discover(false)
    void inventory().catch(e=>say(String(e)))
  }
  window.addEventListener(eventName,startupState)
- dialog.addEventListener('close',()=>window.removeEventListener(eventName,startupState),{once:true})
+  dialog.addEventListener('close',()=>{
+   window.removeEventListener(eventName,startupState)
+   window.clearTimeout(statusTimer)
+ },{once:true})
  dialog.showModal()
  startupState()
 }

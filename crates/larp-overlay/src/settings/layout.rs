@@ -10,7 +10,7 @@ pub(super) const PANEL: Rect = Rect::new(0.0, 0.0, SIZE.width, SIZE.height);
 pub(super) const LEAD: Rect = Rect::new(EDGE, 58.0, SIZE.width - EDGE * 2.0, 56.0);
 const FOOT_HEIGHT: f32 = 52.0;
 pub(super) const FOOT: Rect = Rect::new(0.0, SIZE.height - FOOT_HEIGHT, SIZE.width, FOOT_HEIGHT);
-const MARK: f32 = 28.0;
+const MARK: f32 = 44.0;
 pub(super) const LOGO: Rect = Rect::new(EDGE, (LEAD.y - MARK) / 2.0, MARK, MARK);
 const CLOSE_WIDTH: f32 = 102.0;
 const TAB_HEIGHT: f32 = 36.0;
@@ -26,7 +26,7 @@ pub(super) const RESET: &str = "Reset to default";
 pub(super) fn tabs(view: &SettingsView) -> impl Iterator<Item = (usize, Rect)> + '_ {
     const GAP: f32 = 2.0;
     const SIDES: f32 = 32.0;
-    let mut x = LOGO.right() + 16.0;
+    let mut x = LOGO.right() + 69.0;
     // Closer together rather than the last one cut off: every tab stays in sight.
     let names: f32 = view.tabs.iter().map(|name| measure(name, TAB)).sum();
     let sides = ((CLOSE.x - x - names) / view.tabs.len().max(1) as f32 - GAP).min(SIDES);

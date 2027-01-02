@@ -31,7 +31,10 @@ fn centred(c: &mut Canvas, rect: Rect, s: &str, style: TextStyle, colour: Rgb) {
 }
 
 fn header(c: &mut Canvas, t: &Theme, view: &SettingsView) {
-    widgets::logo(c, t, Point::new(LOGO.x, LOGO.y), LOGO.width);
+    c.surface(Rect::new(1.0, 1.0, SIZE.width - 2.0, LEAD.y - 1.0), 9.0, t.panel);
+    widgets::brand_mark(c, Point::new(LOGO.x, LOGO.center().y), LOGO.width);
+    text(c, LOGO.right() + 5.0, LOGO.center().y, "Engine",
+        TextStyle::new(Face::Bold, 16.0), t.fg);
     for (i, rect) in tabs(view) {
         let colour = if i == view.tab {
             widgets::accent_slab(c, t, slab(rect));
@@ -125,7 +128,7 @@ fn list(c: &mut Canvas, t: &Theme, view: &SettingsView) {
 fn row(c: &mut Canvas, t: &Theme, view: &SettingsView, i: usize, rect: Rect, setting: &Setting) {
     let selected = view.selected == i;
     if selected {
-        c.surface(rect, 8.0, t.surface);
+        c.surface(rect, 8.0, t.hover);
         c.beam(rect, 8.0, 1.5, t.accent);
     }
     let y = rect.center().y;

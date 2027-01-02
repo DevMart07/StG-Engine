@@ -33,7 +33,7 @@ function fixture({saved={},rows=[current],busy=false,feed=false,approve=false,on
  const run=vm.runInContext(src+'\nstartupUpdates',ctx)
  const schedule=vm.runInContext('scheduleStartupUpdates',ctx)
  const resume=vm.runInContext('resumeStartupUpdates',ctx)
- return {calls,saved,run,schedule,resume,state,timers,advance(ms){now+=ms}}
+ return {calls,saved,run,schedule,resume,state,timers,read(code){return vm.runInContext(code,ctx)},advance(ms){now+=ms}}
 }
 test('first startup migrates only new switches, missing engine feed does not block managed updates',async()=>{
  const {run,calls,saved}=fixture({saved:{'stg.channel':'stable'}})
@@ -137,4 +137,36 @@ test('a catalog transfer paused in gameplay retains its candidate and manual con
  assert.equal(fetches,2)
  assert.equal(calls.filter(([n])=>n==='catalog_check').length,1)
  assert.equal(calls.filter(([n])=>n==='catalog_apply').length,1)
+})
+test('rate-limit status expires by deadline and leaves later failures visible', () => {
+ const {read}=fixture()
+ const active='GitHub rate limit reached. [retry-until=120]'
+ const expired='GitHub rate limit reached. [retry-until=60]'
+ assert.equal(read('updateStatusRefresh')([active,expired],60000),60000)
+ assert.equal(read('updateStatus')(expired,60000),'Retry available. Check GitHub again.')
+ assert.match(read('updateStatus')(active,60000),/GitHub rate limit reached/)
+ assert.equal(read('updateStatusRefresh')([active,expired],120000),undefined)
+})
+
+test('scoped rate limits clear after a successful check and are not restored on restart', async () => {
+ let limited=true
+ const saved={'stg.auto.v10':'{"engine":true,"mods":true,"install":false}'}
+ const row={...current,status:'Check failed: GitHub rate limit reached. [retry-until=9999]'}
+ const opts={saved,onInvoke(name){
+   if(name==='catalog_check')return limited ? Promise.reject(row.status) : {items:[]}
+   if(name==='provider_check')return [limited ? row : {...current,status:'Official release'}]
+ }}
+ const first=fixture(opts)
+ await first.run()
+ assert.match(first.read('startup.feed'),/rate limit/)
+ assert.match(first.read('startup.providers[0].status'),/rate limit/)
+ limited=false
+ first.advance(30*60*1000)
+ await first.run()
+ assert.doesNotMatch(first.read('startup.feed'),/rate limit/)
+ assert.equal(first.read('startup.providers[0].status'),'Official release')
+ const restarted=fixture(opts)
+ await restarted.run()
+ assert.doesNotMatch(restarted.read('startup.feed'),/rate limit/)
+ assert.equal(restarted.read('startup.providers[0].status'),'Official release')
 })

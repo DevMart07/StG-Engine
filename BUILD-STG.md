@@ -1,8 +1,8 @@
-# Building StG Engine 0.1.0-rc.5
+# Building StG Engine 0.1.0-rc.6
 
 Use Windows x64, Visual Studio 2026 Build Tools with C++ and Windows SDK, Rust as pinned in rust-toolchain.toml, Node.js with the launcher dependencies, Windows PowerShell 5.1 and NSIS 3.13. Build in an isolated workspace. Do not add a game installation to this checkout.
 
-The runtime comes from the accepted 14.3 engine sources, with the current launcher, shader replacements and packaging changes. The release tag contains the corresponding sources. Retain the upstream source and notices. The public build uses the same engine source with compiler path remapping to avoid exposing local directory names. Verify the distributed binary against the release checksums. Locally linked outputs may differ.
+The runtime carries forward the accepted 14.3 engine with the RC6 F9 and F10 presentation, current launcher and verified shader pack. Run branding/Build-StGIcons.ps1 after changing the small StG mark to regenerate the Windows icon and overlay raster. The release tag contains the corresponding sources. Retain the upstream source and notices. The public build uses the same engine source with compiler path remapping to avoid exposing local directory names. Verify the distributed binary against the release checksums. Locally linked outputs may differ.
 
 1. Follow the upstream build instructions for the engine and replacement shaders. Use VODKA_BUILD_ID=phase143-combined-20261229123259 for both builds. Build larp with x86-64-v3, fat LTO and one codegen unit. Use Rust --remap-path-prefix for local build and dependency directories. Keep the stock renderer and the verified shader inventory. The packaging script checks the pack fingerprint.
 2. Obtain the two exact Windows archives from the tagged [Rich Presence release](https://github.com/DevMart07/STGZ-VISE-Rich-Presence/releases/tag/v0.4.2) and [Performance release](https://github.com/DevMart07/VISE-Performance/releases/tag/v0.3.0). Setup verifies the exact bundled packages. The launcher checks official GitHub release digests for updates. Verify the Performance archive before reading its SHA256SUMS.txt.

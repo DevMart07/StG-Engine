@@ -36,6 +36,27 @@ pub fn logo(canvas: &mut Canvas, _theme: &Theme, at: Point, size: f32) {
     }
 }
 
+/// Tight new StG mark, vertically centred in a header slot.
+pub fn brand_mark(canvas: &mut Canvas, at: Point, width: f32) {
+    const WIDTH: usize = 128;
+    const HEIGHT: usize = 80;
+    const MARK: &[u8; WIDTH * HEIGHT * 4] = include_bytes!("../assets/stg-mark.rgba");
+    let scale = canvas.scale();
+    let w = (width * scale).round().max(1.0) as usize;
+    let h = (width * (HEIGHT as f32 / WIDTH as f32) * scale).round().max(1.0) as usize;
+    let left = (at.x * scale).round() as i32;
+    let top = (at.y * scale - h as f32 / 2.0).round() as i32;
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * HEIGHT / h * WIDTH + x * WIDTH / w) * 4;
+            if MARK[i + 3] != 0 {
+                canvas.blend(left + x as i32, top + y as i32,
+                    Rgb([MARK[i], MARK[i + 1], MARK[i + 2]]), f32::from(MARK[i + 3]) / 255.0);
+            }
+        }
+    }
+}
+
 const CAP_STYLE: TextStyle = TextStyle::new(Face::SemiBold, 12.0);
 const CAP_HEIGHT: f32 = 20.0;
 const CAP_MIN: f32 = 22.0;
@@ -122,7 +143,7 @@ const SLAB_RADIUS: f32 = 5.0;
 /// Highlight a selected tab or a binding waiting for input.
 pub fn accent_slab(canvas: &mut Canvas, theme: &Theme, rect: Rect) {
     canvas.rounded(rect, SLAB_RADIUS, theme.hover);
-    canvas.beam(rect, SLAB_RADIUS, 2.0, theme.accent);
+    canvas.beam(rect, SLAB_RADIUS, 1.5, theme.accent);
 }
 
 const STEP_ARROW: f32 = 34.0;
@@ -217,12 +238,13 @@ pub fn switch(canvas: &mut Canvas, theme: &Theme, rect: Rect, on: bool) {
     let end = rect.height.min(rect.width).max(0.0) / 2.0;
     let x = if on { rect.right() - end } else { rect.x + end };
     if on {
-        canvas.beam(rect, end, 0.0, theme.accent);
+        canvas.rounded(rect, end, theme.bg.mix(theme.accent, 0.23));
+        canvas.beam(rect, end, BORDER, theme.accent);
     } else {
         canvas.rounded(rect, end, theme.line_strong);
     }
     let knob = Point::new(x, rect.center().y);
-    canvas.circle(knob, (end - SWITCH_INSET).max(0.0), if on { theme.on_accent } else { WHITE });
+    canvas.circle(knob, (end - SWITCH_INSET).max(0.0), WHITE);
 }
 
 const THUMB_RADIUS: f32 = 9.0;
@@ -291,7 +313,9 @@ pub fn button(
             theme.surface
         };
         canvas.rounded(rect, CONTROL_RADIUS, bg);
-        if look == ButtonLook::Key {
+        if selected || hover {
+            canvas.beam(rect, CONTROL_RADIUS, BORDER, theme.accent);
+        } else {
             canvas.outline(rect, CONTROL_RADIUS, BORDER, theme.line_strong);
         }
         theme.fg

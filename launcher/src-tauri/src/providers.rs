@@ -101,6 +101,14 @@ fn channel(v: &Version) -> &'static str {
         _ => "other",
     }
 }
+fn retry_deadline(headers: &reqwest::header::HeaderMap, now: u64) -> Option<u64> {
+    let seconds = |name| headers.get(name)?.to_str().ok()?.parse::<u64>().ok();
+    // A secondary limit's Retry-After takes precedence over the primary reset.
+    seconds("retry-after").and_then(|delay| now.checked_add(delay)).or_else(||
+        (headers.get("x-ratelimit-remaining").is_some_and(|v| v == "0"))
+            .then(|| seconds("x-ratelimit-reset")).flatten())
+}
+
 pub(crate) fn get(url: &str, size: u64) -> Result<Vec<u8>> {
     let client = reqwest::blocking::Client::builder()
         .user_agent("StG-Engine-component-check")
@@ -111,13 +119,13 @@ pub(crate) fn get(url: &str, size: u64) -> Result<Vec<u8>> {
         .build()?;
     let response = client.get(url).send().map_err(|e| e.without_url())?;
     if response.status().as_u16() == 429 || (response.status().as_u16() == 403 &&
-        response.headers().get("x-ratelimit-remaining").is_some_and(|v| v == "0")) {
-        let seconds = response.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
-            .or_else(|| {
-                let reset = response.headers().get("x-ratelimit-reset")?.to_str().ok()?.parse::<u64>().ok()?;
-                Some(reset.saturating_sub(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()))
-            });
-        if let Some(seconds) = seconds { bail!("GitHub rate limit reached. Retry in about {} minutes.",seconds.div_ceil(60).max(1)); }
+        (response.headers().get("x-ratelimit-remaining").is_some_and(|v| v == "0")
+            || response.headers().contains_key("retry-after"))) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?.as_secs();
+        if let Some(until) = retry_deadline(response.headers(), now) {
+            bail!("GitHub rate limit reached. [retry-until={until}]");
+        }
         bail!("GitHub rate limit reached. Retry later.");
     }
     ensure!(

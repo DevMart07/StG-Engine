@@ -1045,6 +1045,16 @@ fn main() {
         return;
     }
     #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref() == Some("--refresh-desktop-icon".as_ref()) {
+        let result = std::env::args_os().nth(2).context("Expected a Desktop shortcut name")
+            .and_then(|name| platform::shortcut::refresh_desktop_icon(&name));
+        if let Err(error) = result {
+            eprintln!("{error:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref() == Some("--setup-dlss".as_ref()) {
         match runtimes::setup_dlss() {
             Ok(true) => std::process::exit(0),

@@ -18,8 +18,8 @@
   border-bottom: 1px solid var(--border);
   background: var(--hub-rail);
 }
-.app-frame .workspace-brand .brand-mark { width: 61px; height: 41px }
-.app-frame .workspace-brand { gap: 7px }
+.app-frame .workspace-brand .brand-mark { width: 43px; height: 41px }
+.app-frame .workspace-brand { gap: 3px }
 .app-frame .hub-sidebar {
   grid-area: 2 / 1 / -1 / 2;
   min-height: 0;

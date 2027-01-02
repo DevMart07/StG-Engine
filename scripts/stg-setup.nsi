@@ -13,12 +13,12 @@ InstType "Custom"
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-rc.5"
-VIProductVersion "0.1.0.4"
+Name "StG Engine 0.1.0-rc.6"
+VIProductVersion "0.1.0.6"
 VIAddVersionKey /LANG=1033 "ProductName" "StG Engine"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-rc.5"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-rc.6"
 VIAddVersionKey /LANG=1033 "FileDescription" "StG Engine Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-rc.5"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-rc.6"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "StG and upstream contributors. GPL-3.0-or-later."
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
@@ -117,8 +117,19 @@ Section "StG Engine (required)"
       DetailPrint "Could not check the old Quick Play links. Existing launcher shortcuts are preserved."
     ${EndIf}
   ${EndIf}
+  ; Refresh only a default Desktop link created for this same installation.
+  ReadRegStr $0 HKCU "${KEY}" "InstallLocation"
+  ReadRegDWORD $1 HKCU "${KEY}" "CreatedDesktop"
+  ${If} $0 == $INSTDIR
+  ${AndIf} $1 == 1
+    nsExec::ExecToLog '"$INSTDIR\stg-launcher.exe" --refresh-desktop-icon "StG Engine.lnk"'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "Could not refresh the existing Desktop shortcut. It was kept."
+    ${EndIf}
+  ${EndIf}
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-rc.5"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-rc.6"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -288,8 +299,11 @@ Section /o "Start menu shortcut"
 SectionEnd
 Section /o "Desktop shortcut"
   ${If} $Portable == 0
-    IfFileExists "$DESKTOP\StG Engine.lnk" +3
-    CreateShortcut "$DESKTOP\StG Engine.lnk" "$INSTDIR\stg-launcher.exe"
+  ${AndIfNot} ${FileExists} "$DESKTOP\StG Engine.lnk"
+    SetOutPath "$INSTDIR"
+    ClearErrors
+    CreateShortcut "$DESKTOP\StG Engine.lnk" "$INSTDIR\stg-launcher.exe" "" "$INSTDIR\stg-launcher-icon-rc5.ico" 0
+    IfErrors +2
     WriteRegDWORD HKCU "${KEY}" "CreatedDesktop" 1
   ${EndIf}
 SectionEnd

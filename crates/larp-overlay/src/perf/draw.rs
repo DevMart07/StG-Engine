@@ -10,9 +10,12 @@ impl Layout<'_> {
             let y = r.center().y;
             match block {
                 Block::Header(version) => {
-                    widgets::logo(&mut canvas, t, Point::new(r.x + 6.0, r.y), ROW);
-                    let brand = TextStyle::new(Face::ItalicBlack, 15.0);
-                    let end = left(&mut canvas, r.x + ROW + 18.0, y, "ENGINE", brand, t.fg);
+                    let mark = 34.0;
+                    canvas.surface(Rect::new(r.x - 4.0, r.y - 1.0, r.width + 8.0, r.height + 2.0),
+                        6.0, t.panel);
+                    widgets::brand_mark(&mut canvas, Point::new(r.x, y), mark);
+                    let brand = TextStyle::new(Face::Bold, 14.0);
+                    let end = left(&mut canvas, r.x + mark + 4.0, y, "Engine", brand, t.fg);
                     let version = fit(version, VALUE, r.right() - end - 10.0);
                     right(&mut canvas, r.right(), y, &version, VALUE, t.muted);
                 }

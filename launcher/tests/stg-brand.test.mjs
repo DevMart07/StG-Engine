@@ -17,9 +17,9 @@ test('StG labels cover setup, core selection and translated UI copy', async () =
 
 test('Windows launcher identity is distinct from the runtime protocol version', () => {
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url)))
-  assert.equal(config.app.windows[0].title, 'StG Engine 0.1.0-rc.5')
-  assert.equal(config.productName, 'StG Engine 0.1.0-rc.5')
-  assert.equal(config.version, '0.1.0-rc.5')
+  assert.equal(config.app.windows[0].title, 'StG Engine 0.1.0-rc.6')
+  assert.equal(config.productName, 'StG Engine 0.1.0-rc.6')
+  assert.equal(config.version, '0.1.0-rc.6')
   assert.notEqual(config.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version)
-  assert.ok(readFileSync(new URL('../../branding/StG-Windows.rc', import.meta.url), 'utf8').includes('"ProductVersion", "' + '0.1.0-dev.14.3' + '\\0"'))
+  assert.ok(readFileSync(new URL('../../branding/StG-Windows.rc', import.meta.url), 'utf8').includes('"ProductVersion", "' + '0.1.0-rc.6' + '\\0"'))
 })
