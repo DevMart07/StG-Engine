@@ -5,6 +5,7 @@ Var Portable
 Var Selected
 Var CoreOnly
 Var ExistingInstall
+Var StgUpdate
 !include Sections.nsh
 !include "${OUT}\component-options.nsh"
 InstType "Recommended"
@@ -12,12 +13,12 @@ InstType "Custom"
 !include x64.nsh
 !include WinVer.nsh
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StGEngine"
-Name "StG Engine 0.1.0-rc.3"
-VIProductVersion "0.1.0.3"
+Name "StG Engine 0.1.0-rc.4"
+VIProductVersion "0.1.0.4"
 VIAddVersionKey /LANG=1033 "ProductName" "StG Engine"
-VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-rc.3"
+VIAddVersionKey /LANG=1033 "ProductVersion" "0.1.0-rc.4"
 VIAddVersionKey /LANG=1033 "FileDescription" "StG Engine Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-rc.3"
+VIAddVersionKey /LANG=1033 "FileVersion" "0.1.0-rc.4"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "StG and upstream contributors. GPL-3.0-or-later."
 OutFile "${OUT}\StG Engine Setup.exe"
 InstallDir "$PROFILE\StG"
@@ -48,8 +49,14 @@ ShowInstDetails show
 
 Function .onInit
   StrCpy $Portable 0
+  StrCpy $StgUpdate 0
   StrCpy $CoreOnly 0
   ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/STGUPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $StgUpdate 1
+  ${EndIf}
   ClearErrors
   ${GetOptions} $0 "/COREONLY" $1
   ${IfNot} ${Errors}
@@ -73,6 +80,9 @@ FunctionEnd
   SetOutPath "$PLUGINSDIR"
   File "${OUT}\StGSetup.exe"
   DetailPrint "Checking files and dependencies..."
+  ${If} $StgUpdate == 1
+    Sleep 1000
+  ${EndIf}
   nsExec::ExecToStack '"$PLUGINSDIR\StGSetup.exe" "${mode}" "$INSTDIR" "$Selected"'
   Pop $0
   Pop $1
@@ -108,7 +118,7 @@ Section "StG Engine (required)"
     ${EndIf}
   ${EndIf}
   WriteRegStr HKCU "${KEY}" "DisplayName" "StG Engine"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-rc.3"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "0.1.0-rc.4"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\stg-launcher.exe"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -261,6 +271,13 @@ Function ReadSelectedComponents
     StrCpy $Selected "-"
   ${EndIf}
 FunctionEnd
+
+Section -Restart
+  ${If} $StgUpdate == 1
+    SetOutPath "$INSTDIR"
+    Exec '"$INSTDIR\stg-launcher.exe"'
+  ${EndIf}
+SectionEnd
 
 Section /o "Start menu shortcut"
   ${If} $Portable == 0

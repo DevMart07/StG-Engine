@@ -124,14 +124,14 @@ static class StGSetup {
         Safe(legacyPortable);
         Safe(lease);
         string journal = Path.Combine(root, ".stg-repair");
-        const string owner = "StG Engine 0.1.0-rc.3";
+        const string owner = "StG Engine 0.1.0-rc.4";
         bool remove = mode == "remove";
         Safe(marker);
         Safe(journal);
 
         // A release may explicitly accept an earlier owned setup. Never adopt developer folders.
         string installed = File.Exists(marker) ? File.ReadAllText(marker) : null;
-        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1" || installed == "StG Engine 0.1.0-dev.14.2" || installed == "StG Engine 0.1.0-dev.14.4" || installed == "StG Engine 0.1.0-rc.1" || installed == "StG Engine 0.1.0-rc.2") && installed != owner;
+        bool upgrade = !remove && (installed == "StG Engine 0.1.0-dev.8A" || installed == "StG Engine 0.1.0-dev.8B" || installed == "StG Engine 0.1.0-dev.8C" || installed == "StG Engine 0.1.0-dev.8D" || installed == "StG Engine 0.1.0-dev.9" || installed == "StG Engine 0.1.0-dev.10" || installed == "StG Engine 0.1.0-dev.11" || installed == "StG Engine 0.1.0-dev.11.1" || installed == "StG Engine 0.1.0-dev.11.2" || installed == "StG Engine 0.1.0-dev.12" || installed == "StG Engine 0.1.0-dev.12.1" || installed == "StG Engine 0.1.0-dev.13" || installed == "StG Engine 0.1.0-dev.13.1" || installed == "StG Engine 0.1.0-dev.14" || installed == "StG Engine 0.1.0-dev.14.1" || installed == "StG Engine 0.1.0-dev.14.2" || installed == "StG Engine 0.1.0-dev.14.4" || installed == "StG Engine 0.1.0-rc.1" || installed == "StG Engine 0.1.0-rc.2" || installed == "StG Engine 0.1.0-rc.3") && installed != owner;
         // A numbered rollback slot only has meaning for one ordered payload.
         string stamp = Path.Combine(journal, "payload-id");
         Safe(stamp);
@@ -386,10 +386,10 @@ static class StGSetup {
                         Dev14Vise.TryGetValue(name, out previous) && current == previous;
                     bool reviewedRecorderUpgrade = installed == "StG Engine 0.1.0-dev.14.2"
                         && previousRecorder.TryGetValue(name, out previous) && current == previous;
-                    bool reviewedRpcUpgrade = installed == "StG Engine 0.1.0-dev.14.4" &&
+                    bool reviewedRpcUpgrade = installed != null &&
                         name == @"plugins\Vise_RPC_V2.asi" &&
-                        current == "B42758615C97BFAF7E3F3A76CA23CB4C73CBC0FEDE89AF8DAB19EA335961B460" &&
-                        files[name] == "CAC86950D3CDB6E54C78BF1A5D461165F07C1BDC87FF0B64845DEFBF5E82F5E1";
+                        (current == "B42758615C97BFAF7E3F3A76CA23CB4C73CBC0FEDE89AF8DAB19EA335961B460" || current == "CAC86950D3CDB6E54C78BF1A5D461165F07C1BDC87FF0B64845DEFBF5E82F5E1") &&
+                        files[name] == "9C1EE49A1755DF875EDF5B8831036E0835397557C60C3B50A6194CCC0C1794AA";
                     bool reviewedSaveHelper = installed == "StG Engine 0.1.0-dev.14.4" &&
                         name == @"diagnostics\Start-SessionCapture.ps1" &&
                         current == "36E5580E14D571119AEFC9C58BA4DDEF3B84E27269B88ED7FECE3D10FF8C0227" &&

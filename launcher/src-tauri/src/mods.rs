@@ -36,7 +36,7 @@ pub struct ModList {
 pub struct ManagedComponent {
     name: &'static str,
     path: PathBuf,
-    version: Option<&'static str>,
+    version: Option<String>,
     status: String,
     recording: bool,
 }
@@ -705,7 +705,7 @@ fn describe_installed(config: &Config, list: &mut ModList) {
     use crate::providers::installed_mod_version;
     for item in &list.mods {
         if !item.conflict && !item.shadowed && let Some(version) = installed_mod_version(&item.name, &item.path) {
-            list.installed_versions.insert(item.path.clone(), version.into());
+            list.installed_versions.insert(item.path.clone(), version);
         }
     }
     let Ok(root) = runner(config) else { return };
@@ -735,7 +735,7 @@ fn describe_installed(config: &Config, list: &mut ModList) {
     }
     for item in &vise.plugins {
         if !item.conflict && let Some(version) = installed_mod_version(&item.name, &item.path) {
-            list.installed_versions.insert(item.path.clone(), version.into());
+            list.installed_versions.insert(item.path.clone(), version);
         }
     }
     #[cfg(windows)]
@@ -938,15 +938,18 @@ fn recorder_vise_foundation(root: &Path) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn recorder_pin(root: &Path, file: &Path) -> Result<&'static str> {
+fn recorder_pin(root: &Path, file: &Path) -> Result<String> {
     if diag_root(root) != root.join("diagnostics") {
         use crate::providers::vise::{NEW_RECORDER, OLD_RECORDER};
         return [NEW_RECORDER, OLD_RECORDER].into_iter()
-            .find(|pin| matches_pin(file, pin))
+            .find(|pin| matches_pin(file, pin)).map(str::to_owned)
             .with_context(|| format!("Unrecognised recorder SHA-256: {}. Repair Performance Recording.", file.display()));
     }
+    if let Some(hashes) = crate::providers::recorder_hashes(root)? {
+        return hashes.get("diagnostics/Vise_Performance_Diagnostics.asi").cloned().context("Missing recorder digest");
+    }
     option_env!("STG_RECORDER_PINS").unwrap_or("").split('|')
-        .filter_map(|s|s.split_once(' ')).find(|(_,n)|*n==REC).map(|(h,_)|h).context("Recorder unavailable in this build")
+        .filter_map(|s|s.split_once(' ')).find(|(_,n)|*n==REC).map(|(h,_)|h.to_owned()).context("Recorder unavailable in this build")
 }
 
 #[cfg(windows)]
@@ -972,7 +975,10 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
     let dir=diag_root(root);
     ensure!(check_dir(&dir)?, "Performance Recording is not installed. Run StG Setup and select Performance Recording.");
     ensure!(!dir.join("disable.flag").try_exists()?, "Recording is disabled by disable.flag.");
-    ensure!(matches_pin(&dir.join("tools/PresentMon-2.5.1-x64.exe"),"9BEC3083069F58F911E6A512F4806DB51A27BD096103087BC1D05EF54C80A191"),
+    let managed = crate::providers::recorder_hashes(root)?;
+    let presentmon = managed.as_ref().and_then(|r| r.get("diagnostics/tools/PresentMon-2.5.1-x64.exe"))
+        .map(String::as_str).unwrap_or("9BEC3083069F58F911E6A512F4806DB51A27BD096103087BC1D05EF54C80A191");
+    ensure!(matches_pin(&dir.join("tools/PresentMon-2.5.1-x64.exe"),presentmon),
         "Performance Recording is missing its verified capture runtime. Repair Performance Recording in StG Setup.");
     let folder=vise_config(root)?.plugins;
     let portable=dir==root.join("diagnostics");
@@ -985,7 +991,8 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
         }
         for entry in option_env!("STG_RECORDER_PINS").unwrap_or("").split('|'){
             let (hash,name)=entry.split_once(' ').context("Recording components unavailable")?;
-            ensure!(matches_pin(&dir.join(name),hash),"Missing or changed recording component: {name}");
+            let expected = managed.as_ref().and_then(|r|r.get(&format!("diagnostics/{name}"))).map(String::as_str).unwrap_or(hash);
+            ensure!(matches_pin(&dir.join(name),expected),"Missing or changed recording component: {name}");
         }
     } else {
         for name in ["Finish-Route.ps1","Start-SessionCapture.ps1","native/build-stg/Release/ViseCaptureController.exe","../tools/Mark-Dev3.ps1"] {
@@ -994,14 +1001,14 @@ pub(crate) fn recording_ready(config:&Config,root:&Path)->Result<()> {
     }
     if let Some(file) = recorder_location(&folder)? {
         let pin = recorder_pin(root, &file)?;
-        ensure!(matches_pin(&file, pin), "Unrecognised recorder SHA-256: {}. Repair Performance Recording.", file.display());
+        ensure!(matches_pin(&file, &pin), "Unrecognised recorder SHA-256: {}. Repair Performance Recording.", file.display());
         if !portable && pin == crate::providers::vise::NEW_RECORDER {
             recorder_vise_foundation(root).context("Performance Recording unavailable. Turn recording off to play")?;
         }
     } else {
         ensure!(portable, "Recording plugin missing.");
         let staged = dir.join(REC);
-        ensure!(matches_pin(&staged, recorder_pin(root, &staged)?), "Verified recorder payload is missing or changed.");
+        ensure!(matches_pin(&staged, &recorder_pin(root, &staged)?), "Verified recorder payload is missing or changed.");
     }
     Ok(())
 }
@@ -1028,7 +1035,7 @@ pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> 
             let mut stage=tempfile::NamedTempFile::new_in(&folder)?;
             std::io::copy(&mut fs::File::open(diag_root(dir).join(REC))?, &mut stage)?;
             stage.as_file().sync_all()?;
-            ensure!(matches_pin(stage.path(),recorder_pin(dir, stage.path())?),"Recording component changed");
+            ensure!(matches_pin(stage.path(),&recorder_pin(dir, stage.path())?),"Recording component changed");
             stage.persist_noclobber(&parked)?;
         }
     }
@@ -1045,7 +1052,7 @@ pub(crate) fn prepare_recording(config: &Config, launcher: &Path) -> Result<()> 
             "Recording is disabled by disable.flag. Turn recording off to play.");
     }
     let file = if metadata(&active)?.is_some() { &active } else { &parked };
-    reconcile_recorder(&active, &parked, enabled, recorder_pin(dir, file)?)
+    reconcile_recorder(&active, &parked, enabled, &recorder_pin(dir, file)?)
 }
 
 #[cfg(any(windows, test))]

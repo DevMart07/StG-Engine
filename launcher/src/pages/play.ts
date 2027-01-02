@@ -1,5 +1,5 @@
 import { mountAchievements } from '../achievements'
-import { home, refreshHome, logo } from '../stg'
+import { home, refreshHome } from '../stg'
 import { backendText } from '../backend-text'
 import { defaultUpscalerMode, icons, outputSize } from '../controls'
 import { updateFrameMetrics } from '../frameMetrics'
@@ -221,7 +221,7 @@ export function launchNotices(): string {
       <div class="shader-drawer" id="shader-drawer" aria-label="${tx('Shader preparation')}" hidden>
         <small>Ready includes reused pipelines. Changed shaders can need a one-time rebuild.</small>
         <div class="shader-drawer-top">
-          <div class="shader-brand"><img width="82" src="${logo}" alt="StG"><strong>Engine</strong></div><div class="shader-drawer-title">
+          <div class="shader-brand"><img width="82" src="/stg-small.png" alt="StG"><strong>Engine</strong></div><div class="shader-drawer-title">
             <span class="shader-drawer-msg" id="shader-msg">${tx('Starting…')}</span>
           </div>
         </div>

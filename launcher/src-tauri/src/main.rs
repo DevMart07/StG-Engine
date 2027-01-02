@@ -1192,6 +1192,7 @@ fn main() {
             toggle_vise_item,
             mods::updates::link_mod,
             mods::updates::check_mod_update,
+            mods::updates::apply_mod_update,
             open_link,
             pc_checks,
             pc_fix,

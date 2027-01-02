@@ -18,7 +18,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, ipc::Channel};
-pub(crate) const VERSION: &str = "0.1.0-rc.3";
+pub(crate) const VERSION: &str = "0.1.0-rc.4";
 const NAMES: &[&str] = &[
     "vise-mnk.asi",
     "vise-vfs.asi",
@@ -125,11 +125,65 @@ fn verify(bytes: &[u8], key: &[u8], channel: &str, origin: &str) -> Result<Feed>
     }
     Ok(feed)
 }
+// The public build uses the official GitHub release assets. Private signed
+// distributions keep their original, separately configured trust root.
+fn github_feed(channel: &str) -> Result<Feed> {
+    const REPO: &str = "DevMart07/StG-Engine";
+    const NAME: &str = "StG-Engine-Setup.exe";
+    #[derive(Deserialize)]
+    struct Release { tag_name: String, published_at: Option<String>, draft: bool, prerelease: bool, assets: Vec<Asset> }
+    #[derive(Deserialize)]
+    struct Asset { name: String, size: u64, digest: Option<String> }
+    let bytes = crate::providers::get(&format!("https://api.github.com/repos/{REPO}/releases?per_page=30"), 4 << 20)?;
+    let releases: Vec<Release> = serde_json::from_slice(&bytes)?;
+    let mut feed = Feed { schema:1, channel:channel.into(), expires:now()?+3600, items:Vec::new() };
+    let current = release_order(VERSION)?;
+    let Some((version, release)) = releases.into_iter().filter(|r| !r.draft && r.published_at.is_some())
+        .filter_map(|r| {
+            let v = Version::parse(r.tag_name.strip_prefix('v')?).ok()?;
+            let wanted = match channel {
+                "stable" => !r.prerelease && v.pre.is_empty(),
+                "development" => v.pre.is_empty() || v.pre.as_str().starts_with("rc."),
+                "experimental" => true,
+                _ => false,
+            };
+            (wanted && v.cmp_precedence(&current).is_gt() && r.tag_name == format!("v{v}")).then_some((v,r))
+        }).max_by(|a,b| a.0.cmp_precedence(&b.0)) else { return Ok(feed) };
+    let asset = |name:&str| -> Result<(&Asset,String)> {
+        let mut matches = release.assets.iter().filter(|a| a.name == name);
+        let entry = matches.next().context("Missing StG release asset")?;
+        ensure!(matches.next().is_none(), "Duplicate release asset");
+        let digest = entry.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).context("Missing GitHub asset digest")?;
+        hex::<32>(digest)?;
+        Ok((entry,digest.to_owned()))
+    };
+    let (setup, sha256) = asset(NAME)?;
+    let (checksum, checksum_hash) = asset("StG-Engine-Setup.exe.sha256")?;
+    ensure!((1..=1024).contains(&checksum.size) && (1..=1<<30).contains(&setup.size),"Unexpected asset size");
+    let url = format!("https://github.com/{REPO}/releases/download/{}/{NAME}",release.tag_name);
+    let sum_url = format!("{url}.sha256");
+    let dir = downloads()?;
+    let package = Package {url:&sum_url, size:checksum.size,sha256:&checksum_hash};
+    let Outcome::Verified(path) = package.fetch_github(&dir,||Action::Continue, |_| Ok(()))? else {bail!("Could not retrieve release checksum")};
+    ensure!(fs::read_to_string(path)?.trim().eq_ignore_ascii_case(&format!("{sha256}  {NAME}")), "Installer checksum differs from GitHub");
+    let item = Item { id:"engine".into(),version:version.to_string(),date:release.published_at.unwrap_or_default(),
+        notes:format!("Official GitHub release {}",release.tag_name),url,size:setup.size,sha256,
+        minimum:VERSION.into(),runtime:"0.8.1".into(),source:REPO.into(),license:"GPL-3.0-or-later".into(),
+        architecture:"windows-x64".into(),game:"1.0.2.1".into(),dependencies:vec![],mods:"preserve".into(),
+        abi:String::new(),previous:None };
+    compatible(&item)?;
+    feed.items.push(item);
+    Ok(feed)
+}
+
 fn load(channel: &str) -> Result<Feed> {
     ensure!(
         matches!(channel, "stable" | "development" | "experimental"),
         "Unknown channel"
     );
+    if option_env!("STG_FEED_ORIGIN").is_none() && option_env!("STG_FEED_ED25519").is_none() {
+        return github_feed(channel);
+    }
     let base = option_env!("STG_FEED_ORIGIN")
         .context("No authorised StG feed configured for this channel.")?;
     let key = hex::<32>(option_env!("STG_FEED_ED25519").context("Signing key unavailable")?)?;
@@ -267,7 +321,10 @@ pub(crate) async fn catalog_fetch(
                 size: desc.size,
                 sha256: &desc.sha256,
             };
-            match package.fetch(
+            let fetch = if desc.id == "engine" && desc.url.starts_with("https://github.com/DevMart07/StG-Engine/releases/download/") {
+                Package::fetch_github
+            } else { Package::fetch };
+            match fetch(&package,
                 &downloads()?,
                 || match CONTROL.load(Ordering::Acquire) {
                     2 => Action::Cancel,
@@ -683,7 +740,9 @@ pub(crate) async fn catalog_apply(
                     let _verified = verified(&exe, &i)?;
                     use std::os::windows::process::CommandExt;
                     let mut cmd = std::process::Command::new(&exe);
-                    cmd.current_dir(&root)
+                    cmd.current_dir(&root);
+                    if root.join("stg-portable.txt").is_file() { cmd.arg("/PORTABLE"); }
+                    cmd.arg("/S").arg("/COREONLY").arg("/STGUPDATE")
                         .raw_arg(format!("/D={}", root.display()))
                         .spawn()?;
                     exe.keep()?;

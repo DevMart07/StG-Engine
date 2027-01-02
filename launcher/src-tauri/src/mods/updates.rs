@@ -132,6 +132,7 @@ pub struct Update {
     source: Source,
     tag: String,
     available: Option<bool>,
+    versions: Vec<String>,
 }
 
 fn available(source: &Source, tag: &str) -> Option<bool> {
@@ -146,12 +147,18 @@ fn available(source: &Source, tag: &str) -> Option<bool> {
 fn check(base: &Path, config: &Config, path: PathBuf) -> Result<Update> {
     let key = managed(&list(config)).remove(&path).context(CHANGED)?;
     let source = load(base)?.remove(&key).context(CHANGED)?;
-    let tag = releases::latest_tag(&source.repo)?;
+    let versions = if source.repo.starts_with("https://") { Vec::new() }
+        else { custom_assets(&source.repo, &key)?.into_iter().map(|a| a.tag).collect() };
+    let tag = match versions.first() {
+        Some(tag) => tag.clone(),
+        None => releases::latest_tag(&source.repo)?,
+    };
     let available = available(&source, &tag);
     Ok(Update {
         source,
         tag,
         available,
+        versions,
     })
 }
 
@@ -165,6 +172,70 @@ pub async fn check_mod_update(
     async_runtime::spawn_blocking(move || reply(check(&base, &config, path)))
         .await
         .map_err(|e| e.to_string())?
+}
+
+// A linked GitHub project can supply a single binary matching the local
+// filename. Never guess which DLL inside a multi-mod archive to install.
+struct CustomAsset { tag: String, url: String, digest: String, size: u64 }
+
+fn custom_assets(repo: &str, key: &Path) -> Result<Vec<CustomAsset>> {
+    ensure!(releases::normalize_repo(repo)? == repo && !repo.starts_with("https://"), "Expected a linked GitHub repository");
+    let name = key.file_name().and_then(|n| n.to_str()).context(CHANGED)?;
+    if !name.to_ascii_lowercase().ends_with(".asi") && !name.to_ascii_lowercase().ends_with(".dll") { return Ok(Vec::new()); }
+    ensure!(name.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)), "Unsupported asset filename");
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=100");
+    let items: Vec<crate::providers::Release> = serde_json::from_slice(&crate::providers::get(&url,16<<20)?)?;
+    let mut result = Vec::new();
+    for release in items {
+        if release.draft || release.prerelease || crate::providers::version(&release.tag_name).is_none() {continue;}
+        let mut matches = release.assets.iter().filter(|a|a.name.eq_ignore_ascii_case(name));
+        let Some(asset) = matches.next() else {continue};
+        ensure!(matches.next().is_none(),"Duplicate custom mod assets");
+        let Some(digest) = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) else {continue};
+        ensure!(digest.len()==64 && digest.bytes().all(|b|b.is_ascii_hexdigit()) && (1..=64<<20).contains(&asset.size),"Invalid asset metadata");
+        let tag = release.tag_name;
+        let url = format!("https://github.com/{repo}/releases/download/{tag}/{}",asset.name);
+        result.push(CustomAsset {tag,url,digest:digest.into(),size:asset.size});
+    }
+    result.sort_by_key(|a| std::cmp::Reverse(crate::providers::version(&a.tag)));
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn apply_mod_update(state: State<'_,Launcher>,config:Config,path:PathBuf,tag:String) -> Reply<String> {
+    let state=state.inner().clone();
+    async_runtime::spawn_blocking(move || reply((|| -> Result<String> {
+        let root = super::runner(&config)?;
+        let key = managed(&list(&config)).remove(&path).context(CHANGED)?;
+        let relative = path.strip_prefix(root).context("Custom updates require a mod inside the StG installation")?;
+        ensure!(relative.starts_with("mods") || relative.starts_with("plugins"),"Unsupported mod folder");
+        let source = load(&state.base)?.remove(&key).context(CHANGED)?;
+        let bytes = std::fs::read(&path)?;
+        let asset = custom_assets(&source.repo,&key)?.into_iter().find(|a|a.tag==tag).context("No matching verified release file")?;
+        let dir = root.join("StG Downloads");
+        super::create_dir(&dir)?;
+        let package = crate::transfer::Package { url:&asset.url, sha256:&asset.digest, size:asset.size };
+        let crate::transfer::Outcome::Verified(download) = package.fetch_github(&dir,||crate::transfer::Action::Continue, |_| Ok(()))? else {
+            anyhow::bail!("Download cancelled")
+        };
+        let data=std::fs::read(download)?;
+        use sha2::{Sha256, Digest};
+        ensure!(format!("{:x}",Sha256::digest(&data)).eq_ignore_ascii_case(&asset.digest) &&
+            crate::providers::vise::native_x64(&data),"Invalid Windows x64 mod");
+        let _guard = crate::updater::begin_file_transaction()?;
+        let _lock = crate::instance::lock_install(root)?;
+        change_mod(&state,||{
+            let mut registry = load(&state.base)?;
+            ensure!(registry.get(&key)==Some(&source) && std::fs::read(&path)?==bytes
+                && managed(&list(&config)).get(&path)==Some(&key),CHANGED);
+            registry.get_mut(&key).unwrap().version=tag.clone();
+            let backup=crate::updater::replace_components(root,&[(relative.to_owned(),data)],||{
+                ensure!(super::matches_pin(&path,&asset.digest.to_uppercase()), "Verification failed");
+                save(&state.base,&registry)
+            })?;
+            Ok(format!("Installed {tag}. Backup: {}",backup.display()))
+        }).map_err(anyhow::Error::msg)
+    })())).await.map_err(|e|e.to_string())?
 }
 
 #[cfg(test)]

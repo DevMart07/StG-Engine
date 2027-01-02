@@ -4,7 +4,7 @@ import { esc, renderSwitch } from './ui'
 
 type ModFile = { name: string; path: string; enabled: boolean; conflict: boolean }
 export type ModSource = { repo: string; version: string }
-export type ModUpdate = { source: ModSource; tag: string; available: boolean | null }
+export type ModUpdate = { source: ModSource; tag: string; available: boolean | null; versions?: string[] }
 export type ModChecks = Map<string, { source: ModSource; result: ModUpdate | string }>
 type NativeMod = ModFile & { folder: string; shadowed: boolean; viaViceHook: boolean }
 type Vise = {
@@ -70,7 +70,11 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
         : result.available === null
           ? `<small>${esc(t('Latest release: {0}', result.tag))}</small>`
           : `<small class="mod-current">${esc(t('Up to date'))}</small>`
-    return `<div class="mod-entry">${toggle}<div class="mod-source">${action('link', label, 'ghost')}${status}</div></div>`
+    const releases = result && typeof result !== 'string' ? (result.versions ?? [])
+      .filter(tag => tag !== source?.version)
+      .map(tag => action('install', 'Install ' + tag, 'ghost').replace('data-path=', 'data-version="' + esc(tag) + '" data-path='))
+      .join('') : ''
+    return `<div class="mod-entry">${toggle}<div class="mod-source">${action('link', label, 'ghost')}${status}${releases}</div></div>`
   }
   const paused = t('Inactive')
   const conflict = t('File conflict')

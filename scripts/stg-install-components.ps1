@@ -100,7 +100,7 @@ if ($PluginReleaseDirectory) {
         throw 'Use the two reviewed plugin archives with VISE, without mixing individual runtime files.'
     }
     $reviewed = @(
-        @{ Name='STGZ-VISE-Rich-Presence-v0.4.1-windows-x64.zip'; Sha='917623DCD1D898D07DFCBF73B0C503F741F791473678B0386C6BF90DA1D63BAC'; Group='rpc' },
+        @{ Name='STGZ-VISE-Rich-Presence-v0.4.2-windows-x64.zip'; Sha='D4D13F8143216BD8481EB3277E38E336D69F3AF6349C79BED9C4323354958CCC'; Group='rpc' },
         @{ Name='VISE-Performance-v0.3.0-windows-x64.zip'; Sha='AE7FCBEAF158FF2CDFDCBACB0DCD342E500ED6E2A6911075253B5B67EAF80C97'; Group='recording' }
     )
     foreach ($release in $reviewed) {

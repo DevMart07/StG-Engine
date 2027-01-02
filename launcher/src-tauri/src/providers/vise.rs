@@ -267,6 +267,11 @@ fn readiness(root: &Path, repair: bool) -> Result<String> {
     for name in [".stg-vise-pending", ".vise-install-manifest.json", ".vise-manage-manifest.json", ".vise-stage-manifest.json"] {
         ensure!(mods::metadata(&root.join(name))?.is_none(), "Resolve {name} with its owning installer before updating");
     }
+    verify_members(root, repair)
+}
+
+// The transaction owns the pending marker until post-install verification ends.
+pub(super) fn verify_members(root: &Path, repair: bool) -> Result<String> {
     let record = ownership(root)?;
     installed_members(root, &record, repair)?;
     Ok(record.version)
@@ -318,7 +323,7 @@ pub(super) fn package_member<R: Read + std::io::Seek>(zip: &mut zip::ZipArchive<
     Ok(bytes)
 }
 
-fn native_x64(bytes: &[u8]) -> bool {
+pub(crate) fn native_x64(bytes: &[u8]) -> bool {
     if !bytes.starts_with(b"MZ") { return false; }
     let Some(offset) = bytes.get(60..64).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes) else { return false };
     bytes.get(offset as usize..).is_some_and(|pe| pe.starts_with(b"PE\0\0\x64\x86"))
@@ -346,7 +351,7 @@ fn modern_package(bytes: Vec<u8>, release: &OfficialVise, members: &BTreeMap<Str
         && manifest.platform == "windows-x64" && manifest.target_build == "1.0.2.1"
         && manifest.entry_proxy == PROXY_PATH && manifest.core_library == CORE_PATH
         && manifest.compat_libraries.iter().all(|name| name == BUNDLED_HOOK)
-        && manifest.bundled_plugins.iter().all(|name| BUNDLED_PLUGINS.contains(&name.as_str())),
+        && manifest.bundled_plugins.iter().all(|name| name.starts_with("plugins/") && !name.contains("..")),
         "Unsupported VISE runner archive layout");
     let mut record = Ownership { schema: 1, version: release.version.clone(), files: BTreeMap::new() };
     let mut entries = Vec::new();
@@ -381,7 +386,7 @@ impl RunnerChange {
         match self {
             Self::Update => version(target) > version(installed),
             Self::Repair => target == installed,
-            Self::Older => target == "1.2.1" && installed == "1.2.2",
+            Self::Older => version(target) < version(installed),
         }
     }
 }
@@ -392,14 +397,12 @@ pub(super) fn modern_plan(root: &Path, release: &OfficialVise, bytes: Vec<u8>, c
     ensure!(change.matches(&release.version, &installed), "VISE release does not match the requested operation");
     let record = ownership(root)?;
     let expected = installed_members(root, &record, repair)?;
-    let addons = if repair { Vec::new() } else { bundled_kerosene::transition(root, release, &bytes)? };
-    let mut entries = modern_package(bytes, release, &expected)?;
+    let entries = modern_package(bytes, release, &expected)?;
     if repair {
         let repaired: Ownership = serde_json::from_slice(&entries.last().context("Missing repair receipt")?.1)?;
         ensure!(repaired.files.iter().all(|(name, hash)| record.files.get(name) == Some(hash)),
             "The official archive does not match the installed release. Use Update to select a newer release.");
     }
-    entries.extend(addons);
     Ok((expected, entries))
 }
 
@@ -418,9 +421,7 @@ pub(super) fn modern_install(root: &Path, release: &OfficialVise, expected: BTre
         Ok(())
     })?;
     let result = if repair { "repaired" } else { "installed" };
-    let addons = if entries.iter().any(|(path, _)| path.file_name().and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with("Kerosene.asi"))) { " Bundled ViceHook and Kerosene updated together." } else { "" };
-    Ok(format!("VISE {} {result}.{addons} Custom plugins were retained and may require updates. Rollback files: {}", release.version, backup.display()))
+    Ok(format!("VISE {} {result}. Custom plugins were retained and may require updates. Rollback files: {}", release.version, backup.display()))
 }
 #[cfg(test)]
 mod tests {

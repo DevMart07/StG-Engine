@@ -54,11 +54,11 @@ test('uninstalled, disabled, manual, opted-out or busy mods are never auto-insta
  await opted.run()
  assert.equal(opted.calls.length,0)
 })
-test('a reviewed VISE upgrade stays manual and does not block managed Kerosene',async()=>{
- const vise={id:'vise',installed:'0.7.1',manual:false,actions:['update'],latest:'0.9.8',update_version:'0.9.7'}
+test('a VISE update runs independently of managed Kerosene',async()=>{
+ const vise={id:'vise',installed:'0.7.1',manual:false,actions:['update'],latest:'0.9.8',update_version:'0.9.8'}
  const {run,calls}=fixture({rows:[vise,current]})
  await run()
- assert.deepEqual(calls.filter(([name])=>name==='provider_apply').map(([,args])=>args.id),['kerosene'])
+ assert.deepEqual(calls.filter(([name])=>name==='provider_apply').map(([,args])=>args.id),['vise','kerosene'])
 })
 test('official VISE foundation updates use the existing automatic update preferences',async()=>{
  const vise={id:'vise',installed:'0.9.7',manual:false,actions:['update'],latest:'0.9.10',update_version:'0.9.10'}

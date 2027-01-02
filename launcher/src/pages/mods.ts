@@ -179,6 +179,15 @@ async function runModAction(name: string, triggerBtn?: HTMLButtonElement): Promi
       }, t('Saving…'))
       break
     }
+    case 'mods-install': {
+      const tag = triggerBtn?.dataset.version
+      if (!path || !tag || modsLocked() || !window.confirm('Install ' + tag + ' from the linked repository? An executable mod runs with the game.')) return
+      await changeMods(async () => {
+        await invoke('apply_mod_update', { config: state.config, path, tag })
+        checks.delete(path)
+      }, 'Downloading and verifying mod…')
+      break
+    }
     case 'mods-check':
       await changeMods(checkUpdates, t('Checking…'))
       break

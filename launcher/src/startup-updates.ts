@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { state } from './state'
 
-export type Provider = {id:'vise'|'kerosene',installed:string,latest:string,update_version:string,channel:string,status:string,actions:string[],manual:boolean}
+export type Provider = {id:string,versions?:string[],previous?:string,installed:string,latest:string,update_version:string,channel:string,status:string,actions:string[],manual:boolean}
 export type Item = {id:string, version:string, date:string, notes:string, size:number, sha256:string, dependencies:string[], mods:string}
 export type Row = {local:string, name:string, version:string, status:string}
 type Preferences = {engine:boolean,mods:boolean,install:boolean}
@@ -19,6 +19,7 @@ export function savePreferences(value:Preferences){localStorage.setItem(key,JSON
 export function updateError(error:unknown){
  const text=String(error)
  if(/paused.*(?:gameplay|resume)|retry after closing the game/i.test(text))return 'Paused for gameplay. Updates continue after the game closes.'
+ if(/GitHub rate limit/i.test(text))return text
  if(/download cancelled/i.test(text))return 'Download cancelled.'
  if(/No authorised StG feed/.test(text))return 'No StG feed configured. Official mod checks remain available.'
  if(/verification|digest|signatur|sha-?256|integrity|invalid distribution|tamper|expired|signing key/i.test(text))return 'Security verification failed. Check the release source before retrying.'
@@ -162,7 +163,7 @@ export async function startupUpdates(){
      if(mods.status==='rejected')startup.message=updateError(mods.reason)
      if(!prefs.install)return
      pending={channel:selected,engine:startup.items.find(i=>i.id==='engine'),providers:startup.providers.filter(
-       p=>!(p.id==='vise'&&p.installed==='0.7.1')&&p.manual===false&&p.update_version&&p.actions.includes('update'))}
+       p=>p.manual===false&&p.update_version&&p.actions.includes('update'))}
    }
    await applyDiscovered(pending)
    if(!deferred)pending=undefined

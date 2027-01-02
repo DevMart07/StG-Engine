@@ -82,6 +82,7 @@ export function downloads(manage=false){
     ${target?`<button class="btn" data-do="provider" data-index="${n}" data-action="update">Update to ${esc(target)}</button>`:''}
     ${target&&p.manual===false?`<label><input type="checkbox" data-batch="${p.id}" ${skip.has(p.id)?'':'checked'}> Include in Update all</label>`:''}
     ${manage?p.actions.filter(action=>action!=='update').map(action=>`<button class="btn" data-do="provider" data-index="${n}" data-action="${esc(action)}">${esc(action[0].toUpperCase()+action.slice(1))}</button>`).join(' '):''}
+    <details><summary>Other versions</summary>${p.versions?.filter(v=>v!==p.installed&&v!==target).map(v=>`<button class="btn" data-do="provider" data-index="${n}" data-action="version" data-version="${esc(v)}">Install ${esc(v)}</button>`).join(' ')??''}</details>
     <button class="btn" data-do="notes" data-index="${n}">Release notes</button>
     <button class="btn" data-do="project" data-index="${n}">Project</button></article>`}).join('')
  }
@@ -105,14 +106,14 @@ export function downloads(manage=false){
  }
  function providerTarget(p:Provider,action:string){
    if(action==='update')return providerUpdate(p)
-   if(p.id==='vise'&&action==='repair')return p.installed
-   if(p.id==='vise'&&action==='install 1.2.1')return '1.2.1'
+   if(action==='repair')return p.installed
+   if(action==='rollback')return p.previous??''
    return p.latest
  }
- async function installProvider(p:Provider,action:string){
+ async function installProvider(p:Provider,action:string,chosen?:string){
    ensureIdle()
-   const version=providerTarget(p,action)
-   if(!p.actions.includes(action)||(action==='update'&&!version)) throw Error('Check compatibility again.')
+   const version=chosen??providerTarget(p,action)
+   if((action==='version'?!p.versions?.includes(version):!p.actions.includes(action))||!version) throw Error('Check compatibility again.')
    const progress=new Channel<string>()
    progress.onmessage=m=>{
      say(modTitle(p.id)+' · '+m)
@@ -214,10 +215,10 @@ export function downloads(manage=false){
      }else if(op==='provider'){
        const p=providers[Number(button?.dataset.index)]
        const action=button!.dataset.action!
-       const target=providerTarget(p,action)
+       const target=button!.dataset.version??providerTarget(p,action)
        if(!window.confirm(action.toUpperCase()+' · '+modTitle(p.id)+' '+target+'?'+(p.manual?' This adopts a manual installation. StG will back up the affected originals for restoration on removal.':'')+' Review the release and close the game before proceeding.'))return
        try{
-         say(await installProvider(p,action))
+         say(await installProvider(p,action,target))
        }finally{await refreshProviderResults(online)}
      }else if(op==='local'){
        const row=rows[Number(button?.dataset.index)]
@@ -229,17 +230,17 @@ export function downloads(manage=false){
        if(state.tab==='Mods')await refreshMods()
      }else if(op==='mod-check'){
        await discover(true)
-       say('Official mod check finished.')
+       say(providers.filter(p=>p.status.startsWith('Check failed')).map(p=>modTitle(p.id)+' · '+p.status).join('\n')||'Official mod check finished.')
        localStorage.setItem('stg.check.'+channel.value,new Date().toLocaleString());stamp()
      }else if(op==='check'){
-       items=[];rows=[];epoch++;ready.clear();draw();say('Checking signed catalog…')
+       items=[];rows=[];epoch++;ready.clear();draw();say('Checking official releases…')
        const [feed]=await Promise.allSettled([
           invoke<{items:Item[]}>('catalog_check',{channel:channel.value}),
           discover(true)
        ])
        localStorage.setItem('stg.check.'+channel.value,new Date().toLocaleString());stamp()
        if(feed.status==='fulfilled')items=feed.value.items.filter(p=>p.id!=='game')
-       const summary=feed.status==='rejected'?updateError(feed.reason):items.length?'Authenticated catalog · review each package':'No packages for this channel.'
+       const summary=feed.status==='rejected'?updateError(feed.reason):items.length?'Verified release metadata · review each package':'No packages for this channel.'
        startup.channel=channel.value;startup.items=items;startup.feed=summary;startup.message='';feedStatus.textContent=summary; say('')
        try{await inventory()}catch(e){say(summary+'\nInventory unavailable · '+String(e))}
      }else if(op==='all'){
@@ -247,13 +248,13 @@ export function downloads(manage=false){
        await inventory()
        const batch=eligible()
        const external=selected().sort((a,b)=>Number(b.id==="vise")-Number(a.id==="vise"))
-       if(!batch.length&&!external.length)return say('No compatible updates available for this installation.')
+       if(!batch.length&&!external.length)return say(providers.filter(p=>p.status.startsWith('Check failed')).map(p=>modTitle(p.id)+' · '+p.status).join('\n')||'No updates available for this installation.')
        const plan=[
          ...external.map(p=>modTitle(p.id)+' '+providerUpdate(p)),
          ...batch.map(p=>modTitle(p.id)+' '+p.version)
        ]
        if(!window.confirm('Verify and apply these updates in order?\n'+plan.join('\n')+'\nEach change is separate. Setup closes the launcher if included.'))return
-       const results:string[]=[]
+       const results:string[]=providers.filter(p=>p.status.startsWith('Check failed')).map(p=>modTitle(p.id)+' · '+p.status)
        let cancelled=false
        try{
          for(const p of external){
@@ -265,7 +266,7 @@ export function downloads(manage=false){
            try{
              results.push(label+' · '+await installProvider(p,'update'))
            }catch(error){
-             cancelled=/cancelled/i.test(String(error))
+             cancelled=/^Download cancelled$/.test(String(error))
              results.push(label+' · Failed. '+String(error))
            }
          }
@@ -283,7 +284,7 @@ export function downloads(manage=false){
              results.push(label+' · '+(message||'Applied'))
              if(p.id==='engine')break
            }catch(error){
-             cancelled=/cancelled/i.test(String(error))
+             cancelled=/^Download cancelled$/.test(String(error))
              results.push(label+' · Failed. '+String(error))
            }
          }

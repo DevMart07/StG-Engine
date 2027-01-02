@@ -4,7 +4,7 @@ StG Engine is a Windows x64 compatibility layer and launcher for a supported Xbo
 
 ## Get started
 
-1. Download the Windows installer and SHA-256 file from the [release page](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-rc.3). Check the installer with PowerShell using `Get-FileHash .\StG-Engine-Setup.exe -Algorithm SHA256` and compare the result with the published checksum.
+1. Download the Windows installer and SHA-256 file from the [release page](https://github.com/DevMart07/StG-Engine/releases/tag/v0.1.0-rc.4). Check the installer with PowerShell using `Get-FileHash .\StG-Engine-Setup.exe -Algorithm SHA256` and compare the result with the published checksum.
 2. Install into a writable StG folder outside the game directory. Open StG Engine and select the game folder in **Game Library**.
 3. Choose a graphics preset or tune individual settings. Use **Prepare and Play** to validate and reuse a compatible shader and pipeline cache or prepare required entries. After a successful preparation, Play can reuse that work for the rest of the launcher session.
 
@@ -15,8 +15,8 @@ To upgrade, close StG Engine and select your existing StG install folder in setu
 - Graphics presets, saved settings profiles and individual controls for resolution, population and draw distance. **Mart’s Settings** starts with Series S, Ray Reconstruction Off and Reflex On. **Settings → Controls → Button icons** defaults to Auto when there is no saved choice.
 - Series S and Series X game profiles and an automatic loading layout that selects 4+2 Direct on supported PCs and the engine’s automatic layout on other systems.
 - A game library, save and backup controls, achievements when compatible progress is available, a managed Mods page, and recording controls in Tools.
-- Recommended setup includes VISE 1.2.2 and its bundled ViceHook bridge, input, VFS and Luau support, Kerosene, SumoNoir Achievements, [STGZ VISE Rich Presence v0.4.1](https://github.com/DevMart07/STGZ-VISE-Rich-Presence/releases/tag/v0.4.1) and [VISE Performance](https://github.com/DevMart07/VISE-Performance). On supported RTX hardware, setup acquires the verified DLSS runtime from NVIDIA. Choose Custom to control optional components. Keep one ViceHook loader.
-- Performance Recording ships disabled. Enable it in **Tools** when needed. Discord Rich Presence needs the Discord desktop app and a valid `GTA6_RPC_APP_ID` in the game environment. See the plugin documentation for what it shares.
+- Recommended setup includes VISE 1.2.2 and its bundled ViceHook bridge, input, VFS and Luau support, Kerosene, SumoNoir Achievements, [STGZ VISE Rich Presence v0.4.2](https://github.com/DevMart07/STGZ-VISE-Rich-Presence/releases/tag/v0.4.2) and [VISE Performance](https://github.com/DevMart07/VISE-Performance). On supported RTX hardware, setup acquires the verified DLSS runtime from NVIDIA. Choose Custom to control optional components. Keep one ViceHook loader.
+- Performance Recording ships disabled. Enable it in **Tools** when needed. Discord Rich Presence needs the Discord desktop app and uses the built-in public application by default. A valid GTA6_RPC_APP_ID is optional. See the plugin documentation for what it shares.
 
 ## Compatibility and support
 

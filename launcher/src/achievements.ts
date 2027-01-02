@@ -22,8 +22,8 @@ interface Progress {
 }
 
 function overview(data: Progress | null, home: boolean): string {
-  const time = home ? '<div class="home-playtime"><span>' + tx('Total playtime') +
-    '</span><strong id="home-playtime" aria-live="polite">—</strong></div>' : ''
+  const time = home ? '<div class="home-playtime"><strong id="home-playtime" aria-live="polite">—</strong><span>' +
+    tx('Total playtime') + '</span></div>' : ''
   if (!data) return time + '<p>No achievement progress is available for the selected data folder yet. The achievements mod can import earlier Windows-account progress when it first runs.</p>'
   const total = data.total
   const progress = total ? Math.round(100 * data.unlocked / total) : null

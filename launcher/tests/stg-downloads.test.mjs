@@ -6,8 +6,8 @@ import vm from 'node:vm'
 
 const source = stripTypeScriptTypes(readFileSync(new URL('../src/downloads.ts', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export /gm, ''))
-const vise = { id: 'vise', latest: '0.9.8', installed: '0.7.1', update_version: '0.9.7',
-  channel: 'stable', status: '0.9.8 is check-only.', actions: ['update'], manual: false }
+const vise = { id: 'vise', latest: '0.9.8', installed: '0.7.1', update_version: '0.9.8',
+  channel: 'stable', status: 'Official release.', actions: ['update'], manual: false }
 const kerosene = { id: 'kerosene', latest: '0.14.5-alpha', installed: '0.14.2-alpha',
   update_version: '0.14.5-alpha', channel: 'alpha', status: '', actions: ['update'], manual: false }
 
@@ -49,21 +49,21 @@ function fixture(providers, failure) {
   return { dialog, seen, click }
 }
 
-test('Mods shows check-only reason and sends the reviewed tag for an individual update', async () => {
+test('Mods sends the official latest tag for an individual update', async () => {
   const { dialog, seen, click } = fixture([vise])
   const html = dialog.querySelector('#official').innerHTML
-  assert.match(html, /0\.9\.8 is check-only/)
-  assert.match(html, /Update to 0\.9\.7/)
+  assert.match(html, /Official release/)
+  assert.match(html, /Update to 0\.9\.8/)
   assert.equal(dialog.querySelector('[data-do="all"]').disabled, false)
   await click({ do: 'provider', index: '0', action: 'update' })
-  assert.deepEqual(seen, [['vise', 'update', '0.9.7']])
+  assert.deepEqual(seen, [['vise', 'update', '0.9.8']])
 })
 
 test('Update All checks the next transaction after an unrelated failure', async () => {
   const { dialog, seen, click } = fixture([vise, kerosene], 'vise')
   await click({ do: 'all' })
-  assert.deepEqual(seen, [['vise', 'update', '0.9.7'], ['kerosene', 'update', '0.14.5-alpha']])
-  assert.match(dialog.querySelector('output').textContent, /VISE 0\.9\.7 · Failed.*SHA-256/)
+  assert.deepEqual(seen, [['vise', 'update', '0.9.8'], ['kerosene', 'update', '0.14.5-alpha']])
+  assert.match(dialog.querySelector('output').textContent, /VISE 0\.9\.8 · Failed.*SHA-256/)
   assert.match(dialog.querySelector('output').textContent, /Kerosene 0\.14\.5-alpha · Verified/)
   assert.equal(dialog.querySelector('[data-do="all"]').disabled, false)
 })

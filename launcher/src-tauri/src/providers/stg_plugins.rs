@@ -1,5 +1,4 @@
-//! StG releases are reviewed by version and exact digest. GitHub metadata alone
-//! cannot grant permission to replace a DLL, script or recorder component.
+//! Identify historical installed copies and verify local package fixtures.
 use super::*;
 
 const RPC: &str = "rpc";
@@ -47,6 +46,9 @@ fn members(plugin: &Plugin) -> impl Iterator<Item = (&'static str, &'static str)
 }
 
 pub(super) fn verified_version(file: &Path, recorder: bool) -> Option<&'static str> {
+    if !recorder && mods::matches_pin(file, "9C1EE49A1755DF875EDF5B8831036E0835397557C60C3B50A6194CCC0C1794AA") {
+        return Some("0.4.2");
+    }
     if !recorder && mods::matches_pin(file, PRIOR_RPC) {
         return Some("0.4.0");
     }
@@ -56,6 +58,7 @@ pub(super) fn verified_version(file: &Path, recorder: bool) -> Option<&'static s
         .map(|_| plugin.version)
 }
 
+#[cfg(test)]
 fn release(plugin: &Plugin, releases: Vec<Release>) -> Result<Version> {
     let (version, release) = find_release(releases, plugin.repo, None)?;
     if version.to_string() != plugin.version {
@@ -82,17 +85,6 @@ fn release(plugin: &Plugin, releases: Vec<Release>) -> Result<Version> {
         "Official archive size or SHA-256 differs from the reviewed build"
     );
     Ok(version)
-}
-
-fn official(plugin: &Plugin) -> Result<Version> {
-    let data = get(
-        &format!(
-            "https://api.github.com/repos/{}/releases?per_page=10",
-            plugin.repo
-        ),
-        4 << 20,
-    )?;
-    release(plugin, serde_json::from_slice(&data)?)
 }
 
 fn unpack(plugin: &Plugin, bytes: Vec<u8>) -> Result<Vec<(&'static str, Vec<u8>)>> {
@@ -244,102 +236,6 @@ fn inspect(root: &Path, plugin: &Plugin) -> Result<Installed> {
     })
 }
 
-fn foundation(root: &Path) -> Result<()> {
-    ensure!(
-        mods::vise_config(root)?.plugins == root.join("plugins"),
-        "Use the managed VISE plugin folder"
-    );
-    ensure!(
-        mods::proxy(root)? == root.join("xinput1_4.dll"),
-        "Enable VISE first"
-    );
-    vise::recorder_foundation(root)?;
-    const FOUNDATIONS: [(&str, &str); 2] = [
-        (
-            "EF2056659FEAB5996BB1C9841CC847735BAA4422E0E71F9A4D4E041B7D3DF818",
-            "35D8B07A2C3988A7C90058E85D6E73F832BAA1CFC1848C6C02FDF75596CC400F",
-        ),
-        (
-            "A6651556D28A47E885C646D39A0126F80BF26DF468030CBD034B14EC56A455A9",
-            "F8A26120AE1C9B181015F38B3100DB9C3CAEF97576C24A3360761A4E44A3A9E6",
-        ),
-    ];
-    ensure!(
-        FOUNDATIONS.iter().any(|(core, proxy)| mods::matches_pin(&root.join("vise_core.dll"), core)
-            && mods::matches_pin(&root.join("xinput1_4.dll"), proxy)),
-        "This plugin package requires a reviewed VISE 1.2.1 or 1.2.2 core and proxy"
-    );
-    Ok(())
-}
-
-pub(super) fn inventory(root: &Path, online: bool, rpc: bool) -> Row {
-    let plugin = if rpc { &PRESENCE } else { &PERFORMANCE };
-    let mut row = Row {
-        id: plugin.id.into(),
-        project: format!("https://github.com/{}", plugin.repo),
-        channel: "stable".into(),
-        ..Default::default()
-    };
-    let installed = match inspect(root, plugin) {
-        Ok(value) => value,
-        Err(e) => {
-            row.status = e.to_string();
-            return row;
-        }
-    };
-    row.installed = match installed {
-        Installed::Current => plugin.version,
-        Installed::Previous if rpc => "0.4.0",
-        Installed::Previous => "0.3.0 (previous helper)",
-        Installed::Incomplete => "Incomplete",
-        Installed::Missing => "Missing",
-    }
-    .into();
-    row.status = if rpc {
-        "Discord application ID required for activity."
-    } else if matches!(installed, Installed::Current | Installed::Previous) {
-        if mods::metadata(&root.join("plugins").join(format!("{REC}.stg-off"))).is_ok_and(|entry| entry.is_some()) {
-            "Installed · disabled. Enable Performance Recording in Tools."
-        } else {
-            "Installed · plugin active. Manage recording in Tools."
-        }
-    } else {
-        "Recording is optional. Install or repair the plugin before enabling it in Tools."
-    }
-    .into();
-    if !online {
-        return row;
-    }
-    let latest = match official(plugin) {
-        Ok(v) => v.to_string(),
-        Err(e) => {
-            row.status.push_str(&format!(" Release check failed. {e}"));
-            return row;
-        }
-    };
-    row.latest = latest.clone();
-    row.notes = format!("https://github.com/{}/releases/tag/v{latest}", plugin.repo);
-    if latest != plugin.version {
-        row.status =
-            "A different release is available. Use a matching reviewed StG installer.".into();
-        return row;
-    }
-    if let Err(e) = foundation(root) {
-        row.status = e.to_string();
-        return row;
-    }
-    match installed {
-        Installed::Missing => row.actions.push("install".into()),
-        Installed::Incomplete => row.actions.push("repair".into()),
-        Installed::Previous => {
-            row.update_version = latest;
-            row.actions.push("update".into());
-        }
-        Installed::Current => {}
-    }
-    row
-}
-
 fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Result<String> {
     let installed = inspect(root, plugin)?;
     let (replace, prior_hash) = if plugin.id == RPC {
@@ -462,78 +358,6 @@ fn install(root: &Path, plugin: &Plugin, entries: Vec<(&str, Vec<u8>)>) -> Resul
         plugin.version,
         backup.display()
     ))
-}
-
-pub(super) fn apply(
-    root: &Path,
-    state: &Launcher,
-    id: &str,
-    action: &str,
-    version: &str,
-    progress: &Channel<String>,
-) -> Result<String> {
-    let plugin = if id == RPC { &PRESENCE } else { &PERFORMANCE };
-    ensure!(
-        version == plugin.version && !state.runner.busy(),
-        "Stop gameplay and select the reviewed release"
-    );
-    let expected = match action {
-        "install" => Installed::Missing,
-        "repair" => Installed::Incomplete,
-        "update" | "auto_update" => Installed::Previous,
-        _ => bail!("Unsupported action"),
-    };
-    foundation(root)?;
-    ensure!(
-        inspect(root, plugin)? == expected,
-        "The component state changed"
-    );
-    ensure!(
-        official(plugin)?.to_string() == version,
-        "Release changed before download"
-    );
-    let url = format!(
-        "https://github.com/{}/releases/download/v{}/{}",
-        plugin.repo, version, plugin.asset
-    );
-    let bytes = download(
-        root,
-        Package {
-            url: &url,
-            size: plugin.size,
-            sha256: plugin.sha,
-        },
-        progress,
-        state,
-    )?;
-    let entries = unpack(plugin, bytes)?;
-    cancelled()?;
-    let _operation = crate::updater::begin_file_transaction()?;
-    let _installation = crate::instance::lock_install(root)?;
-    crate::change_mod(state, || {
-        foundation(root)?;
-        ensure!(
-            inspect(root, plugin)? == expected,
-            "The component changed during download"
-        );
-        if id == PERF {
-            let pins = option_env!("STG_RECORDER_PINS").unwrap_or("");
-            for (name, data) in &entries {
-                if let Some(file) = name
-                    .strip_prefix("diagnostics/")
-                    .filter(|f| !f.starts_with("tools/"))
-                {
-                    let pin = format!("{:X} {file}", Sha256::digest(data));
-                    ensure!(
-                        pins.split('|').any(|entry| entry == pin),
-                        "This launcher needs a matching recorder package"
-                    );
-                }
-            }
-        }
-        install(root, plugin, entries)
-    })
-    .map_err(anyhow::Error::msg)
 }
 
 #[cfg(test)]

@@ -258,6 +258,7 @@ stg-artwork {position:absolute;inset:0;pointer-events:none}
 .stg-scene > i:nth-child(4){background-image:url('./artwork/wreck.png?no-inline')}
 .stg-scene > i:nth-child(5){background-image:url('./artwork/observatory.png?no-inline')}
 .stg-scene > i:nth-child(6){background-image:url('./artwork/underpass.png?no-inline')}
+.stg-scene > i:nth-child(7){background-image:url('./artwork/coast.webp?no-inline');background-position:center 65%}
 .art-strip {position:absolute;inset:auto auto 12px 12px;display:flex;align-items:center;z-index:2;
   background:#03091bca;border-radius:12px;width:min(28%,250px);padding:0 6px;pointer-events:auto}
 .art-strip button {border:none;background:none;display:grid;align-items:center;place-content:stretch;

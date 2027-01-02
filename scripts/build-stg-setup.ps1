@@ -22,11 +22,11 @@ $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $Build 'x86_64-pc-windows-msvc\release'
 $Out=[IO.Directory]::CreateDirectory($Out).FullName
 Set-Content "$Out\StG-Source.txt" -Encoding UTF8 -Value @"
-StG Engine 0.1.0-rc.3 • release candidate • engine build $BuildId
+StG Engine 0.1.0-rc.4 • release candidate • engine build $BuildId
 Based on VODKA 0.8.1 by AMER and upstream contributors, with changes by StG.
 Includes selected VODKA 0.9.0 changes by SKUZA and contributors (e71f45ab581e2a6e4562e3dd4413ee72a29add5b), with VODKA 0.9.1 and 0.9.2 changes and replacement shaders by SKUZA and contributors (330ec3044bb28214297d22537148ecd81efd78fd).
 GNU GPL version 3 or later. No warranty. See LICENSE and component notices.
-Matching source and build instructions: https://github.com/DevMart07/StG-Engine/tree/v0.1.0-rc.3
+Matching source and build instructions: https://github.com/DevMart07/StG-Engine/tree/v0.1.0-rc.4
 No game content or graphics drivers included. See optional component notices for bundled dependencies.
 Redistribution must comply with the applicable source and component licenses.
 "@

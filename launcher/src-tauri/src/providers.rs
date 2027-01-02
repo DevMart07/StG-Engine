@@ -21,6 +21,8 @@ use tauri::{Manager, ipc::Channel};
 mod achievements;
 mod bundled_kerosene;
 mod managed;
+mod official;
+pub(crate) use official::recorder_hashes;
 #[cfg(windows)]
 mod stg_plugins;
 pub(crate) mod vise;
@@ -34,7 +36,8 @@ pub(crate) const BUNDLED_VICEHOOK: [&str; 2] = [
     bundled_kerosene::VISE_122_HOOK,
 ];
 
-pub(crate) fn installed_mod_version(name: &str, path: &Path) -> Option<&'static str> {
+pub(crate) fn installed_mod_version(name: &str, path: &Path) -> Option<String> {
+    if let Some(version) = official::installed_version(name, path) { return Some(version); }
     match name.to_ascii_lowercase().as_str() {
         "kerosene.asi" => bundled_kerosene::VERSIONS.into_iter()
             .find_map(|(hash, version)| mods::matches_pin(path, hash).then_some(version))
@@ -47,7 +50,7 @@ pub(crate) fn installed_mod_version(name: &str, path: &Path) -> Option<&'static 
         #[cfg(windows)]
         "vise_performance_diagnostics.asi" => stg_plugins::verified_version(path, true),
         _ => None,
-    }
+    }.map(str::to_owned)
 }
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static RUN: Mutex<()> = Mutex::new(());
@@ -63,19 +66,21 @@ pub(crate) struct Row {
     actions: Vec<String>,
     notes: String,
     project: String,
+    versions: Vec<String>,
+    previous: String,
 }
 #[derive(Deserialize)]
-struct Release {
-    draft: bool,
-    prerelease: bool,
-    tag_name: String,
-    assets: Vec<Asset>,
+pub(crate) struct Release {
+    pub(crate) draft: bool,
+    pub(crate) prerelease: bool,
+    pub(crate) tag_name: String,
+    pub(crate) assets: Vec<Asset>,
 }
 #[derive(Deserialize)]
-struct Asset {
-    name: String,
-    size: u64,
-    digest: Option<String>,
+pub(crate) struct Asset {
+    pub(crate) name: String,
+    pub(crate) size: u64,
+    pub(crate) digest: Option<String>,
 }
 pub(crate) fn version(tag: &str) -> Option<Version> {
     let v = tag.strip_prefix('v').unwrap_or(tag);
@@ -96,7 +101,7 @@ fn channel(v: &Version) -> &'static str {
         _ => "other",
     }
 }
-fn get(url: &str, size: u64) -> Result<Vec<u8>> {
+pub(crate) fn get(url: &str, size: u64) -> Result<Vec<u8>> {
     let client = reqwest::blocking::Client::builder()
         .user_agent("StG-Engine-component-check")
         .https_only(true)
@@ -105,6 +110,16 @@ fn get(url: &str, size: u64) -> Result<Vec<u8>> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let response = client.get(url).send().map_err(|e| e.without_url())?;
+    if response.status().as_u16() == 429 || (response.status().as_u16() == 403 &&
+        response.headers().get("x-ratelimit-remaining").is_some_and(|v| v == "0")) {
+        let seconds = response.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse::<u64>().ok())
+            .or_else(|| {
+                let reset = response.headers().get("x-ratelimit-reset")?.to_str().ok()?.parse::<u64>().ok()?;
+                Some(reset.saturating_sub(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()))
+            });
+        if let Some(seconds) = seconds { bail!("GitHub rate limit reached. Retry in about {} minutes.",seconds.div_ceil(60).max(1)); }
+        bail!("GitHub rate limit reached. Retry later.");
+    }
     ensure!(
         response.status().is_success(),
         "GitHub returned {}. Check network, access or rate limit before retrying.",
@@ -154,6 +169,7 @@ fn download(root: &Path, package: Package<'_>, progress: &Channel<String>, state
         Outcome::Cancelled => bail!("Download cancelled"),
     }
 }
+#[cfg(test)]
 fn find_release(releases: Vec<Release>, repo: &str, wanted: Option<&str>) -> Result<(Version, Release)> {
     releases
         .into_iter()
@@ -169,106 +185,11 @@ fn find_release(releases: Vec<Release>, repo: &str, wanted: Option<&str>) -> Res
         .context("No supported GitHub release found")
 }
 
-fn discover(repo: &str, wanted: Option<&str>) -> Result<(Version, String)> {
-    let resource = match wanted {
-        Some(tag) => format!("tags/v{tag}"),
-        None => "?per_page=10".into(),
-    };
-    let separator = if wanted.is_some() { "/" } else { "" };
-    let bytes = get(
-        &format!("https://api.github.com/repos/{repo}/releases{separator}{resource}"),
-        4 << 20,
-    )?;
-    let releases = if wanted.is_some() {
-        vec![serde_json::from_slice(&bytes)?]
-    } else {
-        serde_json::from_slice(&bytes)?
-    };
-    let (v, r) = find_release(releases, repo, wanted)?;
-    let name = if repo == K {
-        format!("Kerosene-{v}-larp.zip")
-    } else {
-        format!("VISE-Runner-Bundle-{v}-windows-x64.zip")
-    };
-    let asset = r
-        .assets
-        .iter()
-        .find(|a| a.name == name)
-        .context("No matching official Windows runtime asset")?;
-    let tag = v.to_string();
-    let reviewed = if repo == K && tag == CURRENT {
-        Some((SIZE, ARCHIVE))
-    } else if repo == V && tag == vise::VERSION {
-        Some((vise::SIZE, vise::ARCHIVE))
-    } else {
-        None
-    };
-    if let Some((size, archive)) = reviewed {
-        ensure!(
-            asset.size == size
-                && asset
-                    .digest
-                    .as_deref()
-                    .is_some_and(|s| s.eq_ignore_ascii_case(&format!("sha256:{archive}"))),
-            "Release asset changed. Verification blocked."
-        );
-    }
-    Ok((
-        v,
-        format!("https://github.com/{repo}/releases/tag/{}", r.tag_name),
-    ))
-}
 struct OfficialVise {
     version: String,
     stem: String,
     size: u64,
     digest: String,
-}
-
-const REVIEWED_RUNNER: &str = "1.2.2";
-
-fn official_vise(tag: &str) -> Result<OfficialVise> {
-    let reviewed = match tag {
-        "1.2.1" => Some((19_389_362, "b874dc72a866b4664751e998f58dc87a9cf3fdd95afe233f6984e1f7f20348aa")),
-        REVIEWED_RUNNER => Some((19_569_618, bundled_kerosene::VISE_122_RUNNER)),
-        _ => None,
-    };
-    if let Some((size, digest)) = reviewed {
-        return Ok(OfficialVise {
-            version: tag.into(),
-            stem: format!("VISE-Runner-Bundle-{tag}-windows-x64"),
-            size,
-            digest: digest.into(),
-        });
-    }
-    let v = version(tag).context("Invalid VISE release version")?;
-    ensure!(v.pre.is_empty() && v.build.is_empty() && v.to_string() == tag, "Expected a stable official VISE version");
-    let bytes = get(&format!("https://api.github.com/repos/{V}/releases/tags/v{v}"), 4 << 20)?;
-    let (_, release) = find_release(vec![serde_json::from_slice(&bytes)?], V, Some(tag))?;
-    let stem = format!("VISE-Runner-Bundle-{v}-windows-x64");
-    let name = format!("{stem}.zip");
-    let mut assets = release.assets.iter().filter(|asset| asset.name == name);
-    let asset = assets.next().context("No official Windows x64 VISE runner asset")?;
-    ensure!(assets.next().is_none() && (1..=64 * 1024 * 1024).contains(&asset.size), "Invalid VISE runner asset metadata");
-    let digest = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:"))
-        .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
-        .context("The official release has no usable SHA-256 asset digest")?;
-    Ok(OfficialVise { version: tag.into(), stem, size: asset.size, digest: digest.into() })
-}
-
-fn runner_archive(root: &Path, release: &OfficialVise, progress: &Channel<String>, state: &Launcher) -> Result<Vec<u8>> {
-    let filename = format!("{}.zip", release.stem);
-    let local = root.join(&filename);
-    if let Some(meta) = mods::metadata(&local)? {
-        ensure!(meta.is_file() && meta.len() == release.size, "Local official runner archive has an unexpected size");
-        let bytes = fs::read(local)?;
-        ensure!(format!("{:x}", Sha256::digest(&bytes)).eq_ignore_ascii_case(&release.digest),
-            "Local official runner archive failed SHA-256 verification");
-        let _ = progress.send("Verified the local official runner archive".into());
-        return Ok(bytes);
-    }
-    let url = format!("https://github.com/{V}/releases/download/v{}/{filename}", release.version);
-    download(root, Package { url: &url, size: release.size, sha256: &release.digest }, progress, state)
 }
 
 fn root() -> Result<PathBuf> {
@@ -279,202 +200,10 @@ fn root() -> Result<PathBuf> {
     ensure!(mods::check_dir(&root)?, "Invalid application path");
     Ok(root)
 }
-fn row(root: &Path, repo: &str, online: bool) -> Row {
-    let k = repo == K;
-    let mut r = Row {
-        id: if k { "kerosene" } else { "vise" }.into(),
-        project: format!("https://github.com/{repo}"),
-        channel: if k { "stable + alpha" } else { "stable" }.into(),
-        ..Default::default()
-    };
-    if online {
-        match discover(repo, None) {
-            Ok((v, notes)) => {
-                r.latest = v.to_string();
-                r.channel = channel(&v).into();
-                r.notes = notes
-            }
-            Err(e) => r.status = format!("Check failed ({e}). "),
-        }
-    } else {
-        r.status = "Official releases unchecked. ".into()
-    }
-    if !k {
-        let core = root.join("vise_core.dll");
-        r.installed = if mods::matches_pin(&core, vise::CORE)
-            && mods::proxy(root).is_ok_and(|p| mods::matches_pin(&p, vise::PROXY)) {
-            vise::VERSION
-        } else if mods::matches_pin(&core, mods::CORE) {
-            "0.7.1"
-        } else if core.exists() {
-            "Unknown"
-        } else {
-            "Missing"
-        }
-        .into();
-        let pending = root.join(".stg-vise-pending");
-        match mods::metadata(&pending) {
-            Ok(None) => {}
-            Ok(Some(_)) => {
-                r.status.push_str("VISE update interrupted. Open .stg-vise-pending in the StG folder for the backup location and keep the game closed until recovery.");
-                return r;
-            }
-            Err(error) => {
-                r.status.push_str(&format!("Cannot verify the VISE transaction state. {error}"));
-                return r;
-            }
-        }
-        if r.installed != "0.7.1" {
-            match vise::modern_ready(root) {
-                Ok(installed) => {
-                    r.installed = installed;
-                    r.status.push_str("Official VISE runner. Custom plugins are managed separately. ");
-                    r.actions.push("repair".into());
-                    if vise::RunnerChange::Older.matches("1.2.1", &r.installed) {
-                        r.actions.push("install 1.2.1".into());
-                    }
-                    let target = if r.latest.is_empty() && online { REVIEWED_RUNNER } else { &r.latest };
-                    if version(target) > version(&r.installed) {
-                        match official_vise(target) {
-                            Ok(_) => {
-                                r.update_version = target.to_owned();
-                                r.actions.push("update".into());
-                                r.status.push_str("Official bundle update available. Custom plugin compatibility may need follow-up.");
-                            }
-                            Err(error) => r.status.push_str(&format!("Update blocked. {error}")),
-                        }
-                    }
-                }
-                Err(error) => {
-                    r.status.push_str(&format!("Update blocked. {error}"));
-                    if let Ok(installed) = vise::repair_ready(root) {
-                        r.installed = installed;
-                        r.actions.push("repair".into());
-                        r.status.push_str(" Repair can restore the missing foundation files.");
-                    } else if vise::fresh_ready(root).is_ok() && !r.latest.is_empty() {
-                        match official_vise(&r.latest) {
-                            Ok(_) => {
-                                r.actions.push("install".into());
-                                r.status = "Verified official VISE foundation available. Optional plugins are separate.".into();
-                            }
-                            Err(error) => r.status = format!("Installation blocked. {error}"),
-                        }
-                    }
-                }
-            }
-            return r;
-        }
-        let local = root.join(format!("{}.zip", vise::NAME));
-        let local_available = match mods::metadata(&local) {
-            Ok(entry) => entry.is_some(),
-            Err(error) => {
-                r.status.push_str(&format!("Cannot verify the local VISE archive path. {error}"));
-                return r;
-            }
-        };
-        advise_vise(&mut r, || vise::ready(root), || {
-            if local_available {
-                ensure!(mods::matches_pin(&local, vise::ARCHIVE), "Local VISE archive failed SHA-256 verification");
-            } else {
-                discover(V, Some(vise::VERSION))?;
-            }
-            Ok(())
-        }, local_available);
-        return r;
-    }
-    // The official VISE bundle owns this layout. A standalone Kerosene
-    // transaction would conflict with the already-installed root ViceHook.
-    if mods::check_dir(&root.join("plugins")).unwrap_or(false)
-        && ["56ADBC3049CD710E0D89271B681FF76AC324AB35DB83F56A9BA964A218690F17",
-            "269EAD21C13AC73069191A5B5827A78FFABC15B787DAB1CEC468DAF1E809DC54", bundled_kerosene::VISE_122_HOOK]
-            .iter().any(|pin| mods::matches_pin(&root.join("ViceHook.dll"), pin))
-        && mods::metadata(&root.join("mods/ViceHook.dll")).is_ok_and(|entry| entry.is_none())
-        && mods::metadata(&root.join("mods/Kerosene.asi")).is_ok_and(|entry| entry.is_none())
-    {
-        let active = root.join("plugins/Kerosene.asi");
-        let parked = root.join("plugins/Kerosene.asi.disabled");
-        let state = match (mods::metadata(&active), mods::metadata(&parked)) {
-            (Ok(Some(_)), Ok(None)) => Some((&active, "Enabled")),
-            (Ok(None), Ok(Some(_))) => Some((&parked, "Disabled")),
-            _ => None,
-        };
-        if let Some((file, state)) = state
-            && let Some((_, version)) = bundled_kerosene::VERSIONS.iter().find(|(hash, _)| mods::matches_pin(file, hash))
-        {
-            r.installed = (*version).into();
-            r.manual = true;
-            r.status = format!("{state} · Installed with a single VISE ViceHook.");
-            if *version == "0.14.5-alpha" {
-                if bundled_kerosene::available(root).unwrap_or(false) {
-                    r.manual = false;
-                    r.update_version = "0.15.0-alpha".into();
-                    r.actions.push("update".into());
-                    r.status.push_str(" A verified update is available for this VISE foundation.");
-                } else {
-                    r.status.push_str(" Update VISE first. The reviewed VISE transition includes the bundled Kerosene update.");
-                }
-            }
-            return r;
-        }
-    }
-    if let Err(e) = managed::inventory(root, &mut r) {
-        r.actions.clear();
-        r.status.push_str(&format!("Blocked. {e}"))
-    }
-    if r.actions.iter().any(|action| action == "update") {
-        r.update_version.clone_from(&r.latest);
-    }
-    r
-}
-
-fn advise_vise(
-    row: &mut Row,
-    ready: impl FnOnce() -> Result<()>,
-    verify_release: impl FnOnce() -> Result<()>,
-    local_available: bool,
-) {
-    if row.installed == vise::VERSION {
-        row.status.push_str("The reviewed VISE 0.9.7 core and proxy are installed. ");
-    }
-    if version(&row.latest) > version(vise::VERSION) {
-        row.status.push_str(&format!(
-            "VISE {} is check-only. Its runner has no reviewed migration for StG’s standalone ViceHook, recorder and plugins. ",
-            row.latest
-        ));
-    }
-    if row.installed == vise::VERSION {
-        return;
-    }
-    if row.latest.is_empty() && !local_available {
-        row.status.push_str("Check official releases for the reviewed VISE package.");
-        return;
-    }
-    match ready().and_then(|_| {
-        if local_available || row.latest != vise::VERSION {
-            verify_release()?;
-        }
-        Ok(())
-    }) {
-        Ok(()) => {
-            row.update_version = vise::VERSION.into();
-            row.actions.push("update".into());
-            row.status.push_str("Verified upgrade to 0.9.7 available. Keeps standalone ViceHook and mod settings.");
-        }
-        Err(e) => row.status.push_str(&format!("Update blocked. {e}")),
-    }
-}
 #[tauri::command]
 pub(crate) async fn provider_check(online: bool) -> Reply<Vec<Row>> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::reply(root().map(|root| vec![
-            row(&root, K, online),
-            row(&root, V, online),
-            achievements::inventory(&root, online),
-            #[cfg(windows)]
-            stg_plugins::inventory(&root, online, true),
-            #[cfg(windows)]
-            stg_plugins::inventory(&root, online, false),
-        ]))
+        crate::reply(root().map(|root| official::rows(&root, online)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -491,6 +220,7 @@ fn space(gb: f64) -> Result<()> {
     ensure!(gb >= 0.15, "At least 154 MiB of free space required");
     Ok(())
 }
+#[cfg(test)]
 fn package(bytes: Vec<u8>) -> Result<zip::ZipArchive<Cursor<Vec<u8>>>> {
     ensure!(
         bytes.len() as u64 == SIZE && format!("{:X}", Sha256::digest(&bytes)) == ARCHIVE,
@@ -533,201 +263,12 @@ fn apply(
     CANCEL.store(false, Ordering::Release);
     let root = root()?;
     let state = app.state::<Launcher>();
-    if id == "kerosene" && version == "0.15.0-alpha" && bundled_kerosene::available(&root).unwrap_or(false) {
-        ensure!(matches!(action.as_str(), "update" | "auto_update") && !state.runner.busy(), "Stop gameplay before updating");
-        let release = official_vise("1.2.1")?;
-        let bytes = runner_archive(&root, &release, &progress, &state)?;
-        cancelled()?;
-        let _guard = crate::updater::begin_file_transaction()?;
-        let _installation = crate::instance::lock_install(&root)?;
-        return crate::change_mod(&state, || bundled_kerosene::apply(&root, &release, &bytes))
-            .map_err(anyhow::Error::msg);
-    }
-    #[cfg(windows)]
-    if matches!(id.as_str(), "rpc" | "recording") {
-        return stg_plugins::apply(&root, &state, &id, &action, &version, &progress);
-    }
-    if id == "achievements" {
-        return achievements::apply(&root, &state, &action, &version, &progress);
-    }
-    if id == "vise" {
-        ensure!(matches!(action.as_str(), "update" | "auto_update" | "repair" | "install" | "install 1.2.1"), "Unsupported VISE action");
-        let repair = action == "repair";
-        let fresh = action == "install";
-        let change = match action.as_str() {
-            "repair" => vise::RunnerChange::Repair,
-            "install 1.2.1" => vise::RunnerChange::Older,
-            _ => vise::RunnerChange::Update,
-        };
-        let legacy = version == vise::VERSION && mods::matches_pin(&root.join("vise_core.dll"), mods::CORE);
-        if !legacy || repair || fresh || matches!(change, vise::RunnerChange::Older) {
-            ensure!(!state.runner.busy(), "Stop gameplay before updating");
-            let _ = progress.send("Checking official VISE asset and local ownership".into());
-            let release = official_vise(&version)?;
-            if fresh {
-                vise::fresh_ready(&root)?;
-            } else {
-                let installed = if repair { vise::repair_ready(&root)? } else { vise::modern_ready(&root)? };
-                ensure!(change.matches(&version, &installed),
-                    "VISE release does not match the requested operation");
-            }
-            cancelled()?;
-            let bytes = runner_archive(&root, &release, &progress, &state)?;
-            let _ = progress.send("Verifying official VISE archive and staging files".into());
-            if fresh {
-                let entries = vise::fresh_plan(&root, &release, bytes)?;
-                cancelled()?;
-                let _guard = crate::updater::begin_file_transaction()?;
-                let _installation = crate::instance::lock_install(&root)?;
-                return crate::change_mod(&state, || {
-                    let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
-                    ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
-                    vise::fresh_install(&root, &release, entries)
-                }).map_err(anyhow::Error::msg);
-            }
-
-            cancelled()?;
-            let _guard = crate::updater::begin_file_transaction()?;
-            let _installation = crate::instance::lock_install(&root)?;
-            return crate::change_mod(&state, || {
-                let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
-                ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
-                let (expected, entries) = vise::modern_plan(&root, &release, bytes, change)?;
-                vise::modern_install(&root, &release, expected, entries, change)
-            }).map_err(anyhow::Error::msg);
-        }
-        ensure!(action == "update", "Legacy VISE migration needs your approval");
-        ensure!(!state.runner.busy(), "Stop gameplay before updating");
-        vise::ready(&root)?;
-        let local = root.join(format!("{}.zip", vise::NAME));
-        let bytes = if let Some(meta) = mods::metadata(&local)? {
-            ensure!(meta.is_file() && meta.len() == vise::SIZE, "Unexpected local VISE archive");
-            let _ = progress.send("Reading local reviewed archive".into());
-            fs::read(local)?
-        } else {
-            let _ = progress.send("Checking official VISE release".into());
-            discover(V, Some(vise::VERSION))?;
-            download(&root, Package {
-                url: &format!("https://github.com/{V}/releases/download/v{version}/{}.zip", vise::NAME),
-                size: vise::SIZE,
-                sha256: vise::ARCHIVE,
-            }, &progress, &state)?
-        };
-        let _ = progress.send("Verifying VISE archive and staging files".into());
-        let entries = vise::package(bytes)?;
-        cancelled()?;
-        let _guard = crate::updater::begin_file_transaction()?;
-        let _installation = crate::instance::lock_install(&root)?;
-        return crate::change_mod(&state, || {
-            let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
-            ensure!(cfg.paths.larp_exe == root.join("stg-engine.exe"), "Select the paired local StG core first");
-            vise::install(&root, entries)
-        })
-            .map_err(anyhow::Error::msg);
-    }
-    ensure!(id == "kerosene", "This component requires security review");
-    // Keep network waits out of installation, gameplay and settings locks.
-    // Recheck local ownership and dependencies inside the transaction.
-    let mut download = if matches!(action.as_str(), "install" | "repair" | "update" | "auto_update") {
-        ensure!(!state.runner.busy(), "Stop gameplay before updating");
-        ensure!(version == CURRENT, "Refresh release details");
-        let _ = progress.send("Checking official LARP release".into());
-        ensure!(discover(K, None)?.0.to_string() == CURRENT, "Release changed. Refresh first.");
-        cancelled()?;
-        ensure!(!state.runner.busy(), "Retry after closing the game");
-        let bytes = download(&root, Package {
-            url: &format!("https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip"),
-            size: SIZE,
-            sha256: ARCHIVE,
-        }, &progress, &state)?;
-        let _ = progress.send("Verifying archive and staging files".into());
-        Some(package(bytes)?)
-    } else { None };
-    let _guard = crate::updater::begin_file_transaction()?;
-    let _installation = crate::instance::lock_install(&root)?;
-    crate::change_mod(&state, || {
-        let cfg = Config::read_saved(&state.base)?.context("Save your game settings first")?;
-        let mut r = Row {
-            latest: version.clone(),
-            ..Default::default()
-        };
-        managed::inventory(&root, &mut r)?;
-        let action = if action == "auto_update" {
-            ensure!(!r.manual && r.installed == "0.14.2-alpha", "Automatic update requires an enabled managed alpha installation");
-            "update".to_string()
-        } else { action };
-        ensure!(
-            r.actions.contains(&action),
-            "Component changed or action blocked. Refresh Updates. {}",
-            r.status
-        );
-        if action == "rollback" {
-            managed::recover(&root)?;
-            return Ok("Recovered interrupted operation".to_string());
-        }
-        if action == "disable" || action == "enable" {
-            managed::toggle(&root, action == "enable")?;
-            return Ok("Component state changed".into());
-        }
-        if action == "remove" {
-            managed::remove(&root)?;
-            return Ok("Removed managed installation and restored any previous files".into());
-        }
-        ensure!(version == CURRENT, "Refresh release details");
-        ensure!(
-            cfg.paths.larp_exe == root.join("stg-engine.exe"),
-            "Select the paired local StG core first"
-        );
-        let list = mods::list(&cfg);
-        ensure!(
-            list.folders
-                .iter()
-                .all(|f| !f.exists || f.path == root.join("mods"))
-                && !list.mods.iter().any(|m| m.conflict || m.shadowed),
-            "Resolve custom mod paths or conflicts first"
-        );
-        space(
-            crate::platform::checks::free_gb(&root).context("Cannot check available disk space")?,
-        )?;
-        let mut z = download.take().context("Unsupported action")?;
-        managed::install(&root, &mut z, &action, Some(&progress), false)?;
-        Ok("Verified Kerosene installation. Gameplay compatibility needs testing.".into())
-    })
-    .map_err(anyhow::Error::msg)
+    official::apply(&root, &state, &id, &action, &version, &progress)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn vise_check_only_latest_preserves_the_reviewed_upgrade() -> Result<()> {
-        let releases = || -> Result<Vec<Release>> {
-            Ok(serde_json::from_str(r#"[
-                {"tag_name":"v0.9.8","draft":false,"prerelease":false,"assets":[]},
-                {"tag_name":"v0.9.7","draft":false,"prerelease":false,"assets":[]}
-            ]"#)?)
-        };
-        assert_eq!(find_release(releases()?, V, None)?.0.to_string(), "0.9.8");
-        assert_eq!(find_release(releases()?, V, Some(vise::VERSION))?.0.to_string(), "0.9.7");
-
-        let mut row = Row { installed: "0.9.7".into(), latest: "0.9.8".into(), ..Default::default() };
-        advise_vise(&mut row, || panic!("already installed"), || panic!("unreviewed"), false);
-        assert!(row.status.contains("0.9.8 is check-only"));
-        assert!(row.actions.is_empty());
-
-        let mut row = Row { installed: "0.7.1".into(), latest: "0.9.8".into(), ..Default::default() };
-        advise_vise(&mut row, || Ok(()), || Ok(()), false);
-        assert_eq!(row.latest, "0.9.8");
-        assert_eq!(row.update_version, "0.9.7");
-        assert_eq!(row.actions, ["update"]);
-
-        let mut row = Row { installed: "0.7.1".into(), ..Default::default() };
-        advise_vise(&mut row, || Ok(()), || bail!("Checksum mismatch"), true);
-        assert!(row.actions.is_empty());
-        assert!(row.status.contains("Checksum mismatch"));
-        Ok(())
-    }
-
     #[test]
     fn vise_transaction_restores_originals_on_failed_verification() -> Result<()> {
         let fixture = tempfile::tempdir()?;
@@ -776,18 +317,7 @@ mod tests {
     #[ignore = "Set STG_TEST_KEROSENE to the reviewed LARP ZIP"]
     fn real_package() -> Result<()> {
         let path = PathBuf::from(std::env::var_os("STG_TEST_KEROSENE").unwrap());
-        let mut z = package(if std::env::var_os("STG_TEST_LIVE_KEROSENE").is_some() {
-            ensure!(discover(K, None)?.0.to_string() == CURRENT, "New release");
-            let dir = tempfile::tempdir()?;
-            let url = format!("https://github.com/{K}/releases/download/v{CURRENT}/Kerosene-{CURRENT}-larp.zip");
-            let pkg = Package { url: &url, size: SIZE, sha256: ARCHIVE };
-            let Outcome::Verified(path) = pkg.fetch_github(dir.path(), || Action::Continue, |_| Ok(()))? else {
-                bail!("Live transfer did not complete");
-            };
-            fs::read(path)?
-        } else {
-            fs::read(&path)?
-        })?;
+        let mut z = package(fs::read(&path)?)?;
         let temp = tempfile::tempdir()?;
         let root = temp.path();
         let cfg = root.join("mods/Kerosene/settings.ini");
