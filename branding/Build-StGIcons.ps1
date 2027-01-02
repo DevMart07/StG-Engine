@@ -3,7 +3,20 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $img=[Drawing.Bitmap]::new("$PSScriptRoot\StG-Small.png")
 $dest="$PSScriptRoot\..\launcher\src-tauri\icons"
-$sizes=16,24,32,48,64,128,256
+$sizes=16,20,24,28,32,36,40,44,48,64,96,128,256
+# Ignore the near-transparent fringe when sizing the icon. Keep the whole
+# foreground inside the canvas and leave room for antialiasing on both sides.
+$bounds=[Drawing.Rectangle]::Empty
+for($y=0;$y -lt $img.Height;$y++){
+ for($x=0;$x -lt $img.Width;$x++){
+  if($img.GetPixel($x,$y).A -lt 16){continue}
+  $pixel=[Drawing.Rectangle]::new($x,$y,1,1)
+  if($bounds.IsEmpty){$bounds=$pixel}
+  else{$bounds=[Drawing.Rectangle]::Union($bounds,$pixel)}
+ }
+}
+if($bounds.IsEmpty){throw 'The icon master contains no visible artwork.'}
+$scale=[Math]::Max($bounds.Width,$bounds.Height)
 $stream=[IO.MemoryStream]::new()
 $writer=[IO.BinaryWriter]::new($stream)
 try {
@@ -14,7 +27,12 @@ try {
   $gfx=[Drawing.Graphics]::FromImage($bitmap)
   $gfx.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
   $gfx.PixelOffsetMode=[Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-  $gfx.DrawImage($img,0,0,$size,$size)
+  $gfx.CompositingMode=[Drawing.Drawing2D.CompositingMode]::SourceCopy
+  $factor=0.98*$size/$scale
+  $width=$bounds.Width*$factor
+  $height=$bounds.Height*$factor
+  $target=[Drawing.RectangleF]::new(($size-$width)/2,($size-$height)/2,$width,$height)
+  $gfx.DrawImage($img,$target,[Drawing.RectangleF]$bounds,[Drawing.GraphicsUnit]::Pixel)
   $gfx.Dispose()
   $buf=[IO.MemoryStream]::new()
   $bitmap.Save($buf,[Drawing.Imaging.ImageFormat]::Png)
@@ -28,22 +46,4 @@ try {
   $pos=$stream.Position;$stream.Position=$offset;$writer.Write($data);$offset+=$data.Length;$stream.Position=$pos
  }
  [io.file]::WriteAllBytes("$dest\icon.ico",$stream.ToArray())
- # Tight crops make the same lettering legible in the launcher and on the installer header.
- $art=[Drawing.Rectangle]::new(0,0,$img.Width,$img.Height)
- $mark=[Drawing.Bitmap]::new(256,256)
- $g=[Drawing.Graphics]::FromImage($mark)
- try {
-   $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-   $g.DrawImage($img,[Drawing.Rectangle]::new(0,0,$mark.Width,$mark.Height),$art,[Drawing.GraphicsUnit]::Pixel)
-   $mark.Save("$PSScriptRoot\..\launcher\public\stg-small.png",[Drawing.Imaging.ImageFormat]::Png)
- } finally {$g.Dispose();$mark.Dispose()}
-
- $header=[Drawing.Bitmap]::new(150,57,[Drawing.Imaging.PixelFormat]::Format24bppRgb)
- $g=[Drawing.Graphics]::FromImage($header)
- try {
-   $g.Clear([Drawing.Color]::FromArgb(245,248,255))
-   $g.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-   $g.DrawImage($img,[Drawing.Rectangle]::new(93,3,51,51),$art,[Drawing.GraphicsUnit]::Pixel)
-   $header.Save("$PSScriptRoot\StG-Setup-Header.bmp",[Drawing.Imaging.ImageFormat]::Bmp)
- } finally {$g.Dispose();$header.Dispose()}
 } finally {$img.Dispose();$writer.Dispose();$stream.Dispose()}
